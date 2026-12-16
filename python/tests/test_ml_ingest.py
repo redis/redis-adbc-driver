@@ -4,7 +4,7 @@ import pytest
 def query_arrow(uri, sql):
     from adbc_driver_redis import dbapi
 
-    with dbapi.connect(uri) as conn, conn.cursor() as cur:
+    with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
         cur.execute(sql)
         return cur.fetch_arrow_table()
 

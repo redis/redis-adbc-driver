@@ -19,7 +19,7 @@ def test_dataframe_and_filtered_rerun(workflow_rows, tmp_path, monkeypatch):
         from adbc_driver_redis import dbapi
 
         minimum = st.number_input("Minimum id", min_value=1, max_value=3, value=1)
-        with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+        with dbapi.connect(os.environ["REDIS_URI"], db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
             name = os.environ["REDIS_ADBC_TEST_TABLE"]
             cur.execute(f'SELECT * FROM "{name}" WHERE id >= ? ORDER BY id', (minimum,))
             data = cur.fetch_arrow_table()

@@ -8,7 +8,7 @@ from adbc_driver_redis import dbapi
 
 
 def read_rows(uri, name, empty):
-    with dbapi.connect(uri) as conn, conn.cursor() as cur:
+    with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
         cur.execute(f'SELECT * FROM "{name}" WHERE id >= ? ORDER BY id', (4 if empty else 1,))
         return cur.fetch_arrow_table()
 

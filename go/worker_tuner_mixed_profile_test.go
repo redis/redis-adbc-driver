@@ -79,9 +79,9 @@ func TestAggregateWorkerMixedProbe(t *testing.T) {
 	}
 	queries := []string{"SELECT SUM(v), AVG(f), MIN(v), MAX(v) FROM " + table,
 		"SELECT SUM(v), AVG(f), MIN(v), MAX(v) FROM " + table + " WHERE v >= 1"}
-	reference, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, map[string]string{
+	reference, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringAggregatePushdown: PushdownNone,
-		OptionStringQueryWorkers: "1", OptionStringQueryWorkerBudget: "1"})
+		OptionStringQueryWorkers: "1", OptionStringQueryWorkerBudget: "1"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +96,8 @@ func TestAggregateWorkerMixedProbe(t *testing.T) {
 	}
 	refConn.Close(h.ctx)
 	reference.Close(h.ctx)
-	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, map[string]string{
-		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringAggregatePushdown: PushdownNone})
+	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringAggregatePushdown: PushdownNone}))
 	if err != nil {
 		t.Fatal(err)
 	}

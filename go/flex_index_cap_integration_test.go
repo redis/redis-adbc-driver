@@ -59,7 +59,7 @@ func fillDiskIndexCap(t *testing.T, ctx context.Context, raw goredis.UniversalCl
 // its cap, and returns it with its connection-level flex option.
 func openFlexCapConnection(t *testing.T, ctx context.Context, uri, flex string) (adbc.ConnectionWithContext, string, error) {
 	t.Helper()
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringFlex: flex}))
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringFlex: flex})))
 	if err != nil {
 		t.Fatal(err)
 	}

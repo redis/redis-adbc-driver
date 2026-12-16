@@ -71,7 +71,7 @@ func TestSnapshotDirectoryAggregateProfile(t *testing.T) {
 	var oracleSchema *arrow.Schema
 	for _, mode := range []string{"1", "4", "auto"} {
 		t.Run("workers="+mode, func(t *testing.T) {
-			impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: strconv.FormatBool(flex), OptionStringQueryWorkers: mode, OptionStringQueryWorkerBudget: mode, OptionStringAggregatePushdown: PushdownNone}))
+			impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: strconv.FormatBool(flex), OptionStringQueryWorkers: mode, OptionStringQueryWorkerBudget: mode, OptionStringAggregatePushdown: PushdownNone})))
 			if err != nil {
 				t.Fatal(err)
 			}

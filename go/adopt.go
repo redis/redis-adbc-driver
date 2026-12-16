@@ -96,6 +96,7 @@ type HashAdoption struct {
 func AdoptHashes(ctx context.Context, options map[string]string, o HashAdoptOptions) (_ *HashAdoption, err error) {
 	// A stopped caller is CANCELLED/TIMEOUT with SQLSTATE 57014.
 	defer func() { err = callerStopped(err, "hash adoption stopped") }()
+	options = managedDatabaseOptions(options)
 	if _, err := parseTableMode(o.Mode); err != nil {
 		return nil, err
 	}

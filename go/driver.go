@@ -39,7 +39,7 @@ const (
 	// a mode.
 	OptionStringFlex = "adbc.redis.flex"
 	// OptionStringDefaultSchema sets the schema (key namespace) used for
-	// unqualified table names. Defaults to "public".
+	// unqualified table names. Defaults to "redis_live" ("public" in managed mode).
 	OptionStringDefaultSchema = "adbc.redis.default_schema"
 	// OptionStringAddress sets host:port when no URI is given.
 	OptionStringAddress = "adbc.redis.address"
@@ -252,7 +252,9 @@ func (d *driverImpl) newDatabaseImpl(ctx context.Context, opts map[string]string
 		DatabaseImplBase:       dbBase,
 		hashBatchReadsDisabled: true,
 		address:                DefaultAddress,
-		schema:                 defaultSchema,
+		schema:                 liveSchema,
+		liveTables:             true,
+		schemaOwnershipLive:    true,
 		pushdown:               PushdownExact,
 		cluster:                "auto",
 		workerBudget:           &workerBudget{},

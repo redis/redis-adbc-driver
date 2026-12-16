@@ -595,7 +595,7 @@ func TestUnmanagedArrowExecuteQueryFailureCount(t *testing.T) {
 
 func TestUnmanagedArrowConcurrentWriters(t *testing.T) {
 	h, raw, schema := unmanagedIngestFixture(t, false)
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, unmanagedArrowDatabaseOptions())
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(unmanagedArrowDatabaseOptions()))
 	if err != nil {
 		t.Fatal(err)
 	}

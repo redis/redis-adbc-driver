@@ -542,8 +542,8 @@ func TestACLClientName(t *testing.T) {
 	keys := []string{"~adbc:*", "~public:*", "~pg_temp_*"}
 	a.user("it_acl_noname", append(a.driverCommands(), keys...)...)
 	a.user("it_acl_name", append(append(a.driverCommands(), "+client|setname"), keys...)...)
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(a.ctx, map[string]string{
-		adbc.OptionKeyURI: withParams(t, a.userURI("it_acl_noname"), "client_name=it_acl_app")})
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(a.ctx, managedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI: withParams(t, a.userURI("it_acl_noname"), "client_name=it_acl_app")}))
 	if err != nil {
 		t.Fatal(err)
 	}

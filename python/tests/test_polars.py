@@ -33,7 +33,8 @@ def polars_table(connection):
 @pytest.mark.parametrize("use_uri", [False, True], ids=["connection", "uri"])
 def test_polars_roundtrip(uri, connection, polars_table, use_uri):
     name, expected = polars_table
-    query = f"SELECT * FROM {name} ORDER BY id"
+    # Polars URI reads have no database-options argument; qualify the managed schema.
+    query = f"SELECT * FROM public.{name} ORDER BY id"
     actual = (
         pl.read_database_uri(query, uri, engine="adbc")
         if use_uri
@@ -50,7 +51,7 @@ def test_polars_append_filter_and_aggregate(uri, connection, polars_table):
     ) == 1
     source = pl.concat([frame, extra])
     actual = pl.read_database_uri(
-        f"SELECT category, SUM(amount) AS total FROM {name} "
+        f"SELECT category, SUM(amount) AS total FROM public.{name} "
         "WHERE active = TRUE GROUP BY category ORDER BY category NULLS LAST",
         uri,
         engine="adbc",
@@ -66,5 +67,5 @@ def test_polars_append_filter_and_aggregate(uri, connection, polars_table):
 
 def test_polars_empty_result_preserves_schema(connection, polars_table):
     name, frame = polars_table
-    actual = pl.read_database(f"SELECT * FROM {name} WHERE id < 0", connection)
+    actual = pl.read_database(f"SELECT * FROM public.{name} WHERE id < 0", connection)
     assert_frame_equal(actual, frame.head(0))

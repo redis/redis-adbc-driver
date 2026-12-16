@@ -165,7 +165,8 @@ def main():
             break
     table = pa.Table.from_batches(batches)
     namespace = "partitionprofile_" + uuid.uuid4().hex[:12]
-    options = {"uri": uri}
+    options = {"uri": uri, "adbc.redis.schema_ownership": "managed",
+               "adbc.redis.live_tables": "false", "adbc.redis.default_schema": "public"}
     if args.partition_mode == "retained":
         options["adbc.redis.partition_result_namespace"] = namespace
     worker_options = dict(options)

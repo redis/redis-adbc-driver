@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/apache/arrow-go/v18/arrow/memory"
 )
 
 func parseOneStmt(src string) (ParsedStmt, error) {
@@ -117,8 +119,11 @@ func TestSchemaOwnershipOption(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	d := &databaseImpl{}
-	if v, err := d.GetOption(ctx, OptionStringSchemaOwnership); err != nil || v != "managed" {
+	d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := d.GetOption(ctx, OptionStringSchemaOwnership); err != nil || v != "live" {
 		t.Fatal(v, err)
 	}
 	if err := d.SetOption(ctx, OptionStringSchemaOwnership, "live"); err != nil {

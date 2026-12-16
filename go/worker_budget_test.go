@@ -180,7 +180,7 @@ func TestWorkerBudgetCancellationGrantRace(t *testing.T) {
 func TestWorkerBudgetOptions(t *testing.T) {
 	d := newDriverImpl(memory.DefaultAllocator)
 	for _, value := range []string{"auto", "1", "4", "64"} {
-		db, err := d.newDatabaseImpl(context.Background(), map[string]string{OptionStringQueryWorkerBudget: value})
+		db, err := d.newDatabaseImpl(context.Background(), managedTestDatabaseOptions(map[string]string{OptionStringQueryWorkerBudget: value}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -203,7 +203,7 @@ func TestWorkerBudgetOptions(t *testing.T) {
 		}
 	}
 	for _, value := range []string{"0", "-1", "bad"} {
-		if _, err := d.newDatabaseImpl(context.Background(), map[string]string{OptionStringQueryWorkerBudget: value}); err == nil {
+		if _, err := d.newDatabaseImpl(context.Background(), managedTestDatabaseOptions(map[string]string{OptionStringQueryWorkerBudget: value})); err == nil {
 			t.Fatalf("accepted %q", value)
 		}
 	}
@@ -267,7 +267,7 @@ func TestFlexQueryWorkerDefaults(t *testing.T) {
 	open := func(opts map[string]string) *databaseImpl {
 		t.Helper()
 		opts[adbc.OptionKeyURI] = "redis://default:unused@unused.invalid:1/0"
-		d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, opts)
+		d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(opts))
 		if err != nil {
 			t.Fatal(err)
 		}

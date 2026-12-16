@@ -139,7 +139,7 @@ func TestSQLRBACSelect(t *testing.T) {
 		if rbac != "" {
 			opts[OptionStringRBAC] = rbac
 		}
-		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, opts)
+		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(opts))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +174,7 @@ func TestSQLRBACSelect(t *testing.T) {
 		for k, v := range readerOptions {
 			opts[k] = v
 		}
-		db, e := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, opts)
+		db, e := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(opts))
 		if e != nil {
 			t.Fatal(e)
 		}

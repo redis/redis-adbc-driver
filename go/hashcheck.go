@@ -189,6 +189,7 @@ const discoverKeys = 10000
 // application data; existing snapshot catalogs require metadata pin writes.
 func InspectHashes(ctx context.Context, options map[string]string, o HashInspectOptions) (_ *HashReport, err error) {
 	defer func() { err = callerStopped(err, "hash inspection stopped") }()
+	options = managedDatabaseOptions(options)
 	c, err := dialHashes(ctx, options)
 	if err != nil {
 		return nil, err

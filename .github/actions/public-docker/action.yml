@@ -1,0 +1,8 @@
+name: Isolate public Docker image credentials
+description: Use job-local anonymous credentials for public images on GitHub-hosted Linux
+runs:
+  using: composite
+  steps:
+    - name: Configure public image pulls
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/configure.py"

@@ -98,7 +98,7 @@ func TestFlexUnmanagedForeignMembership(t *testing.T) {
 		return err == nil && n == 3
 	})
 	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: "true", OptionStringForeignIndexes: "true", OptionStringForeignIndexesMode: "unmanaged"}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, options)
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(options))
 	if err != nil {
 		t.Fatal(err)
 	}

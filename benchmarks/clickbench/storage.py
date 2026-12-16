@@ -13,4 +13,7 @@ def storage_mode(rows, requested=None):
 def driver_options(mode):
     if mode not in ("ram", "flex"):
         raise ValueError("Storage must be ram or flex")
-    return {"adbc.redis.flex": "true" if mode == "flex" else "false"}
+    return {"adbc.redis.flex": "true" if mode == "flex" else "false",
+            "adbc.redis.schema_ownership": "managed",
+            "adbc.redis.live_tables": "false",
+            "adbc.redis.default_schema": "public"}

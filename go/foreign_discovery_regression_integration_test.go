@@ -34,7 +34,7 @@ func openForeignDB(t *testing.T, options map[string]string) adbc.DatabaseWithCon
 	for key, value := range options {
 		settings[key] = value
 	}
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(context.Background(), testUsageOptions(settings))
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(context.Background(), managedTestDatabaseOptions(testUsageOptions(settings)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestForeignDiscoveryDuringConcurrentFlexProbes(t *testing.T) {
 		for key, value := range options {
 			settings[key] = value
 		}
-		impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, testUsageOptions(settings))
+		impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(testUsageOptions(settings)))
 		if err != nil {
 			return nil, func() {}, err
 		}

@@ -171,7 +171,7 @@ func TestSQLScanArrowEarlyReleaseBothAPIs(t *testing.T) {
 			t.Run(api+"/bytes="+budget, func(t *testing.T) {
 				mem := memory.NewCheckedAllocator(memory.DefaultAllocator)
 				defer mem.AssertSize(t, 0)
-				db, err := NewDriver(mem).NewDatabaseWithContext(h.ctx, map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionIntStreamBatchRows: "7", OptionIntStreamBatchBytes: budget})
+				db, err := NewDriver(mem).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionIntStreamBatchRows: "7", OptionIntStreamBatchBytes: budget}))
 				if err != nil {
 					t.Fatal(err)
 				}

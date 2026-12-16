@@ -47,7 +47,7 @@ func TestSweepCommand(t *testing.T) {
 	}
 	c := rawClient(t, uri)
 	ctx := context.Background()
-	db, err := redis.NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{adbc.OptionKeyURI: uri})
+	db, err := redis.NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{adbc.OptionKeyURI: uri, redis.OptionStringSchemaOwnership: "managed", redis.OptionStringLiveTables: "false"})
 	if err != nil {
 		t.Fatal(err)
 	}

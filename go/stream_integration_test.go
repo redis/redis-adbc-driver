@@ -282,7 +282,7 @@ func TestSQLStreamResults(t *testing.T) {
 	})
 
 	t.Run("closing the connection ends the stream", func(t *testing.T) {
-		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{adbc.OptionKeyURI: adminURI()})
+		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: adminURI()}))
 		if err != nil {
 			t.Fatal(err)
 		}

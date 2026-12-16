@@ -2,6 +2,7 @@
 
 Read [CLAUDE.md](CLAUDE.md) for repository commands and invariants.
 
+- The Redis driver defaults to live mode. Run OLAP workloads and benchmarks in explicitly configured managed mode; preserve separately labeled live/unmanaged mode comparisons and historical settings.
 - Any feature that makes queries faster in a benchmark must automatically be enabled in the `fastest` profile, without a separate opt-in. Preserve correctness and supported-environment invariants; record the benchmark evidence and measured tradeoffs.
 - Focus the README performance section on OLAP (SSB, TPC-DS and TPC-H) and bulk ingestion. Compare live, unmanaged and managed Arrow modes with a native Redis client and PostgreSQL. Keep every comparison visible, marking missing measurements explicitly, and do not mix incompatible settings or timing boundaries. Keep OLTP inserts and point reads in a separate Markdown report linked from the README.
 - Submit every GitHub issue with at least one existing repository label. When using the CLI or API, include labels in the creation request; do not submit an unlabeled issue and label it afterward.

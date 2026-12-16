@@ -148,11 +148,12 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 		_ = raw.FlushDB(ctx).Err()
 		_ = raw.Close()
 	})
-	settings := map[string]string{adbc.OptionKeyURI: uri}
+	settings := map[string]string{adbc.OptionKeyURI: uri,
+		OptionStringDefaultSchema: defaultSchema, OptionStringSchemaOwnership: "managed", OptionStringLiveTables: "false"}
 	for key, value := range options {
 		settings[key] = value
 	}
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, testUsageOptions(settings))
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(testUsageOptions(settings)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -790,7 +791,7 @@ func TestSnapshotRejectsUnsupportedAndLegacyAccess(t *testing.T) {
 		}
 	}
 	uri := os.Getenv("REDIS_SNAPSHOT_URI")
-	if db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{adbc.OptionKeyURI: uri, OptionStringStatementSnapshots: "false"}); err == nil {
+	if db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringStatementSnapshots: "false"})); err == nil {
 		_ = db.Close(h.ctx)
 		t.Fatal("statement snapshots could be disabled")
 	}
@@ -810,7 +811,7 @@ func TestSnapshotRejectsExistingFormatWithoutUpgrade(t *testing.T) {
 	if err := raw.Set(h.ctx, legacyKey, legacy, 0).Err(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")})
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}))
 	if err != nil {
 		t.Fatal(err)
 	}

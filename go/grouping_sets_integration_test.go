@@ -61,8 +61,8 @@ func (h *sqlHarness) setupGroupingSets() {
 func newGSPushdownHarness(t *testing.T, mode string) *sqlHarness {
 	t.Helper()
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
-		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringAggregatePushdown: mode})
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringAggregatePushdown: mode}))
 	if err != nil {
 		t.Fatal(err)
 	}

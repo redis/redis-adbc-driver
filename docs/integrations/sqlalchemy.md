@@ -14,7 +14,8 @@ that an older published wheel contains every helper documented here.
 
 ## SQLAlchemy and Superset
 
-Install the wheel's `sqlalchemy` extra for SQLAlchemy >=2.1.9.
+Install the wheel's `sqlalchemy` extra for SQLAlchemy >=2.1.9. This analytical
+example explicitly selects managed mode; the driver defaults to live mode.
 
 Superset 6.1 is unsupported on Python 3.14+. The Superset adapter moved to the
 [redis-adbc-integrations guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/superset.md);
@@ -26,7 +27,15 @@ import os
 from uuid import uuid4
 from sqlalchemy import create_engine, inspect, text
 
-engine = create_engine(os.environ["REDIS_URI"].replace("://", "+adbc://", 1))
+MANAGED_DB_OPTIONS = {
+    "adbc.redis.schema_ownership": "managed",
+    "adbc.redis.default_schema": "public",
+    "adbc.redis.live_tables": "false",
+}
+engine = create_engine(
+    os.environ["REDIS_URI"].replace("://", "+adbc://", 1),
+    connect_args={"db_kwargs": MANAGED_DB_OPTIONS},
+)
 name = "guide_sa_" + uuid4().hex
 print(inspect(engine).get_schema_names())
 with engine.connect() as conn:

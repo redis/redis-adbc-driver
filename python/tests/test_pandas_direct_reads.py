@@ -98,10 +98,10 @@ def test_pandas_sql_streamed_batches(uri, pandas_table):
     name, expected = pandas_table
     with dbapi.connect(
         uri,
-        db_kwargs={
+        db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false", **({
             DatabaseOptions.STREAM_RESULTS.value: "true",
             DatabaseOptions.STREAM_BATCH_ROWS.value: "1",
-        },
+        } or {})},
     ) as conn:
         # Prove the source has multiple batches before testing pandas' full fetch.
         query = f"SELECT * FROM {name} ORDER BY id"

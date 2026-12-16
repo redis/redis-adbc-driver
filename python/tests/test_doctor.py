@@ -166,7 +166,9 @@ def test_flex_hints_do_not_reject_flex(error):
 
 
 @pytest.mark.parametrize("mode,expected", [
-    ("managed", {}),
+    ("managed", {"adbc.redis.schema_ownership": "managed",
+                 "adbc.redis.default_schema": "public",
+                 "adbc.redis.live_tables": "false"}),
     ("live", {"adbc.redis.live_tables": "true"}),
     ("unmanaged", {
         "adbc.redis.foreign_indexes_mode": "unmanaged",
@@ -201,9 +203,9 @@ def test_mode_reaches_all_discovery_queries(installed, monkeypatch):
     calls = []
     monkeypatch.setattr(doctor, "_query", lambda *args, **kwargs: calls.append(kwargs))
     output = io.StringIO()
-    assert doctor.diagnose(uri="redis://host", mode="live", check_manifests=True, output=output) == 0
-    assert calls == [{"mode": "live"}] * 3
-    assert "live HASH tables" in output.getvalue()
+    assert doctor.diagnose(uri="redis://host", mode="unmanaged", check_manifests=True, output=output) == 0
+    assert calls == [{"mode": "unmanaged"}] * 3
+    assert "unmanaged registrations" in output.getvalue()
 
 
 def test_unknown_mode_is_rejected(installed, monkeypatch):

@@ -21,4 +21,9 @@ from adbc_driver_redis import dbapi
 
 def connect() -> dbapi.Connection:
     uri = os.environ.get("REDIS_URI", "redis://localhost:6379/0")
-    return dbapi.connect(uri, autocommit=True)
+    # These examples load and benchmark managed analytical tables explicitly.
+    return dbapi.connect(uri, autocommit=True, db_kwargs={
+        "adbc.redis.schema_ownership": "managed",
+        "adbc.redis.default_schema": "public",
+        "adbc.redis.live_tables": "false",
+    })

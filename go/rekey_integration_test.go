@@ -45,7 +45,7 @@ func newRekeyHarness(t *testing.T, opts map[string]string) *sqlHarness {
 	for k, v := range opts {
 		all[k] = v
 	}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, all)
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(all))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestSQLRekeyConnectionOption(t *testing.T) {
 	other.expectRows(`SELECT COUNT(*) FROM it_rk_conn3`, "3")
 
 	if _, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx,
-		map[string]string{OptionStringRenameRekey: "1"}); err == nil {
+		managedTestDatabaseOptions(map[string]string{OptionStringRenameRekey: "1"})); err == nil {
 		t.Error("invalid database option value accepted")
 	}
 }

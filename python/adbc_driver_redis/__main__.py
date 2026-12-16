@@ -17,7 +17,7 @@ def main():
     doctor.add_argument(
         "--mode",
         choices=("managed", "live", "unmanaged"),
-        help="Table mode whose connection options to check (default managed; requires a URI)",
+        help="Table mode whose connection options to check (default live; requires a URI)",
     )
     install = commands.add_parser("install-manifest", help="Register the native library for other tools")
     group = install.add_mutually_exclusive_group()
@@ -43,7 +43,7 @@ def main():
             uri=uri,
             check_manifests=args.check_manifests,
             ca_file=args.ca_file,
-            mode=args.mode or "managed",
+            mode=args.mode or "live",
         )
     for path in install_manifest(
         args.library or _driver_path(),

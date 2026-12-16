@@ -132,10 +132,10 @@ func TestAggregateWorkerConcurrencyProfile(t *testing.T) {
 	if ceiling == "" {
 		ceiling = "auto"
 	}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringAggregatePushdown: PushdownNone,
 		OptionStringQueryWorkers: ceiling, OptionStringQueryWorkerBudget: budget,
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestAggregateWorkerConcurrencyProfile(t *testing.T) {
 	}
 	query := "SELECT SUM(v), AVG(f), MIN(v), MAX(v) FROM " + table
 	// Verify against an independent serial executor without warming the policy.
-	reference, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringAggregatePushdown: PushdownNone, OptionStringQueryWorkers: "1", OptionStringQueryWorkerBudget: "1"})
+	reference, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringAggregatePushdown: PushdownNone, OptionStringQueryWorkers: "1", OptionStringQueryWorkerBudget: "1"}))
 	if err != nil {
 		t.Fatal(err)
 	}

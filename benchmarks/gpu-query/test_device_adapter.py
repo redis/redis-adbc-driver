@@ -190,10 +190,11 @@ class ManagerTests(unittest.TestCase):
     def _manager_bind(self, cuda):
         import adbc_driver_manager as manager
         from adbc_driver_redis import connect
+        from run import managed_database_options
         from uuid import uuid4
         adapter = DeviceAdapterV1()
         table = "it_adapter_" + uuid4().hex
-        with connect(os.environ["REDIS_URI"]) as db, manager.AdbcConnection(db) as conn:
+        with connect(os.environ["REDIS_URI"], db_kwargs=managed_database_options(os.environ["REDIS_URI"])) as db, manager.AdbcConnection(db) as conn:
             with manager.AdbcStatement(conn) as stmt:
                 stmt.set_options(**{"adbc.ingest.target_table": table,
                                     "adbc.ingest.mode": "adbc.ingest.mode.create"})

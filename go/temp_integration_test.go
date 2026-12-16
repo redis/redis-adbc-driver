@@ -320,8 +320,8 @@ func TestSQLTempTables(t *testing.T) {
 	h.expectError(`CREATE TABLE `+schema+`.it_tmp_x (a INTEGER)`, "reserved")
 	h.expectError(`CREATE SCHEMA pg_temp`, "reserved")
 	h.expectError(`CREATE SCHEMA pg_temp_99`, "reserved")
-	if _, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{
-		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringDefaultSchema: "pg_temp"}); err == nil ||
+	if _, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringDefaultSchema: "pg_temp"})); err == nil ||
 		!strings.Contains(err.Error(), "reserved") {
 		t.Errorf("default schema pg_temp: %v", err)
 	}

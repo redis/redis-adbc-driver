@@ -340,7 +340,7 @@ func TestSnapshotImportStartsBesideExternalData(t *testing.T) {
 	if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Prefix: "source:", Table: "imported", Apply: true, OwnIndex: true}); err != nil {
 		t.Fatal(err)
 	}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, options)
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(options))
 	if err != nil {
 		t.Fatal(err)
 	}

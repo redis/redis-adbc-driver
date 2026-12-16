@@ -49,7 +49,9 @@ def main():
     with dbapi.connect(
         driver=os.environ["REDIS_ADBC_LIBRARY"],
         entrypoint="AdbcDriverRedisInit",
-        db_kwargs={"uri": os.environ["REDIS_URI"]},
+        db_kwargs={"uri": os.environ["REDIS_URI"],
+                   "adbc.redis.schema_ownership": "managed",
+                   "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"},
         autocommit=True,
     ) as raw:
         def execute(sql):

@@ -78,7 +78,7 @@ func TestHashBatchReadObserversKeepPhysicalCounts(t *testing.T) {
 
 func TestHashBatchDatabaseOption(t *testing.T) {
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, nil)
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

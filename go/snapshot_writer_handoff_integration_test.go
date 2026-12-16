@@ -25,7 +25,7 @@ func TestSnapshotWriterHandoffIndependentDatabases(t *testing.T) {
 			first := admissionConnection(t, db)
 			o1 := &ingestAdmissionObserver{busy: make(chan struct{})}
 			s1 := sqlAdmissionStatement(t, first, "INSERT INTO handoff_t VALUES(NEXTVAL('handoff_q'))", o1)
-			impl2, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringWriterAdmissionQueue: "true"}))
+			impl2, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringWriterAdmissionQueue: "true"})))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,7 +174,7 @@ func TestSnapshotWriterHandoffUncoordinatedNativeGate(t *testing.T) {
 
 func TestSnapshotWriterHandoffOptionConnectionLifetime(t *testing.T) {
 	h, _, _ := newSnapshotHarnessMode(t, false, false)
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringWriterAdmissionQueue: "true"}))
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringWriterAdmissionQueue: "true"})))
 	if err != nil {
 		t.Fatal(err)
 	}

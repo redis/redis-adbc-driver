@@ -49,7 +49,7 @@ def test_r_dbi_parameter_binding(uri, workflow_rows, tmp_path, predicate, params
         library(DBI)
         library(adbi)
         driver <- adbcdrivermanager::adbc_driver(Sys.getenv("REDIS_ADBC_LIBRARY"))
-        con <- dbConnect(adbi(driver), uri=Sys.getenv("REDIS_URI"))
+        con <- dbConnect(adbi(driver), uri=Sys.getenv("REDIS_URI"), adbc.redis.schema_ownership="managed", adbc.redis.default_schema="public", adbc.redis.live_tables="false")
         name <- Sys.getenv("REDIS_ADBC_TEST_TABLE")
         result <- dbSendQuery(con, sprintf('SELECT id FROM "%s" WHERE {predicate} ORDER BY id', name))
         cat("ADBI_VERSION=", as.character(packageVersion("adbi")), "\\n", sep="")
@@ -92,7 +92,7 @@ def test_quarto_python_document(uri, workflow_rows, tmp_path):
         ```{python}
         import os
         from adbc_driver_redis import dbapi
-        with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+        with dbapi.connect(os.environ["REDIS_URI"], db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
             name = os.environ["REDIS_ADBC_TEST_TABLE"]
             cur.execute(f'SELECT * FROM "{name}" ORDER BY id')
             data = cur.fetch_arrow_table()

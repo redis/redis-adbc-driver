@@ -12,6 +12,13 @@ import isolation
 
 
 class ClientThreadsTests(unittest.TestCase):
+    def test_olap_options_explicitly_select_managed(self):
+        options = isolation.redis_options({"db_kwargs": {
+            "adbc.redis.schema_ownership": "live", "adbc.redis.default_schema": "redis_live"}})
+        self.assertEqual(options["adbc.redis.schema_ownership"], "managed")
+        self.assertEqual(options["adbc.redis.default_schema"], "public")
+        self.assertEqual(options["adbc.redis.live_tables"], "false")
+
     def test_default_and_explicit_profile_bounds(self):
         with tempfile.TemporaryDirectory() as tmp:
             private = Path(tmp)

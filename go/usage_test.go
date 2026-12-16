@@ -58,7 +58,7 @@ func usageData(t *testing.T, u *usageTelemetry) usageSnapshot {
 }
 func usageStatement(t *testing.T, u *usageTelemetry, query string) *statementImpl {
 	t.Helper()
-	db, err := newDriverImpl(memory.NewGoAllocator()).newDatabaseImpl(context.Background(), nil)
+	db, err := newDriverImpl(memory.NewGoAllocator()).newDatabaseImpl(context.Background(), managedTestDatabaseOptions(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestUsageRedisIntegration(t *testing.T) {
 		opts[OptionStringTelemetryApplication] = "deployment-smoke-test"
 		opts[OptionStringTelemetryEnvironment] = "validation"
 	}
-	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, opts)
+	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(opts))
 	if err != nil {
 		t.Fatal(err)
 	}

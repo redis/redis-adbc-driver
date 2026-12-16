@@ -6,6 +6,7 @@ import adbc_driver_manager as adbc
 import pyarrow as pa
 import pytest
 from adbc_driver_redis import connect
+from mode_options import MANAGED_DB_OPTIONS
 
 
 @pytest.fixture
@@ -77,7 +78,7 @@ def test_union_native_ipc(uri, union_table, tmp_path, format):
     output = tmp_path / "union.arrow"
     sql = f'SELECT id,label FROM "{name}" UNION ALL SELECT id,label FROM "{name}"'
     with (
-        connect(uri) as db,
+        connect(uri, db_kwargs=MANAGED_DB_OPTIONS) as db,
         adbc.AdbcConnection(db) as conn,
         adbc.AdbcStatement(conn) as st,
     ):

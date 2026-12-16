@@ -177,7 +177,8 @@ print(pl.read_database_uri("SELECT 1 AS one", os.environ["REDIS_URI"], engine="a
 ```
 
 To query application data, replace the constant query with a SQL table already
-created, ingested or adopted through the driver. The default schema is `public`.
+created, ingested or adopted through the driver. Current source builds default to live mode and schema `redis_live`; explicitly
+select managed ownership and schema `public` for OLAP workloads and benchmarks.
 
 ## SQLAlchemy and Superset
 
