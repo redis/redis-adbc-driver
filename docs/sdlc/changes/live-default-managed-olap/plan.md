@@ -1,5 +1,7 @@
 # Plan and verification
 
+PR: [#1174](https://github.com/redis/redis-adbc-driver/pull/1174) (draft).
+
 Date: 2026-12-16. Source: `72c3c7f7`. Status: draft PR preparation.
 See [intent](intent.md) and [specification](spec.md).
 

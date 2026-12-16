@@ -1,5 +1,7 @@
 # Intent: live by default, managed for OLAP
 
+PR: [#1174](https://github.com/redis/redis-adbc-driver/pull/1174) (draft).
+
 Date: 2026-12-16. Source: `72c3c7f7`. Requestor: Albert Wong.
 Status: implementation for draft PR; no release or human review recorded.
 
