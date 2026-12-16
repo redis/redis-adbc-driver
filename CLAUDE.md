@@ -68,7 +68,7 @@ README performance coverage and comparison rules are recorded in [AGENTS.md](AGE
 - Live HASH tables are the default (`adbc.redis.live_tables=true`,
   `adbc.redis.schema_ownership=live`, default schema `redis_live`). OLAP workloads
   and benchmarks explicitly select `schema_ownership=managed` and default schema
-  `public`; preserve explicitly labeled mode comparisons and historical results.
+  `redis_managed`; preserve explicitly labeled mode comparisons and historical results.
   Existing schemas/tables keep their ownership. Live tables are a separate
   application-owned mode; see [live tables](docs/live-hash-tables.md). Their
   driver-owned indexes/definitions use a separate control namespace. SQL DML

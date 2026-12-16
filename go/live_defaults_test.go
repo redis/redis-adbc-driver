@@ -22,9 +22,12 @@ func TestLiveDatabaseDefaults(t *testing.T) {
 		live, ownership bool
 	}{
 		{"default", nil, liveSchema, true, true},
-		{"managed OLAP", map[string]string{OptionStringSchemaOwnership: "managed"}, defaultSchema, true, false},
-		{"live disabled", map[string]string{OptionStringLiveTables: "false"}, defaultSchema, false, false},
-		{"retained reader", map[string]string{OptionStringPartitionReaderOnly: "true"}, defaultSchema, false, false},
+		{"managed OLAP", map[string]string{OptionStringSchemaOwnership: "managed"}, managedSchema, true, false},
+		{"live disabled", map[string]string{OptionStringLiveTables: "false"}, managedSchema, false, false},
+		{"retained reader", map[string]string{OptionStringPartitionReaderOnly: "true"}, managedSchema, false, false},
+		{"unmanaged", map[string]string{OptionStringForeignIndexesMode: "unmanaged"}, unmanagedSchema, true, true},
+		{"unmanaged with managed ownership", map[string]string{OptionStringForeignIndexesMode: "unmanaged", OptionStringSchemaOwnership: "managed"}, unmanagedSchema, true, false},
+		{"explicit unmanaged schema", map[string]string{OptionStringForeignIndexesMode: "unmanaged", OptionStringDefaultSchema: "custom"}, "custom", true, true},
 		{"explicit schema", map[string]string{OptionStringDefaultSchema: "custom"}, "custom", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -108,7 +111,7 @@ func TestLiveDefaultsWithDeferredOptions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantSchema := defaultSchema
+		wantSchema := managedSchema
 		for _, opt := range order {
 			if err := db.SetOption(ctx, opt[0], opt[1]); err != nil {
 				t.Fatal(err)
@@ -139,19 +142,58 @@ func TestHashToolDefaultsRemainManaged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Schema != defaultSchema {
+	if report.Schema != managedSchema {
 		t.Fatalf("inspection default schema %q", report.Schema)
 	}
 	adopted, err := AdoptHashes(ctx, opts, HashAdoptOptions{Prefix: prefix, Table: "default_tool_adopt", Apply: true})
-	if err != nil || !adopted.Applied || adopted.Table != "public.default_tool_adopt" {
+	if err != nil || !adopted.Applied || adopted.Table != "redis_managed.default_tool_adopt" {
 		t.Fatalf("adopt %+v: %v", adopted, err)
 	}
 	copied, err := CopyHashes(ctx, opts, HashCopyOptions{Prefix: prefix, Table: "default_tool_copy"})
-	if err != nil || copied.Table != "public.default_tool_copy" {
+	if err != nil || copied.Table != "redis_managed.default_tool_copy" {
 		t.Fatalf("copy %+v: %v", copied, err)
 	}
-	h.expectRows("SELECT n FROM public.default_tool_adopt", "42")
-	h.expectRows("SELECT n FROM public.default_tool_copy", "42")
+	h.expectRows("SELECT n FROM redis_managed.default_tool_adopt", "42")
+	h.expectRows("SELECT n FROM redis_managed.default_tool_copy", "42")
+	if err := raw.Do(ctx, "FT.CREATE", "default-tools-idx", "ON", "HASH", "PREFIX", "1", prefix, "SCHEMA", "n", "NUMERIC").Err(); err != nil {
+		t.Fatal(err)
+	}
+	unmanaged, err := AdoptHashes(ctx, opts, HashAdoptOptions{Mode: "unmanaged", Prefix: prefix, Index: "default-tools-idx", Table: "default_tool_unmanaged", Apply: true})
+	if err != nil || !unmanaged.Applied || unmanaged.Table != "redis_unmanaged.default_tool_unmanaged" {
+		t.Fatalf("unmanaged adopt %+v: %v", unmanaged, err)
+	}
+	h.expectRows("SELECT n FROM redis_unmanaged.default_tool_unmanaged", "42")
+	for _, mode := range []string{"managed", "unmanaged"} {
+		defaults := unmanagedArrowDatabaseOptions()
+		defaults[OptionStringSchemaOwnership] = "managed"
+		defaults[OptionStringLiveTables] = "false"
+		defaults[OptionStringForeignIndexesMode] = mode
+		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, testUsageOptions(defaults))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close(ctx)
+		conn, err := db.Open(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close(ctx)
+		modeHarness := &sqlHarness{t: t, ctx: ctx, conn: conn}
+		modeHarness.expectRows("SELECT current_schema()", "redis_"+mode)
+		if mode == "managed" {
+			modeHarness.exec("CREATE TABLE default_sql (n BIGINT)")
+			modeHarness.exec("INSERT INTO default_sql VALUES (7)")
+			modeHarness.expectRows("SELECT n FROM redis_managed.default_sql", "7")
+		} else {
+			modeHarness.expectRows("SELECT n FROM default_tool_unmanaged", "42")
+		}
+		modeHarness.exec("SET search_path TO public")
+		modeHarness.exec("RESET search_path")
+		modeHarness.expectRows("SELECT current_schema()", "redis_"+mode)
+	}
+
+	h.expectRows("SELECT schema_name FROM information_schema.schemata WHERE schema_name IN ('redis_managed', 'redis_unmanaged') ORDER BY schema_name", "redis_managed", "redis_unmanaged")
+
 	if raw.HGet(ctx, prefix+"one", "n").Val() != "42" {
 		t.Fatal("managed tools modified source HASH")
 	}
@@ -160,5 +202,39 @@ func TestHashToolDefaultsRemainManaged(t *testing.T) {
 	}
 	if _, ok := opts[OptionStringDefaultSchema]; ok {
 		t.Fatal("managed tools wrote default schema into caller options")
+	}
+}
+
+func TestModeSchemaDeferredOptions(t *testing.T) {
+	ctx := context.Background()
+	for _, explicit := range []bool{false, true} {
+		db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if explicit {
+			if err := db.SetOption(ctx, OptionStringDefaultSchema, "custom"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, step := range []struct{ key, value, want string }{
+			{OptionStringSchemaOwnership, "managed", managedSchema},
+			{OptionStringForeignIndexesMode, "unmanaged", unmanagedSchema},
+			{OptionStringLiveTables, "false", unmanagedSchema},
+			{OptionStringForeignIndexesMode, "managed", managedSchema},
+			{OptionStringLiveTables, "true", managedSchema},
+			{OptionStringSchemaOwnership, "live", liveSchema},
+		} {
+			if err := db.SetOption(ctx, step.key, step.value); err != nil {
+				t.Fatal(err)
+			}
+			want := step.want
+			if explicit {
+				want = "custom"
+			}
+			if db.schema != want || db.newSession().currentSchema() != want {
+				t.Fatalf("%s=%s: schema %q, want %q", step.key, step.value, db.schema, want)
+			}
+		}
 	}
 }

@@ -928,6 +928,7 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 			return err
 		}
 		d.foreignIndexesMode = mode
+		d.resolveOwnershipDefaults()
 	case OptionStringForeignIndexesDiscovery:
 		discovery, err := parseForeignDiscovery(value)
 		if err != nil {
@@ -1113,8 +1114,10 @@ func (d *databaseImpl) resolveOwnershipDefaults() {
 	}
 	if !d.schemaExplicit {
 		d.schema = liveSchema
-		if !d.schemaOwnershipLive {
-			d.schema = defaultSchema
+		if d.foreignIndexesMode == "unmanaged" {
+			d.schema = unmanagedSchema
+		} else if !d.schemaOwnershipLive {
+			d.schema = managedSchema
 		}
 	}
 }

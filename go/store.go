@@ -81,11 +81,13 @@ import (
 )
 
 const (
-	catalogName   = "redis"
-	defaultSchema = "public"
-	rowIDField    = "__rowid"
-	metaPrefix    = "adbc:{meta}:"
-	schemasKey    = metaPrefix + "schemas"
+	catalogName     = "redis"
+	defaultSchema   = "public" // Legacy schema; existing data stays here.
+	managedSchema   = "redis_managed"
+	unmanagedSchema = "redis_unmanaged"
+	rowIDField      = "__rowid"
+	metaPrefix      = "adbc:{meta}:"
+	schemasKey      = metaPrefix + "schemas"
 	// keyField is the system column that holds a row's key in a table whose
 	// rows are identified by their keys (tableMeta.KeyRows, keyrows.go).
 	keyField = "__key"
@@ -1929,8 +1931,10 @@ func (s *store) listSchemas(ctx context.Context) ([]string, error) {
 	// Named live schemas are ordinary members of the schema set. Listing them
 	// never reads the live name map, which restricted SQL readers cannot read;
 	// without live_tables they simply list no tables.
-	if !slices.Contains(members, defaultSchema) {
-		members = append(members, defaultSchema)
+	for _, schema := range []string{defaultSchema, managedSchema, unmanagedSchema} {
+		if !slices.Contains(members, schema) {
+			members = append(members, schema)
+		}
 	}
 	if s.liveTables && !slices.Contains(members, liveSchema) {
 		members = append(members, liveSchema)
@@ -1949,7 +1953,7 @@ func (s *store) schemaExists(ctx context.Context, schema string) (bool, error) {
 	if schema == foreignSchema {
 		return s.foreignIndexes, nil
 	}
-	if schema == defaultSchema {
+	if isBuiltinManagedSchema(schema) {
 		return true, nil
 	}
 	if reservedSchema(schema) {
@@ -1993,7 +1997,7 @@ func (s *store) createSchema(ctx context.Context, schema string, ifNotExists boo
 	if err != nil {
 		return wrapRedis(err, "failed to create schema")
 	}
-	if (n == 0 || schema == defaultSchema) && !ifNotExists {
+	if (n == 0 || isBuiltinManagedSchema(schema)) && !ifNotExists {
 		return stateErrorf(stateDuplicateSchema, "schema %q already exists", displaySchema(schema))
 	}
 	return s.ensureNamespaceOID(ctx, schema)
@@ -2455,4 +2459,9 @@ func (s *store) serverVersion(ctx context.Context) (string, error) {
 		}
 	}
 	return "unknown", nil
+}
+
+// isBuiltinManagedSchema includes the legacy namespace without moving its data.
+func isBuiltinManagedSchema(schema string) bool {
+	return schema == defaultSchema || schema == managedSchema || schema == unmanagedSchema
 }

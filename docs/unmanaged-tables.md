@@ -39,6 +39,13 @@ db_kwargs = {
 }
 ```
 
+Database-level unmanaged mode defaults `adbc.redis.default_schema` to
+`redis_unmanaged`, unless explicitly overridden. `AdoptHashes` with
+`Mode: "unmanaged"` also uses `redis_unmanaged` when no schema is supplied.
+Managed adoption/inspection/copy default to `redis_managed`. Existing tables
+remain in their original schemas; use an explicit schema to keep writing there.
+Foreign-index discovery retains its separate `redis_foreign` namespace.
+
 The mode option is also available on a connection; set it before enabling
 `adbc.redis.foreign_indexes`. Tables appear in `redis_foreign` under their exact
 index names. Quote punctuation, for example `redis_foreign."idx:users"`.

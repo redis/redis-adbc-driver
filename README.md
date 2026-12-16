@@ -56,10 +56,15 @@ Current source builds default to **live mode**: `adbc.redis.live_tables=true`,
 `adbc.redis.schema_ownership=live`, and default schema `redis_live`. New SQL
 schemas are live; existing schemas and tables retain their ownership. For OLAP
 workloads and benchmarks, explicitly set `adbc.redis.schema_ownership=managed`,
-`adbc.redis.default_schema=public`, and `adbc.redis.live_tables=false` (enable live
+`adbc.redis.default_schema=redis_managed`, and `adbc.redis.live_tables=false` (enable live
 visibility only for a deliberately labeled comparison). Retained-result-only
-connections keep managed defaults. This changes source-build defaults; historical
-results and previously released drivers keep their recorded behavior.
+connections default to `redis_managed`. Selecting
+`adbc.redis.foreign_indexes_mode=unmanaged` defaults unqualified names to
+`redis_unmanaged`; unmanaged HASH adoption uses that schema too. Explicit
+`adbc.redis.default_schema` overrides any mode default. Existing `public` data
+remains accessible by its original name. Foreign-index discovery continues to
+register tables in `redis_foreign`; qualify those names explicitly. This changes source-build defaults;
+historical results and previously released drivers keep their recorded behavior.
 
 The driver has **three table modes**. The main difference is who owns the HASHes
 and who maintains the Search indexes.
