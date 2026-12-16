@@ -1447,7 +1447,7 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		}
 		keys, values, err := it.hashFilter.fetch(ctx, logical, physical, it.meta.prefix())
 		if errors.Is(err, errArrowComputeUnavailable) {
-			// A HASHFILTER result is private until the whole page succeeds.
+			// A HFILTER result is private until the whole page succeeds.
 			// Read the same winning versions with the ordinary residual and
 			// join checks, and leave future pages on that path.
 			it.hashFilter, it.hashCursor = nil, nil

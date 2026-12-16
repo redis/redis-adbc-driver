@@ -195,6 +195,10 @@ func TestSQLArrowHashExternalModes(t *testing.T) {
 				Types: map[string]string{"qty": "BIGINT"}, Apply: true}
 			table := "arrow_module_external"
 			if mode == "live" {
+				// This fixture checks direct Arrow HASH wire batches below.
+				// Guarded live points use a separate go-redis pipeline and are
+				// covered by the guarded-point integration suite.
+				atomicPointTestConnection(t, h).arrowGuardedHashUnavailable.Store(true)
 				registerLive(t, h, h.ctx, f.opts, opts)
 				if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringLiveTables, "true"); err != nil {
 					t.Fatal(err)
@@ -436,8 +440,8 @@ func TestArrowHashFilterHandleMissRetriesOnlyRefusedPage(t *testing.T) {
 	firstReply, retriedReply := reply("first", "a"), reply("second", "b")
 	scan := &arrowHashFilterScan{conn: conn, fields: []string{"value"}, packed: "fields", plan: "inline"}
 	requests := []arrowHashRequest{
-		{args: []string{"ARROW.HASHFILTER", "fields", "@handle:inline", "first"}, positions: []int{0}},
-		{args: []string{"ARROW.HASHFILTER", "fields", "@handle", "second"}, positions: []int{1}},
+		{args: []string{"ARROW.HFILTER", "fields", "@handle:inline", "first"}, positions: []int{0}},
+		{args: []string{"ARROW.HFILTER", "fields", "@handle", "second"}, positions: []int{1}},
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -461,7 +465,7 @@ func TestArrowHashFilterHandleMissRetriesOnlyRefusedPage(t *testing.T) {
 			if _, err := io.WriteString(server, firstReply+"-ERR Arrow filter plan handle missing\r\n"); err != nil {
 				return err
 			}
-			if err := verify([]string{"ARROW.HASHFILTER", "fields", "inline", "second"}); err != nil {
+			if err := verify([]string{"ARROW.HFILTER", "fields", "inline", "second"}); err != nil {
 				return err
 			}
 			_, err := io.WriteString(server, retriedReply)
@@ -530,7 +534,7 @@ func TestArrowHashFilterHandleSendsOneBoundedPageAtATime(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if len(args) != 3+rows || args[0] != "ARROW.HASHFILTER" {
+				if len(args) != 3+rows || args[0] != "ARROW.HFILTER" {
 					return fmt.Errorf("unexpected page with %d arguments", len(args))
 				}
 				if !slices.Equal(args[3:], keys[offset:offset+rows]) {
@@ -584,7 +588,7 @@ func TestAutomaticArrowHashFilterCanFallBackOnCommandRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn.arrowSearchPool.release(wire, true)
-	requests := []arrowHashRequest{{args: []string{"ARROW.HASHFILTER", "fields", "plan", "row"}, positions: []int{0}}}
+	requests := []arrowHashRequest{{args: []string{"ARROW.HFILTER", "fields", "plan", "row"}, positions: []int{0}}}
 	done := make(chan error, 1)
 	go func() {
 		args, err := readRESPArray(bufio.NewReader(server))
@@ -592,7 +596,7 @@ func TestAutomaticArrowHashFilterCanFallBackOnCommandRefusal(t *testing.T) {
 			err = fmt.Errorf("unexpected filter request: %q", args)
 		}
 		if err == nil {
-			_, err = io.WriteString(server, "-NOPERM this user has no access to ARROW.HASHFILTER\r\n")
+			_, err = io.WriteString(server, "-NOPERM this user has no access to ARROW.HFILTER\r\n")
 		}
 		done <- err
 	}()

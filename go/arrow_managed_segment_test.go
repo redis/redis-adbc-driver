@@ -122,7 +122,7 @@ func TestVersionedArrowProjectionWidths(t *testing.T) {
 
 func TestVersionedArrowProjectionIntegration(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_WIDE_PROJECTION_EXTERNAL_TEST") != "1" {
-		t.Skip("requires Redis Software with ARROW.SEGMENT.PUT.V2")
+		t.Skip("requires Redis Software with ARROW.SEGMENT.SET.V2")
 	}
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	var fields, expressions []string

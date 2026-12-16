@@ -10,7 +10,7 @@ import (
 	"github.com/apache/arrow-adbc/go/adbc"
 )
 
-const arrowInsertLimitsCommand = "ARROW.HINSERT.LIMITS"
+const arrowInsertLimitsCommand = "ARROW.HSET.LIMITS"
 const maxArrowInsertBatchRows = 8192
 const fastestArrowInsertBatchRows = 4096 // Two-host Software 4x QPF throughput/latency evidence: benchmarks/insert-batches.
 
@@ -83,6 +83,6 @@ func arrowInsertLimitsRefused(err error) bool {
 		return false
 	}
 	text := strings.ToLower(native.Error())
-	return strings.HasPrefix(text, "err unknown command 'arrow.hinsert.limits'") ||
-		strings.HasPrefix(text, "noperm ") && strings.HasSuffix(text, "'arrow.hinsert.limits' command")
+	return strings.HasPrefix(text, "err unknown command 'arrow.hset.limits'") ||
+		strings.HasPrefix(text, "noperm ") && strings.HasSuffix(text, "'arrow.hset.limits' command")
 }

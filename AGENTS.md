@@ -12,3 +12,5 @@ Read [CLAUDE.md](CLAUDE.md) for repository commands and invariants.
 - Do not support or test Valkey, AWS ElastiCache, or GCP Memorystore.
 - Before provisioning AWS EC2 instances or related resources, consult and follow the current company naming and ownership-tagging policy. Apply required tags in the creation request; if the policy cannot be verified, stop before provisioning. Keep the internal policy reference, owner values and approval records private.
 - Keep historical results labeled by their actual server and settings. Keep operational artifacts, infrastructure identifiers, credentials, and license files private.
+
+- Use Redis-style `ARROW.*` command names consistently in calls, capability discovery, refusal matching, generated functions, tests and active docs. Preserve old names only in historical evidence.

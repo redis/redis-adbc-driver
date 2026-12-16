@@ -3,7 +3,7 @@
 
 package redis
 
-const arrowHashAggregateDistinctCommand = "ARROW.HASHAGGREGATE.DISTINCT"
+const arrowHashAggregateDistinctCommand = "ARROW.HAGGREGATE.DISTINCT"
 
 // The capability advertises exact unionable states, not summable page counts.
 // Each admitted aggregate has one fixed input type and scale across all pages.

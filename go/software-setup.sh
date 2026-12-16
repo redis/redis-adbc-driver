@@ -181,17 +181,16 @@ if [ -n "${SOFTWARE_ARROW_MODULE_DIR:-}" ]; then
     arrow_artifact="$SOFTWARE_ARROW_MODULE_DIR/redis-arrow.zip"
     arrow_version=$(jq -er '
         select(.module_name == "arrow")
-        | select((.version == 3 and .semantic_version == "0.3.0")
-              or (.version == 4 and .semantic_version == "0.4.0")
-              or (.version == 5 and .semantic_version == "0.5.0")
-              or (.version == 6 and .semantic_version == "0.6.0")
-              or (.version == 7 and .semantic_version == "0.7.0")
-              or (.version == 8 and .semantic_version == "0.8.0")
-              or (.version == 9 and .semantic_version == "0.9.0")
-              or (.version == 10 and .semantic_version == "0.10.0")
-              or (.version == 11 and .semantic_version == "0.11.0")
-              or (.version == 12 and .semantic_version == "0.12.0"))
-        | .version' "$arrow_config")
+        | select(.semantic_version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))
+        | (.semantic_version | split(".") | map(tonumber)) as $parts
+        | select(.version == ($parts[0] * 10000 + $parts[1] * 100 + $parts[2]))
+        | select([.commands[].command_name] as $names
+            | ["arrow.set", "arrow.hset", "arrow.hset.ipc", "arrow.json.set", "arrow.segment.set"]
+            | all(. as $name | $names | index($name) != null))
+        | .version' "$arrow_config") || {
+        echo 'Arrow fixture requires a package with Redis-style commands and matching semantic/integer versions.' >&2
+        exit 1
+    }
     test -s "$arrow_artifact"
 
     arrow_api() {
@@ -308,19 +307,19 @@ if [ -n "$arrow_module_id" ]; then
         wait_for 'Arrow full HASH scan endpoint' arrow_hgetall_ready
     fi
     if [ "$arrow_version" -ge 6 ]; then
-        arrow_compute_ready() { cli --json COMMAND INFO ARROW.HASHCOMPUTE | jq -e '.[0][0] == "arrow.hashcompute"' >/dev/null; }
+        arrow_compute_ready() { cli --json COMMAND INFO ARROW.HCOMPUTE | jq -e '.[0][0] == "arrow.hcompute"' >/dev/null; }
         wait_for 'Arrow HASH compute endpoint' arrow_compute_ready
     fi
     if [ "$arrow_version" -ge 7 ]; then
-        arrow_aggregate_ready() { cli --json COMMAND INFO ARROW.HASHAGGREGATE | jq -e '.[0][0] == "arrow.hashaggregate"' >/dev/null; }
+        arrow_aggregate_ready() { cli --json COMMAND INFO ARROW.HAGGREGATE | jq -e '.[0][0] == "arrow.haggregate"' >/dev/null; }
         wait_for 'Arrow HASH aggregate endpoint' arrow_aggregate_ready
     fi
     if [ "$arrow_version" -ge 8 ]; then
-        arrow_aggregate_bulk_ready() { cli --json COMMAND INFO ARROW.HASHAGGREGATE.BULK | jq -e '.[0][0] == "arrow.hashaggregate.bulk"' >/dev/null; }
+        arrow_aggregate_bulk_ready() { cli --json COMMAND INFO ARROW.HAGGREGATE.BULK | jq -e '.[0][0] == "arrow.haggregate.bulk"' >/dev/null; }
         wait_for 'Arrow bulk HASH aggregate endpoint' arrow_aggregate_bulk_ready
     fi
     if [ "$arrow_version" -ge 9 ]; then
-        arrow_filter_ready() { cli --json COMMAND INFO ARROW.HASHFILTER | jq -e '.[0][0] == "arrow.hashfilter"' >/dev/null; }
+        arrow_filter_ready() { cli --json COMMAND INFO ARROW.HFILTER | jq -e '.[0][0] == "arrow.hfilter"' >/dev/null; }
         wait_for 'Arrow HASH filter endpoint' arrow_filter_ready
     fi
 fi

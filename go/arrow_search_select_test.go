@@ -139,7 +139,11 @@ func TestSQLArrowSearch(t *testing.T) {
 				if err := writer.Close(); err != nil {
 					t.Fatal(err)
 				}
-				if err := raw.client.Do(ctx, "ARROW.INGEST", source, data.Bytes(), key).Err(); err != nil {
+				command := "ARROW.HSET.IPC"
+				if source == "JSON" {
+					command = "ARROW.JSON.SET"
+				}
+				if err := raw.client.Do(ctx, command, data.Bytes(), key).Err(); err != nil {
 					t.Fatal(err)
 				}
 			}

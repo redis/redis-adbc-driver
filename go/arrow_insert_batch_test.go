@@ -24,7 +24,7 @@ func (*insertLimitsHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) g
 func (h *insertLimitsHook) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
 	return func(_ context.Context, cmd goredis.Cmder) error {
 		h.calls++
-		if cmd.Name() != "arrow.hinsert.limits" {
+		if cmd.Name() != "arrow.hset.limits" {
 			panic("unexpected command")
 		}
 		cmd.(interface{ SetVal(any) }).SetVal(h.reply)
@@ -43,11 +43,11 @@ func TestArrowInsertBatchNegotiation(t *testing.T) {
 	}{
 		{"clamp", []any{int64(1), int64(512), int64(1 << 20), int64(65536)}, nil, 512, false},
 		{"requested", []any{int64(1), int64(8192), int64(1 << 20), int64(65536)}, nil, 1024, false},
-		{"old", nil, directRedisError("ERR unknown command 'ARROW.HINSERT.LIMITS'"), 128, false},
-		{"optional_acl", nil, directRedisError("NOPERM no permissions to run the 'arrow.hinsert.limits' command"), 128, false},
+		{"old", nil, directRedisError("ERR unknown command 'ARROW.HSET.LIMITS'"), 128, false},
+		{"optional_acl", nil, directRedisError("NOPERM no permissions to run the 'arrow.hset.limits' command"), 128, false},
 		{"key_acl", nil, directRedisError("NOPERM no permissions to access a key"), 0, true},
 		{"lost_reply", nil, io.EOF, 0, true},
-		{"joined", nil, errors.Join(directRedisError("ERR unknown command 'ARROW.HINSERT.LIMITS'"), io.EOF), 0, true},
+		{"joined", nil, errors.Join(directRedisError("ERR unknown command 'ARROW.HSET.LIMITS'"), io.EOF), 0, true},
 		{"short", []any{int64(1), int64(512)}, nil, 0, true},
 		{"version", []any{int64(2), int64(512), int64(1 << 20), int64(65536)}, nil, 0, true},
 		{"zero", []any{int64(1), int64(0), int64(1 << 20), int64(65536)}, nil, 0, true},

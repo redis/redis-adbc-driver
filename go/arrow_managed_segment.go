@@ -29,7 +29,7 @@ const arrowManagedSegmentPages = 256
 const arrowManagedSegmentColumns = 16
 const arrowManagedSegmentWideColumns = 24
 const arrowManagedSegmentScanColumns = 128
-const arrowSegmentPutWideCommand = "ARROW.SEGMENT.PUT.V2"
+const arrowSegmentPutWideCommand = "ARROW.SEGMENT.SET.V2"
 const arrowManagedSegmentBytes = 1 << 20
 
 // Admission for an implicit projection counts projected cells and the sort
@@ -89,8 +89,8 @@ func arrowSegmentKey(prefix string, page int) string {
 
 const snapshotPutArrowSegmentLua = snapshotRowLayoutLua + `
 local workspace,token,data,page,payload=ARGV[1],ARGV[2],ARGV[3],ARGV[4],ARGV[5]
-local command = 'ARROW.SEGMENT.PUT'
-if ARGV[6] == 'scan' then command = 'ARROW.SEGMENT.PUT.V3'
+local command = 'ARROW.SEGMENT.SET'
+if ARGV[6] == 'scan' then command = 'ARROW.SEGMENT.SET.V3'
 elseif ARGV[6] == 'wide' then command = '` + arrowSegmentPutWideCommand + `'
 elseif ARGV[6] and ARGV[6] ~= 'narrow' then return redis.error_reply('invalid Arrow snapshot segment width') end
 if KEYS[1]~='` + snapshotCatalogKey + `' or KEYS[2]~='` + snapshotMetadataGraph + `' or

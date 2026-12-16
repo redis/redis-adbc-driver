@@ -105,7 +105,7 @@ func (c *arrowHashCursor) verify(ctx context.Context, s *store) error {
 func (c *arrowHashCursor) refill(ctx context.Context) error {
 	var window []byte
 	request := arrowHashRequest{args: []string{
-		"ARROW.HASHCANDIDATES", c.directory, c.prefix, c.index, c.query,
+		"ARROW.HSCAN.CANDIDATES", c.directory, c.prefix, c.index, c.query,
 		strconv.FormatInt(c.after, 10), strconv.FormatInt(c.stop, 10),
 	}}
 	replies, err := c.conn.requestArrowHashBatch(ctx, []arrowHashRequest{request}, func(_ int, r io.Reader) error {
@@ -190,7 +190,7 @@ func (c *arrowHashCursor) page(ctx context.Context, cmd, packed, plan string) (b
 		if c.index != "" {
 			m.shardCursorSearchPages.Add(1)
 		}
-		if cmd == "ARROW.HASHAGGREGATE.PAGE" {
+		if cmd == "ARROW.HAGGREGATE.PAGE" {
 			m.shardCursorAggregatePages.Add(1)
 		}
 		m.ipcBytes.Add(int64(replies[0].bytes))
@@ -221,10 +221,10 @@ func (c *arrowHashCursor) filter(ctx context.Context, it *scanIter) ([]string, [
 			plan = c.handle + ":" + plan
 		}
 	}
-	batch, count, err := c.page(ctx, "ARROW.HASHFILTER.PAGE", scan.packed, plan)
+	batch, count, err := c.page(ctx, "ARROW.HFILTER.PAGE", scan.packed, plan)
 	if err != nil && c.handle != "" && err.Error() == "ERR Arrow filter plan handle missing" {
 		c.handle = ""
-		batch, count, err = c.page(ctx, "ARROW.HASHFILTER.PAGE", scan.packed, scan.plan)
+		batch, count, err = c.page(ctx, "ARROW.HFILTER.PAGE", scan.packed, scan.plan)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -315,7 +315,7 @@ func (c *arrowHashCursor) aggregate(ctx context.Context, it *scanIter, fields []
 	}
 	var rows [arrowCursorRows]string
 	for !c.done {
-		batch, count, err := c.page(ctx, "ARROW.HASHAGGREGATE.PAGE", packed, string(spec))
+		batch, count, err := c.page(ctx, "ARROW.HAGGREGATE.PAGE", packed, string(spec))
 		if err != nil {
 			if err.Error() == "ERR Arrow HASH aggregate value exceeds fixed-point budget" {
 				return true, errArrowFixedBudget
@@ -323,7 +323,7 @@ func (c *arrowHashCursor) aggregate(ctx context.Context, it *scanIter, fields []
 			if !c.begun && arrowCursorUnavailable(err) {
 				return false, nil
 			}
-			return true, arrowHashReadError(ctx, "ARROW.HASHAGGREGATE.PAGE", err)
+			return true, arrowHashReadError(ctx, "ARROW.HAGGREGATE.PAGE", err)
 		}
 		if count == 0 {
 			break

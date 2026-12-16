@@ -1763,7 +1763,7 @@ relations and the shared input for grouping sets retain their existing
 materialization. The [aggregation profile](../benchmarks/aggregate-pages/report.md)
 reports latency and memory across input sizes and group cardinalities.
 
-Modules advertising `ARROW.HASHAGGREGATE.DISTINCT` can push eligible
+Modules advertising `ARROW.HAGGREGATE.DISTINCT` can push eligible
 single-column integer/date/exact-decimal `COUNT(DISTINCT col)` into native
 aggregation. Exact bounded sets are unioned across pages and partial replies;
 page-local distinct counts are never added. Text, floating point, expressions,
@@ -4790,8 +4790,8 @@ Eligible star joins and CTE reductions on the Arrow backend use compatible
 segment projections already published for the managed snapshot. The driver publishes
 projections only for tables configured by `REDIS_ARROW_SEGMENT_PROJECTION`.
 A projection lists fields as `schema.table:field1,field2,...`. The driver uses
-`ARROW.SEGMENT.PUT` for 2 to 16 fields. With a module that advertises
-`ARROW.SEGMENT.PUT.V2`, the same setting accepts up to 24 fields and uses V2
+`ARROW.SEGMENT.SET` for 2 to 16 fields. With a module that advertises
+`ARROW.SEGMENT.SET.V2`, the same setting accepts up to 24 fields and uses V2
 for pages with more than 16. Before downgrading to a module with only the
 legacy writer, retire snapshot generations containing wide segments and
 recreate their projections with up to 16 fields. Put the
@@ -5711,3 +5711,19 @@ structs, extension rejection, ownership, and partition restrictions.
 
 The default catalog is `redis`. Additional managed catalogs have independent
 schemas and tables; create and select them as described in [catalogs](catalogs.md).
+
+
+## Redis-style Arrow module commands
+
+The Arrow backend uses the module API introduced by apachearrow-module PR #109:
+`ARROW.HSET[.TYPED][.IF]`, `ARROW.HFILTER*`, `ARROW.HCOMPUTE`,
+`ARROW.HAGGREGATE*`, `ARROW.HSCAN.CANDIDATES` and `ARROW.SEGMENT.SET*`.
+Payloads, acknowledgment handling, snapshot publication and visibility rules are
+unchanged. Optional features are discovered under their new names; old module
+names do not enable those features. Existing safe native fallbacks remain, and
+uncertain writes are never retried.
+
+The Software test fixture accepts the current semantic/integer package version
+format and checks the renamed command inventory. Run it with
+`SOFTWARE_ARROW_MODULE_DIR` pointing to a matching package directory. See the
+[change records](sdlc/changes/arrow-command-names/intent.md) for scope and validation.

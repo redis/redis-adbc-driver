@@ -51,12 +51,12 @@ type arrowComputeReduction struct {
 
 func (p arrowComputePlan) command() string {
 	if p.bulk {
-		return "ARROW.HASHAGGREGATE.BULK"
+		return "ARROW.HAGGREGATE.BULK"
 	}
 	if p.Aggregate != nil {
-		return "ARROW.HASHAGGREGATE"
+		return "ARROW.HAGGREGATE"
 	}
-	return "ARROW.HASHCOMPUTE"
+	return "ARROW.HCOMPUTE"
 }
 
 func readArrowComputePage(payload io.Reader) (arrow.RecordBatch, error) {
@@ -65,7 +65,7 @@ func readArrowComputePage(payload io.Reader) (arrow.RecordBatch, error) {
 		return nil, err
 	}
 	defer reader.Release()
-	invalid := errorf(adbc.StatusInvalidData, "invalid ARROW.HASHCOMPUTE IPC page")
+	invalid := errorf(adbc.StatusInvalidData, "invalid ARROW.HCOMPUTE IPC page")
 	if !reader.Next() {
 		return nil, invalid
 	}

@@ -279,9 +279,9 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 
 func (s *arrowHashFilterScan) makeRequest(physical []string, positions []int) arrowHashRequest {
 	args := make([]string, 3, 3+len(positions))
-	args[0], args[1], args[2] = "ARROW.HASHFILTER", s.packed, s.plan
+	args[0], args[1], args[2] = "ARROW.HFILTER", s.packed, s.plan
 	if s.kinds != nil {
-		args = []string{"ARROW.HASHFILTER.TYPED", s.packed, string(s.kinds), s.plan}
+		args = []string{"ARROW.HFILTER.TYPED", s.packed, string(s.kinds), s.plan}
 	}
 	for _, at := range positions {
 		args = append(args, physical[at])
@@ -376,7 +376,7 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 		return err
 	})
 	if err != nil {
-		return arrowHashReadError(ctx, "ARROW.HASHFILTER", err)
+		return arrowHashReadError(ctx, "ARROW.HFILTER", err)
 	}
 	for i, reply := range replies {
 		positions := requests[i].positions
@@ -407,7 +407,7 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 				continue
 			}
 			if reason != "ERR Arrow HASH read exceeds reply budget" || len(positions) == 1 {
-				return arrowHashReadError(ctx, "ARROW.HASHFILTER", reply.err)
+				return arrowHashReadError(ctx, "ARROW.HFILTER", reply.err)
 			}
 			// The request was drained. Split only this refused page.
 			mid := len(positions) / 2

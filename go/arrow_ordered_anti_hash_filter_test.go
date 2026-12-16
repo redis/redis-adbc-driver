@@ -34,7 +34,7 @@ func TestArrowAntiHashSortSupported(t *testing.T) {
 
 func TestArrowOrderedAntiHashFilter(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_ANTI_HASHFILTER_EXTERNAL_TEST") != "1" {
-		t.Skip("set REDIS_ARROW_ANTI_HASHFILTER_EXTERNAL_TEST=1 on Redis Software with ARROW.HASHFILTER.ANTIBITMAP")
+		t.Skip("set REDIS_ARROW_ANTI_HASHFILTER_EXTERNAL_TEST=1 on Redis Software with ARROW.HFILTER.ANTIBITMAP")
 	}
 	t.Setenv("REDIS_ARROW_SEGMENT_KEYSET", "1")
 	t.Setenv("REDIS_ARROW_SEGMENT_ANTI_HASHFILTER", "1")

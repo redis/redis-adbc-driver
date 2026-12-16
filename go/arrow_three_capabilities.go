@@ -4,8 +4,8 @@ package redis
 
 const (
 	arrowWideHashCommand      = "ARROW.HMGET.WIDE"
-	arrowTypedInsertCommand   = "ARROW.HINSERT.TYPED"
-	arrowTypedInsertIfCommand = "ARROW.HINSERT.TYPED.IF"
+	arrowTypedInsertCommand   = "ARROW.HSET.TYPED"
+	arrowTypedInsertIfCommand = "ARROW.HSET.TYPED.IF"
 	arrowSegmentTopKCommand   = "ARROW.SEGMENT.TOPK"
 )
 

@@ -11,7 +11,7 @@ import (
 
 func TestPackedHashInsertGuardAndPartialAcknowledgments(t *testing.T) {
 	if os.Getenv("REDIS_PACKED_HASH_TEST") == "" {
-		t.Skip("requires the single-shard Software fixture with ARROW.HINSERT")
+		t.Skip("requires the single-shard Software fixture with ARROW.HSET")
 	}
 	h, raw, _ := newSnapshotHarnessOptions(t, true, false, map[string]string{OptionStringFlex: "false"})
 	const registry = "{packed}:registry"

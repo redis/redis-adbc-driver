@@ -341,5 +341,5 @@ func typedSourceRefused(err error) bool {
 		return false
 	}
 	text := strings.ToLower(native.Error())
-	return redisCrossSlotRefusal(err) || strings.HasPrefix(text, "err unknown command 'arrow.hinsert.typed") || strings.HasPrefix(text, "noperm ") && (strings.HasSuffix(text, "'arrow.hinsert.typed' command") || strings.HasSuffix(text, "'arrow.hinsert.typed.if' command"))
+	return redisCrossSlotRefusal(err) || strings.HasPrefix(text, "err unknown command 'arrow.hset.typed") || strings.HasPrefix(text, "noperm ") && (strings.HasSuffix(text, "'arrow.hset.typed' command") || strings.HasSuffix(text, "'arrow.hset.typed.if' command"))
 }

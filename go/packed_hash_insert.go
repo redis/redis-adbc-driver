@@ -13,8 +13,8 @@ import (
 	"github.com/apache/arrow-adbc/go/adbc"
 )
 
-const packedHashInsert = "ARROW.HINSERT"
-const packedHashInsertIf = "ARROW.HINSERT.IF"
+const packedHashInsert = "ARROW.HSET"
+const packedHashInsertIf = "ARROW.HSET.IF"
 const packedHashRequestBytes = 1 << 20
 const packedHashFields = 128
 const packedHashRows = 128
@@ -188,14 +188,14 @@ func packedHashInsertRefused(conn *connectionImpl, err error) bool {
 		return false
 	}
 	message := strings.ToLower(native.Error())
-	if strings.HasPrefix(message, "err unknown command 'arrow.hinsert'") ||
-		strings.HasPrefix(message, "err unknown command 'arrow.hinsert.if'") {
+	if strings.HasPrefix(message, "err unknown command 'arrow.hset'") ||
+		strings.HasPrefix(message, "err unknown command 'arrow.hset.if'") {
 		conn.packedHashWritesUnavailable.Store(true)
 		return true
 	}
 	return redisCrossSlotRefusal(err) || message == "noperm no permissions to access a key" ||
 		(strings.HasPrefix(message, "noperm ") &&
-			(strings.HasSuffix(message, "'arrow.hinsert' command") || strings.HasSuffix(message, "'arrow.hinsert.if' command")))
+			(strings.HasSuffix(message, "'arrow.hset' command") || strings.HasSuffix(message, "'arrow.hset.if' command")))
 }
 
 func appendPackedHashValue(dst []byte, col columnMeta, value Value, budget int) ([]byte, bool) {
