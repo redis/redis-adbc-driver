@@ -68,6 +68,9 @@ func TestFlexAutoDetectOnFlex(t *testing.T) {
 	if c, d := flexOptionOf(t, h.ctx, h.conn, db); c != "true" || d != "auto" {
 		t.Fatalf("connection flex %q, database flex %q; want true and auto", c, d)
 	}
+	if backend := h.getConnOption(OptionStringBackend); backend != "native" {
+		t.Fatalf("connection backend = %q, want native on Flex", backend)
+	}
 	h.exec("CREATE TABLE t (id INTEGER, v BIGINT, s VARCHAR)")
 	h.exec("INSERT INTO t VALUES (1, 10, 'a'), (2, 20, 'b'), (3, NULL, 'c')")
 	if rows, _ := h.query("SELECT id, v, s FROM t WHERE v >= 20 OR v IS NULL ORDER BY id"); !slices.Equal(rows, []string{"2|20|b", "3|NULL|c"}) {
@@ -125,13 +128,14 @@ func TestFlexAutoDetectOnFlex(t *testing.T) {
 			}
 		}
 	}
-	if _, err := CopyHashes(h.ctx, map[string]string{adbc.OptionKeyURI: uri}, HashCopyOptions{Prefix: "flexdetect:", Table: "copied"}); err != nil {
+	managedOptions := managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: uri})
+	if _, err := CopyHashes(h.ctx, managedOptions, HashCopyOptions{Prefix: "flexdetect:", Table: "copied"}); err != nil {
 		t.Fatal(err)
 	}
 	if rows, _ := h.query("SELECT count(*), sum(qty) FROM copied"); !slices.Equal(rows, []string{"3|6"}) {
 		t.Fatalf("copied rows %v", rows)
 	}
-	imported, err := AdoptHashes(h.ctx, map[string]string{adbc.OptionKeyURI: uri}, HashAdoptOptions{Prefix: "flexdetectimport:", Table: "imported", Apply: true})
+	imported, err := AdoptHashes(h.ctx, managedOptions, HashAdoptOptions{Prefix: "flexdetectimport:", Table: "imported", Apply: true})
 	if err != nil {
 		t.Fatalf("managed-copy import on Flex: %v", err)
 	}

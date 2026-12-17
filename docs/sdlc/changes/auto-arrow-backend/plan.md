@@ -22,6 +22,10 @@
   explicit Arrow mode refused to open.
 - The one-shard fixture with Arrow module 0.0.37 returned Arrow IPC pages for
   managed, live and unmanaged SQL reads. The native override also passed.
+- `TestFlexAutoDetectOnFlex` and `TestFlexMode` passed on Redis Software
+  8.8 Flex v2 with Search on disk and verified 4x QPF. Both detected Flex and
+  explicit `adbc.redis.flex=true` kept the automatic backend on go-redis and
+  returned the expected managed SQL results.
 - Formatting, `git diff --check` and the OLAP preparation script's shell
   syntax check passed. No benchmark was run.
 

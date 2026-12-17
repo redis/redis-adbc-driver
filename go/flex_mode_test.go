@@ -74,6 +74,9 @@ func TestFlexMode(t *testing.T) {
 	}
 	t.Setenv("REDIS_SNAPSHOT_URI", uri)
 	h, raw, _ := newSnapshotHarnessOptions(t, false, true, map[string]string{OptionStringFlex: "true"})
+	if backend := h.getConnOption(OptionStringBackend); backend != "native" {
+		t.Fatalf("connection backend = %q, want native on Flex", backend)
+	}
 	name := "it_flex_mode"
 	h.exec("DROP TABLE IF EXISTS " + name)
 	h.exec("CREATE TABLE " + name + " (n BIGINT, d DECIMAL(20,2), s VARCHAR)")
