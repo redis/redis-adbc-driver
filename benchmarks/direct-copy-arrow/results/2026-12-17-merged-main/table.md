@@ -1,30 +1,25 @@
-| Rows | Secondary indexes | Path | Load rows/s | Read rows/s | Load ms | Read ms |
-| ---: | --- | --- | ---: | ---: | ---: | ---: |
-| 1,000 | none | adbc-live | 10,975 | 9,315 | 91.12 | 107.36 |
-| 1,000 | none | adbc-managed | 3,921 | 17,716 | 255.06 | 56.47 |
-| 1,000 | none | adbc-unmanaged | 5,439 | 15,804 | 183.85 | 63.27 |
-| 1,000 | none | module-typed | 13,968 | 50,485 | 71.59 | 19.81 |
-| 1,000 | none | native-pipeline | 1,890 | 18,176 | 528.98 | 55.02 |
-| 1,000 | none | native-tx | 11,141 | 18,005 | 89.76 | 55.54 |
-| 1,000 | none | postgresql-copy-binary | 87,078 | 60,941 | 11.48 | 16.41 |
-| 1,000 | all | adbc-live | 4,461 | 7,680 | 224.19 | 130.20 |
-| 1,000 | all | adbc-managed | 2,405 | 17,621 | 415.88 | 56.75 |
-| 1,000 | all | adbc-unmanaged | 4,775 | 15,949 | 209.41 | 62.70 |
-| 1,000 | all | module-typed | 5,037 | 50,899 | 198.51 | 19.65 |
-| 1,000 | all | native-pipeline | 1,506 | 18,163 | 664.23 | 55.06 |
-| 1,000 | all | native-tx | 4,563 | 18,058 | 219.15 | 55.38 |
-| 1,000 | all | postgresql-copy-binary | 5,685 | 59,727 | 175.92 | 16.74 |
-| 10,000 | none | adbc-live | 12,283 | 10,201 | 814.17 | 980.27 |
-| 10,000 | none | adbc-managed | 4,621 | 39,643 | 2164.20 | 252.25 |
-| 10,000 | none | adbc-unmanaged | 5,753 | 18,230 | 1738.17 | 548.55 |
-| 10,000 | none | module-typed | 13,743 | 50,856 | 727.66 | 196.63 |
-| 10,000 | none | native-pipeline | 1,848 | 17,776 | 5411.87 | 562.54 |
-| 10,000 | none | native-tx | 11,379 | 17,274 | 878.83 | 578.89 |
-| 10,000 | none | postgresql-copy-binary | 108,443 | 57,218 | 92.22 | 174.77 |
-| 10,000 | all | adbc-live | 4,525 | 8,838 | 2210.10 | 1131.45 |
-| 10,000 | all | adbc-managed | 2,568 | 38,136 | 3894.64 | 262.22 |
-| 10,000 | all | adbc-unmanaged | 4,814 | 18,360 | 2077.39 | 544.65 |
-| 10,000 | all | module-typed | 4,930 | 50,750 | 2028.28 | 197.05 |
-| 10,000 | all | native-pipeline | 1,437 | 17,263 | 6958.56 | 579.28 |
-| 10,000 | all | native-tx | 4,452 | 17,600 | 2246.18 | 568.22 |
-| 10,000 | all | postgresql-copy-binary | 4,950 | 58,741 | 2020.42 | 170.24 |
+Pooled median milliseconds to finish the whole batch. Lower is faster.
+
+### Without secondary indexes
+
+| Path | Load 1,000 rows (ms) | Read 1,000 rows (ms) | Load 10,000 rows (ms) | Read 10,000 rows (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| PostgreSQL binary COPY | 11.48 | 16.41 | 92.22 | 174.77 |
+| Direct Arrow HASH | 71.59 | 19.81 | 727.66 | 196.63 |
+| Native Redis MULTI/EXEC | 89.76 | 55.54 | 878.83 | 578.89 |
+| Native Redis pipeline | 528.98 | 55.02 | 5,411.87 | 562.54 |
+| ADBC live | 91.12 | 107.36 | 814.17 | 980.27 |
+| ADBC unmanaged | 183.85 | 63.27 | 1,738.17 | 548.55 |
+| ADBC managed | 255.06 | 56.47 | 2,164.20 | 252.25 |
+
+### With all 105 secondary indexes
+
+| Path | Load 1,000 rows (ms) | Read 1,000 rows (ms) | Load 10,000 rows (ms) | Read 10,000 rows (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| PostgreSQL binary COPY | 175.92 | 16.74 | 2,020.42 | 170.24 |
+| Direct Arrow HASH | 198.51 | 19.65 | 2,028.28 | 197.05 |
+| Native Redis MULTI/EXEC | 219.15 | 55.38 | 2,246.18 | 568.22 |
+| Native Redis pipeline | 664.23 | 55.06 | 6,958.56 | 579.28 |
+| ADBC live | 224.19 | 130.20 | 2,210.10 | 1,131.45 |
+| ADBC unmanaged | 209.41 | 62.70 | 2,077.39 | 544.65 |
+| ADBC managed | 415.88 | 56.75 | 3,894.64 | 262.22 |
