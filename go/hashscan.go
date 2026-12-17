@@ -77,7 +77,7 @@ func dialHashesWithPin(ctx context.Context, options map[string]string, reap, pin
 		c.close(ctx)
 		return nil, err
 	}
-	if err := db.selectAutoBackend(ctx, c.st, cfg, t, c.st.flex); err != nil {
+	if err := db.selectBackend(ctx, c.st, cfg, t, c.st.flex); err != nil {
 		c.close(ctx)
 		return nil, err
 	}

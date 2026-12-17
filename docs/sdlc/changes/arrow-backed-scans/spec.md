@@ -28,23 +28,25 @@ and write commands over its own RESP3 sockets. Those commands keep their
 existing Redis data formats and publication semantics. They use RESP3
 command replies rather than Arrow IPC.
 
-The Arrow backend requires an authenticated single Redis Software or Redis
-Cloud RAM database endpoint, with Redis Search and an Apache Arrow Redis
-module providing `ARROW.HMGET` and `ARROW.HGETALL`. The account must permit
-`COMMAND INFO` at connection setup and the module and underlying HASH
-commands used by its SQL workloads. Redis OSS Cluster API routing and Flex
-are unsupported. Query plans can use Redis Search pushdown without fetching
+The Arrow backend requires an authenticated single endpoint with Redis Search.
+Redis Software and Redis Cloud RAM endpoints use the full Arrow package. Redis
+Software Flex v2 with Search on disk uses the `arrowflex` package, which
+advertises `ARROW.FLEX.INFO` alongside `ARROW.HMGET` and `ARROW.HGETALL`.
+The account must permit `COMMAND INFO` at connection setup and the module and
+underlying HASH commands used by its SQL workloads. Redis OSS Cluster API
+routing uses go-redis. Query plans can use Redis Search pushdown without fetching
 HASH payloads. Shared snapshot read views use the direct RESP3 HASH path.
 
-The default `adbc.redis.backend=auto` checks a single-endpoint RAM database
-at connection startup. It selects Arrow when `COMMAND INFO` advertises both
-`ARROW.HMGET` and `ARROW.HGETALL`, then enables the optional capabilities
-individually. It uses go-redis when the required commands are absent or
-discovery is denied or unavailable. Flex, Cluster API, retained-result-only
-connections and connections whose RAM mode could not be determined also use
-go-redis in auto mode. A transport failure or cancellation during discovery
-fails the open. Backend selection happens before query execution, and a
-connection keeps its backend for its lifetime.
+The default `adbc.redis.backend=auto` checks the required commands at
+connection startup and enables the optional RAM capabilities individually.
+Flex uses Arrow for eligible HASH reads, with native Redis commands for writes,
+catalog operations, and rows that exceed the module's IPC reply budget.
+Managed Arrow projections and module compute are available on RAM.
+The driver uses go-redis when the required package or commands are absent, when
+discovery is denied or unavailable, and for retained-result-only connections
+and connections whose storage mode could not be determined. A transport failure
+or cancellation during discovery fails the open. A connection keeps its selected
+backend for its lifetime.
 
 Set `adbc.redis.backend=native` to force go-redis, for example when comparing
 backend performance. Set `adbc.redis.backend=arrow` to require the module and

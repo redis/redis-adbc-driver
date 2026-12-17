@@ -392,15 +392,12 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 		if flex, err = d.resolveFlex(ctx, st); err == nil {
 			err = d.flexRefusals(flex)
 		}
-		if err == nil && cfg.direct && flex {
-			err = errorf(adbc.StatusNotImplemented, "Arrow backend requires a RAM database")
-		}
 		if err != nil {
 			_ = client.Close()
 			return nil, err
 		}
 		d.applyFlexWorkers(flex)
-		if err := d.selectAutoBackend(ctx, st, cfg, t, flex); err != nil {
+		if err := d.selectBackend(ctx, st, cfg, t, flex); err != nil {
 			_ = client.Close()
 			return nil, err
 		}
@@ -610,10 +607,20 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 	return cluster, nil
 }
 
-// selectAutoBackend runs before a store opens its catalog or starts any
+// selectBackend runs before a store opens its catalog or starts any
 // background work. The connection keeps its selected backend for its lifetime.
-func (d *databaseImpl) selectAutoBackend(ctx context.Context, st *store, cfg *clientConfig, t timeouts, flex bool) error {
-	if d.backendName() != "auto" || flex || st.flexUndecided {
+func (d *databaseImpl) selectBackend(ctx context.Context, st *store, cfg *clientConfig, t timeouts, flex bool) error {
+	if d.backendName() == "arrow" {
+		flexModule := st.client.(*directRedisClient).flexHashReads
+		if flex && !flexModule {
+			return errorf(adbc.StatusNotImplemented, "Arrow backend on Redis Flex requires the Arrow Flex HASH read module")
+		}
+		if !flex && flexModule {
+			return errorf(adbc.StatusNotImplemented, "Arrow Flex HASH read module requires Redis Flex mode")
+		}
+		return nil
+	}
+	if d.backendName() != "auto" || st.flexUndecided {
 		return nil
 	}
 	if _, single := st.client.(*goredis.Client); !single {
@@ -624,6 +631,7 @@ func (d *databaseImpl) selectAutoBackend(ctx context.Context, st *store, cfg *cl
 	// Use the established go-redis socket for the required-command probe.
 	// A module-free endpoint never needs to open the direct client.
 	available, err := probeArrowModule(ctx, st.client, candidate, true)
+	available = available && flex == candidate.(*directRedisClient).flexHashReads
 	if err == nil && available {
 		if err = ensureRedisFunctions(ctx, candidate); err != nil {
 			err = wrapRedis(err, "Redis Functions initialization failed")
@@ -668,7 +676,7 @@ func arrowDiscoveryUnavailable(err error) bool {
 }
 
 func probeArrowModule(ctx context.Context, baseProbe, candidate goredis.UniversalClient, auto bool) (bool, error) {
-	commands, err := baseProbe.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand).Slice()
+	commands, err := baseProbe.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand, "ARROW.FLEX.INFO").Slice()
 	if err != nil {
 		if auto && arrowDiscoveryUnavailable(err) {
 			return false, cancelled(ctx)
@@ -679,6 +687,11 @@ func probeArrowModule(ctx context.Context, baseProbe, candidate goredis.Universa
 		return false, cancelled(ctx)
 	}
 	if direct, ok := candidate.(*directRedisClient); ok {
+		direct.flexHashReads = len(commands) >= 14 && commands[13] != nil
+		if direct.flexHashReads {
+			// The Flex package only serves the baseline HASH reads.
+			return true, cancelled(ctx)
+		}
 		direct.hashAggregate = len(commands) >= 3 && commands[2] != nil
 		direct.hashAggregateBulk = len(commands) >= 4 && commands[3] != nil
 		direct.hashFilter = len(commands) >= 5 && commands[4] != nil

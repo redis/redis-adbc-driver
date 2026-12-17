@@ -6,6 +6,7 @@ package redis
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -61,6 +62,16 @@ func TestDirectArrowBackend(t *testing.T) {
 	h := openWith(t, uri, options)
 	if backend := h.getConnOption(OptionStringBackend); backend != "arrow" {
 		t.Fatalf("connection backend = %q, want arrow", backend)
+	}
+	if h.isFlex() {
+		t.Run("explicit Flex and Arrow", func(t *testing.T) {
+			flex := openWith(t, uri, retainedTestDatabaseOptions(map[string]string{
+				OptionStringFlex: "true", OptionStringBackend: "arrow",
+			}))
+			if backend := flex.getConnOption(OptionStringBackend); backend != "arrow" {
+				t.Fatalf("connection backend = %q, want arrow", backend)
+			}
+		})
 	}
 	t.Run("native override", func(t *testing.T) {
 		native := openWith(t, uri, retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "native"}))
@@ -121,6 +132,18 @@ func TestDirectArrowBackend(t *testing.T) {
 	h.exec("DELETE FROM direct_arrow_managed WHERE id=1")
 	checkRows(t, h, "direct_arrow_managed", "21")
 
+	if h.isFlex() {
+		t.Run("oversized managed HASH", func(t *testing.T) {
+			h := &sqlHarness{t: t, ctx: h.ctx, conn: h.conn}
+			const table = "direct_arrow_flex_large"
+			h.exec("DROP TABLE IF EXISTS " + table)
+			h.exec("CREATE TABLE " + table + " (id BIGINT, payload VARCHAR)")
+			t.Cleanup(func() { h.exec("DROP TABLE " + table) })
+			h.exec("INSERT INTO " + table + " VALUES (1, '" + strings.Repeat("x", arrowHashScanReplyBytes) + "'), (2, NULL)")
+			h.expectRows("SELECT id, OCTET_LENGTH(payload) FROM "+table+" ORDER BY id", "1|8388608", "2|NULL")
+		})
+	}
+
 	t.Run("live", func(t *testing.T) {
 		h := &sqlHarness{t: t, ctx: h.ctx, conn: h.conn}
 		const prefix = "it:direct-arrow:live:"
@@ -139,6 +162,12 @@ func TestDirectArrowBackend(t *testing.T) {
 		h.exec("UPDATE " + table + " SET qty=21 WHERE __key='" + prefix + "other'")
 		h.exec("DELETE FROM " + table + " WHERE __key='" + prefix + "seed'")
 		checkRows(t, h, table, "21")
+		if h.isFlex() {
+			if err := conn.store.client.HSet(h.ctx, prefix+"other", "unindexed", strings.Repeat("x", arrowHashScanReplyBytes)).Err(); err != nil {
+				t.Fatal(err)
+			}
+			h.expectRows("SELECT qty FROM "+table, "21")
+		}
 	})
 
 	t.Run("unmanaged", func(t *testing.T) {

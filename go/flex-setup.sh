@@ -24,6 +24,7 @@
 #
 #   ./flex-setup.sh; source build/flex-test.env
 #   docker compose --profile flex down redis-flex  # removes the cluster
+# Set FLEX_ARROW_MODULE_DIR at database creation to install the arrowflex package.
 #
 # A second checkout on the same Docker daemon selects its own fixture with
 # COMPOSE_PROJECT_NAME, FLEX_CONTAINER_NAME and FLEX_API_PORT/FLEX_DB_PORT; setup
@@ -170,6 +171,12 @@ fi
 verified_api() { curl -s --connect-timeout 5 --max-time 10 --cacert "$tls_dir/ca.pem" -u "$admin_user:$admin_pass" -o /dev/null -f "$api/cluster"; }
 wait_for 'management API certificate' verified_api
 
+arrow_module_id=
+if [ -n "${FLEX_ARROW_MODULE_DIR:-}" ]; then
+    source ./software-arrow-module.sh
+    arrow_module_id=$(software_install_arrow_module "$FLEX_ARROW_MODULE_DIR" arrowflex         '["arrow.flex.info", "arrow.hmget", "arrow.hgetall"]')
+fi
+
 uid=$(call -f "$api/bdbs" | jq --arg name "$db_name" '[.[] | select(.name == $name) | .uid][0] // empty')
 if [ -z "$uid" ]; then
 	echo "creating Flex database $db_name: ${memory_mb} MB, ${ram_mb} MB of it in RAM, Redis $redis_version" >&2
@@ -178,7 +185,7 @@ if [ -z "$uid" ]; then
 	# Flex on Software 8.2.6 needs Redis 8.8 or later.
 	# The port is the container's; compose maps FLEX_DB_PORT to it.
 	body=$(jq -n --arg name "$db_name" --arg version "$redis_version" --arg pass "$db_pass" \
-		--argjson memory "$((memory_mb * 1024 * 1024))" --argjson ram "$((ram_mb * 1024 * 1024))" --argjson shards "$shards" '{
+		--argjson memory "$((memory_mb * 1024 * 1024))" --argjson ram "$((ram_mb * 1024 * 1024))" --argjson shards "$shards" --arg arrow "$arrow_module_id" '{
 		name: $name,
 		type: "redis",
 		redis_version: $version,
@@ -191,7 +198,7 @@ if [ -z "$uid" ]; then
 		bigstore_ram_size: $ram,
 		shards_count: $shards, sharding: ($shards > 1),
 		search_on_bigstore: true
-	} + if $shards > 1 then {shard_key_regex:[{regex:".*\\{(?<tag>.*)\\}.*"},{regex:"(?<tag>.*)"}]} else {} end')
+	} + if $arrow != "" then {module_list: [{module_id: $arrow, module_args: ""}]} else {} end + if $shards > 1 then {shard_key_regex:[{regex:".*\\{(?<tag>.*)\\}.*"},{regex:"(?<tag>.*)"}]} else {} end')
 	# A just-created cluster refuses new databases (406) for a few seconds.
 	create() {
 		last_reply=$(call -X POST "$api/bdbs" -d "$body") || return 1
@@ -208,6 +215,16 @@ if ! call -f "$api/bdbs/$uid" | jq -e --argjson shards "$shards" '.shards_count 
 fi
 if ! call -f "$api/bdbs/$uid" | jq -e '.eviction_policy == "noeviction"' >/dev/null; then
     echo 'Existing Flex test fixture must use noeviction; use a fresh owned fixture.' >&2
+    exit 1
+fi
+if [ -n "$arrow_module_id" ] && ! software_arrow_api "$api/bdbs/$uid" |
+    jq -e --arg id "$arrow_module_id" 'any(.module_list[]; .module_id == $id)' >/dev/null; then
+    echo 'Existing Flex database lacks the requested Arrow package; use a fresh owned fixture.' >&2
+    exit 1
+fi
+if ! call -f "$api/bdbs/$uid" |
+    jq -e '.bigstore == true and .bigstore_version == 2 and .search_on_bigstore == true' >/dev/null; then
+    echo 'The fixture must be Redis Flex v2 with Search on disk.' >&2
     exit 1
 fi
 source ./software-qpf.sh

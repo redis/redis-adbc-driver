@@ -33,6 +33,7 @@ type arrowModuleCapabilityReplies struct {
 	optionalLimit                                                                        int
 	probeErr                                                                             error
 	missingBase                                                                          string
+	flexHashReads                                                                        bool
 	calls                                                                                int
 }
 
@@ -67,6 +68,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case "ARROW.FLEX.INFO":
+				present = h.flexHashReads
 			case arrowSourceProjectionCommand:
 				present = h.hashPresent
 			case arrowInsertLimitsCommand:
@@ -185,6 +188,18 @@ func TestArrowModuleAutoDiscovery(t *testing.T) {
 				t.Fatalf("optional typed HASH capability = %v, want %v", client.typedHash, tc.available)
 			}
 		})
+	}
+}
+
+func TestArrowFlexModuleAdvertisesBaselineReads(t *testing.T) {
+	replies := &arrowModuleCapabilityReplies{flexHashReads: true, typedHash: true, optionalLimit: -1}
+	client := newDirectRedisClient(nil, timeouts{})
+	client.AddHook(replies)
+	if err := checkArrowModule(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	if !client.flexHashReads || client.hashAggregate || client.segmentReduce || client.typedHash || replies.calls != 1 {
+		t.Fatalf("Flex package enabled optional capabilities across %d probes", replies.calls)
 	}
 }
 

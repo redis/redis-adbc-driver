@@ -153,7 +153,7 @@ func TestTypedHashFallbackRequiresCompleteNativeRefusal(t *testing.T) {
 			}
 			keys := []string{"a", "b"}
 			requests := []arrowHashRequest{projectedArrowHashRequest(packed, keys, []int{0}), projectedArrowHashRequest(packed, keys, []int{1})}
-			err = conn.consumeArrowHashRequests(ctx, packed, keys, 2, requests, func(arrow.RecordBatch, []int) error { t.Fatal("consumed an invalid page"); return nil })
+			err = conn.consumeArrowHashRequests(ctx, packed, keys, []string{"a", "b"}, requests, func(arrow.RecordBatch, []int) error { t.Fatal("consumed an invalid page"); return nil })
 			if (err == errArrowTypedHashUnavailable) != tc.wantFallback || err == nil {
 				t.Fatalf("got %v fallback=%t", err, tc.wantFallback)
 			}
