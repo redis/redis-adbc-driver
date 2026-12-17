@@ -48,7 +48,7 @@ writers. There is no older-module fallback. Read/Search/segment operators retain
 their existing driver sizing, and a concurrent setting change after discovery
 can still refuse a write. Those limits are documented, not hidden by retries.
 
-The focused CI job uses an existing private-module credential, pins the module
+The focused CI job uses a dedicated read-only module deploy key, pins the module
 source revision, does not export internal build layers/records to public caches
 or artifacts, and removes companion source before executing driver tests.
 Fork PRs cannot run that credential-dependent job. GitHub CI results belong to
@@ -56,3 +56,12 @@ the PR checks and are separate from the local evidence above.
 
 This agent's review is not human approval. Keep the PR draft for maintainer
 review; no merge or release is authorized by this record.
+
+## CI credential correction
+
+The first focused CI job failed before module build/tests: HTTPS checkout with
+`ARROW_MODULE_RELEASE_TOKEN` returned HTTP 403. The user authorized use of the
+local companion repository's access. Installed a dedicated module read-only
+deploy key and driver Actions secret `ARROW_MODULE_READ_SSH_KEY`; updated checkout
+to use that key without persisting Git credentials. The existing release token
+is unchanged, and no personal credential or private key was committed.

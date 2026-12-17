@@ -14,7 +14,7 @@ See [intent](intent.md) and [specification](spec.md). No merge approval is impli
 Validation results will be recorded in [validation.md](validation.md).
 
 Implementation and local validation are complete; see [validation](validation.md).
-The focused CI job uses the existing private-module read credential and skips
+The focused CI job uses a dedicated read-only module deploy key and skips
 fork PRs, which cannot receive it. Internal module sources/build layers stay out
 of public caches and artifacts. Draft PR submission follows these local checks;
 GitHub CI is recorded independently on the PR.

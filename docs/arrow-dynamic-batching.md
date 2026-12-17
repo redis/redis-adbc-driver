@@ -114,7 +114,8 @@ docker compose down
 ```
 
 The [focused CI workflow](../.github/workflows/arrow-batching.yml) pins the
-companion module revision and uses the existing private-module read credential.
+companion module revision and uses a dedicated read-only module deploy key stored as
+`ARROW_MODULE_READ_SSH_KEY`.
 Fork pull requests cannot run that job without the credential. Internal module
 source/build layers are not exported to public caches/artifacts and source is
 removed before running driver tests. General driver unit/compatibility checks

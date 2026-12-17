@@ -30,7 +30,7 @@ jobs:
           repository: Redislabs-Solution-Architects/apachearrow-module
           ref: ${{ env.ARROW_MODULE_COMMIT }}
           path: arrow-module
-          token: ${{ secrets.ARROW_MODULE_RELEASE_TOKEN }}
+          ssh-key: ${{ secrets.ARROW_MODULE_READ_SSH_KEY }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@v4
       # The companion source is internal: keep build layers and records local
