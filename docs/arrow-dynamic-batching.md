@@ -1,0 +1,134 @@
+# Dynamic Arrow source batching
+
+The Arrow backend's packed and typed source HASH writers query
+`ARROW.LIMITS <destination-key>` before each request. This applies to eligible
+live/unmanaged Arrow appends and source writes using `ARROW.HSET`,
+`ARROW.HSET.IF`, `ARROW.HSET.TYPED` or `ARROW.HSET.TYPED.IF`. It preserves their
+existing eligibility, preflight validation, live registration guards, collision
+behavior and acknowledged-prefix reporting.
+
+## Selecting a batch
+
+`adbc.redis.arrow_insert_batch_rows` is a database/connection option accepting
+`auto` or 1..8192. Auto keeps the existing profile preferences: 4096 in fastest,
+128 in standard. An explicit value overrides that preference. Typed transport
+remains a fastest optimization; standard uses the prior packed transport.
+
+For each request, the driver reads version-1 JSON metadata from the same routed
+client context used for its first destination key. Effective rows are:
+
+```text
+min(driver preference,
+    hash-insert-max-rows,
+    floor(bulk-max-array-values / transported field count))
+```
+
+The encoded payload, destination key bytes and optional registration guard data
+must also fit `bulk-request-max-bytes`. Typed encoding splits locally by halving
+when it does not fit; packed encoding accumulates only complete rows that fit.
+Both query limits again before the next batch. Settings are not cached across
+shards or frozen for an entire input record.
+
+The companion module's defaults for these paths are 4096 rows, 8 MiB of request
+data and 1,048,576 values, with a structural ceiling of 128 transported fields.
+For 4096 × 105 fields, the value budget fits. Encoded size still matters: packed
+text representing large integers can require more bytes than typed transport.
+The row ceiling alone does not promise that every 4096-row input fits one request.
+These are admission limits, not an automatic estimate of safe latency or a new
+benchmark result. Driver conversion/preflight windows remain bounded separately.
+
+Only insert-related metadata is used here. Other fields in the module's reply
+are tolerated. This change does not dynamically resize HASH read, Search or
+segment operators, change their existing work limits, or change managed row-image
+publication and its recovery protocol.
+
+## Module configuration and ACLs
+
+Deploy the companion module with `ARROW.LIMITS` and matching Redis Software
+command-routing metadata. The command declares its one routing key, which need
+not exist. A cluster-aware route selects the owning shard; configure shards
+consistently unless different admission budgets are intentional. Grant the
+application `+arrow.limits` and access to its source routing keys, in addition to
+existing write/guard permissions. Discovery itself needs no CONFIG permission.
+
+Administrators can override module settings at startup or live. For example,
+on the owning Redis process:
+
+```text
+CONFIG SET arrow.hash-insert-max-rows 4096
+CONFIG SET arrow.bulk-request-max-bytes 8388608
+CONFIG SET arrow.bulk-max-array-values 1048576
+ARROW.LIMITS application:{tenant42}:next
+```
+
+Software administrators must apply configuration through the supported database
+or shard configuration mechanism; a data proxy need not permit CONFIG. Values
+are explicit settings of each process. They are not inferred from free memory,
+load, QPF or network conditions. Operational changes must also be reflected in
+startup configuration if they should survive restart.
+
+## Errors and deployment order
+
+Selected module source writes require discovery even for small explicit batch
+preferences. There is no older-module or discovery-ACL fallback to 128 rows.
+Unknown/denied discovery, transport failure, malformed JSON, unsupported metadata
+version or out-of-range limits stops the operation. The driver accepts extra JSON
+fields, bounds metadata to 64 KiB after receipt, and validates the consumed limits
+against the supported protocol ranges. A value budget unable to fit one source
+row is an explicit error.
+
+Deploy the module and Software routing metadata, grant discovery permission,
+then deploy this driver. The module remains authoritative and validates each
+submitted request. Configuration can change between discovery and submission;
+a resulting refusal stops rather than automatically retrying. Previously
+acknowledged rows remain counted. An uncertain write can have applied rows that
+are not included in that count; reconcile its source keys before application-level
+retry. Inputs and uncertain mutations are never replayed by the driver.
+
+## Validation
+
+`go/arrow_dynamic_limits_integration_test.go` exercises both typed and packed
+paths on an isolated Redis Software fixture with TLS, authenticated RESP3 and
+verified active 4x QPF. It checks complete native HASH values for 4096 × 105
+columns, exact integers above 2^53, NUL-containing strings, live row/byte/value
+reductions, injected discovery denial/lost replies, a reduction after discovery,
+and uncertain write replies. It verifies acknowledged prefixes and absent tails.
+Unit tests cover metadata shape/ranges, discovery errors, small preferences and
+independent command capability positions.
+
+To run locally, provide a directory containing the companion module's Linux
+`redis-arrow.zip` and `redis-arrow.config.json`, built for the fixture's
+architecture. Select a dedicated Compose project and free ports in a concurrent
+checkout, then run from `go/`:
+
+```sh
+export SOFTWARE_ARROW_MODULE_DIR=/absolute/path/to/module-package
+export COMPOSE_PROJECT_NAME=adbc-arrow-dynamic
+export SOFTWARE_API_PORT=29444 SOFTWARE_DB_PORT=16392 SOFTWARE_SHARDS=1
+bash software-setup.sh --exec bash -c '
+  export REDIS_SNAPSHOT_URI="$REDIS_URI" REDIS_ARROW_BATCH_TEST=1 REDIS_PACKED_HASH_TEST=1 REDIS_ARROW_THREE_TEST=1
+  go test -race -count=1 -p 1 -timeout=15m -v \
+    -run "^(TestArrowDynamicSourceLimits|TestArrowInsertBatch.*|TestPackedHashInsertGuardAndPartialAcknowledgments|TestArrowThreeTypedDriverOutcomes|TestArrowThreeUnmanagedTyped)$" .
+'
+docker compose down
+```
+
+The [focused CI workflow](../.github/workflows/arrow-batching.yml) pins the
+companion module revision and uses the existing private-module read credential.
+Fork pull requests cannot run that job without the credential. Internal module
+source/build layers are not exported to public caches/artifacts and source is
+removed before running driver tests. General driver unit/compatibility checks
+remain in their existing workflows.
+
+```mermaid
+flowchart TD
+    Next["Next source rows"] --> Discover["ARROW.LIMITS on first destination key's shard"]
+    Discover --> Validate{"Valid version-1 metadata?"}
+    Validate -->|no| Stop["Stop; report acknowledged prefix"]
+    Validate -->|yes| Fit["Fit preference, row ceiling, values and encoded bytes"]
+    Fit --> Send["Send packed or typed HASH write once"]
+    Send -->|acknowledged| More{"More source rows?"}
+    More -->|yes| Next
+    More -->|no| Done["Return acknowledged count"]
+    Send -->|"error or uncertain reply"| Stop
+```

@@ -404,6 +404,8 @@ This does not change managed publication or enable multi-statement transactions.
 With Arrow module 0.11, `fastest` automatically uses typed columnar transport for
 eligible exact-type, complete-schema source appends. It keeps the catalog pin,
 source-prefix checks, writable/foreign-filter restrictions and collision rules.
-Requests remain bounded to 128 rows/1 MiB; unknown write outcomes stop without
-replay. `standard`, replacement, incompatible input and older modules retain the
-existing source writer. See the [comparison](../benchmarks/arrow-three-features/README.md).
+Packed/typed module requests discover current row, byte and value budgets before
+each batch through `ARROW.LIMITS`; unknown write outcomes stop without replay.
+`standard` retains packed transport and its 128-row automatic preference. Replacement
+and incompatible input retain the existing source writer; selected module writes
+require successful discovery. See [dynamic batching](arrow-dynamic-batching.md). See the [comparison](../benchmarks/arrow-three-features/README.md).

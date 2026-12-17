@@ -5,7 +5,9 @@ package redis
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -13,7 +15,7 @@ import (
 
 type insertLimitsHook struct {
 	calls int
-	reply []any
+	reply any
 	err   error
 }
 
@@ -24,7 +26,7 @@ func (*insertLimitsHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) g
 func (h *insertLimitsHook) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
 	return func(_ context.Context, cmd goredis.Cmder) error {
 		h.calls++
-		if cmd.Name() != "arrow.hset.limits" {
+		if cmd.Name() != strings.ToLower(arrowInsertLimitsCommand) {
 			panic("unexpected command")
 		}
 		cmd.(interface{ SetVal(any) }).SetVal(h.reply)
@@ -33,46 +35,55 @@ func (h *insertLimitsHook) ProcessHook(goredis.ProcessHook) goredis.ProcessHook 
 	}
 }
 
+func dynamicInsertLimitsReply(rows, bytes, cells int) string {
+	return fmt.Sprintf(`{"version":1,"hash-insert-max-rows":%d,"bulk-request-max-bytes":%d,"bulk-max-array-values":%d,"future-limit":42}`, rows, bytes, cells)
+}
+
 func TestArrowInsertBatchNegotiation(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		reply []any
-		err   error
-		want  int
-		fail  bool
+		name                         string
+		reply                        any
+		err                          error
+		fields, request, want, bytes int
+		fail                         bool
 	}{
-		{"clamp", []any{int64(1), int64(512), int64(1 << 20), int64(65536)}, nil, 512, false},
-		{"requested", []any{int64(1), int64(8192), int64(1 << 20), int64(65536)}, nil, 1024, false},
-		{"old", nil, directRedisError("ERR unknown command 'ARROW.HSET.LIMITS'"), 128, false},
-		{"optional_acl", nil, directRedisError("NOPERM no permissions to run the 'arrow.hset.limits' command"), 128, false},
-		{"key_acl", nil, directRedisError("NOPERM no permissions to access a key"), 0, true},
-		{"lost_reply", nil, io.EOF, 0, true},
-		{"joined", nil, errors.Join(directRedisError("ERR unknown command 'ARROW.HSET.LIMITS'"), io.EOF), 0, true},
-		{"short", []any{int64(1), int64(512)}, nil, 0, true},
-		{"version", []any{int64(2), int64(512), int64(1 << 20), int64(65536)}, nil, 0, true},
-		{"zero", []any{int64(1), int64(0), int64(1 << 20), int64(65536)}, nil, 0, true},
-		{"excess", []any{int64(1), int64(8193), int64(1 << 20), int64(65536)}, nil, 0, true},
-		{"bytes", []any{int64(1), int64(512), int64(2 << 20), int64(65536)}, nil, 0, true},
+		{name: "clamp", reply: dynamicInsertLimitsReply(512, 8<<20, 1<<20), fields: 3, request: 1024, want: 512, bytes: 8 << 20},
+		{name: "requested", reply: dynamicInsertLimitsReply(8192, 8<<20, 1<<20), fields: 3, request: 1024, want: 1024, bytes: 8 << 20},
+		{name: "wide_4096", reply: dynamicInsertLimitsReply(4096, 8<<20, 1<<20), fields: 105, request: 4096, want: 4096, bytes: 8 << 20},
+		{name: "values_clamp", reply: dynamicInsertLimitsReply(4096, 8<<20, 105*128), fields: 105, request: 4096, want: 128, bytes: 8 << 20},
+		{name: "tiny_request_still_discovers", reply: dynamicInsertLimitsReply(4096, 1024, 1), fields: 1, request: 1, want: 1, bytes: 1024},
+		{name: "old", err: directRedisError("ERR unknown command 'ARROW.LIMITS'"), fail: true},
+		{name: "acl", err: directRedisError("NOPERM no permissions to run the 'arrow.limits' command"), fail: true},
+		{name: "key_acl", err: directRedisError("NOPERM no permissions to access a key"), fail: true},
+		{name: "lost_reply", err: io.EOF, fail: true},
+		{name: "joined", err: errors.Join(directRedisError("ERR unknown command 'ARROW.LIMITS'"), io.EOF), fail: true},
+		{name: "array", reply: []any{int64(1), int64(512)}, fail: true},
+		{name: "missing", reply: `{"version":1}`, fail: true},
+		{name: "version", reply: `{"version":2}`, fail: true},
+		{name: "zero", reply: dynamicInsertLimitsReply(0, 8<<20, 1<<20), fail: true},
+		{name: "excess_rows", reply: dynamicInsertLimitsReply(8193, 8<<20, 1<<20), fail: true},
+		{name: "excess_bytes", reply: dynamicInsertLimitsReply(4096, (64<<20)+1, 1<<20), fail: true},
+		{name: "excess_values", reply: dynamicInsertLimitsReply(4096, 8<<20, 16777217), fail: true},
+		{name: "cannot_fit_row", reply: dynamicInsertLimitsReply(4096, 8<<20, 1), fields: 3, fail: true},
+		{name: "truncated", reply: `{"version":1`, fail: true},
+		{name: "metadata_too_large", reply: strings.Repeat(" ", 65537), fail: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &insertLimitsHook{reply: tc.reply, err: tc.err}
 			d := newDirectRedisClient(nil, timeouts{})
-			d.insertLimits = true
 			d.AddHook(h)
-			s := &store{client: d, arrowInsertBatchRows: 1024}
-			n, b, err := s.arrowInsertLimits(t.Context(), &tableMeta{}, "{batch}:1", 3, d.insertLimits)
-			if (err != nil) != tc.fail || !tc.fail && (n != tc.want || b != 1<<20) || h.calls != 1 {
+			if tc.request == 0 {
+				tc.request = 4096
+			}
+			if tc.fields == 0 {
+				tc.fields = 3
+			}
+			s := &store{client: d, arrowInsertBatchRows: tc.request}
+			n, b, err := s.arrowInsertLimits(t.Context(), &tableMeta{}, "{batch}:1", tc.fields)
+			if (err != nil) != tc.fail || !tc.fail && (n != tc.want || b != tc.bytes) || h.calls != 1 {
 				t.Fatalf("rows=%d bytes=%d err=%v calls=%d", n, b, err, h.calls)
 			}
 		})
-	}
-	for _, requested := range []int{1, 128, 8192} {
-		d := newDirectRedisClient(nil, timeouts{})
-		s := &store{client: d, arrowInsertBatchRows: requested}
-		n, _, err := s.arrowInsertLimits(t.Context(), &tableMeta{}, "{batch}:1", 3, d.insertLimits)
-		if err != nil || n != min(requested, 128) {
-			t.Fatalf("legacy rows=%d err=%v", n, err)
-		}
 	}
 }
 

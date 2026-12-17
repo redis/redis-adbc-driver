@@ -803,8 +803,13 @@ use `ARROW.HSET.TYPED.IF` without building Go row/value/string images. The
 initial route accepts exact native integer, Boolean, string/binary and temporal
 Arrow types, explicit `__key`, complete schemas and no row CHECK work. It retains
 registration guards, native indexing/persistence, collision checks and bounded
-128-row/1-MiB commands. NULL omits a field; an empty string remains present.
-Unsupported encodings, coercions, replacements and older modules use the prior
-path. Confirmed command or routing refusals may fall back only on rows that have
+requests sized from `ARROW.LIMITS` before every batch. Defaults permit up to
+4,096 rows, 8 MiB of payload/key/guard bytes and 1,048,576 transported values;
+all applicable budgets must fit. NULL omits a field; an empty string remains present.
+Unsupported encodings, coercions and replacements use the prior path.
+Selected packed/typed module writes require successful dynamic discovery; denied,
+missing or malformed metadata stops the operation. Confirmed command or routing refusals may fall back only on rows that have
 not been acknowledged; uncertain writes are never replayed. `standard` retains
-the previous packed transport. See the [benchmark protocol](../benchmarks/arrow-three-features/README.md).
+the previous packed transport and 128-row automatic preference. An explicit
+`adbc.redis.arrow_insert_batch_rows` preference is still bounded by the current
+module budgets. See [dynamic batching](arrow-dynamic-batching.md) and the [benchmark protocol](../benchmarks/arrow-three-features/README.md).

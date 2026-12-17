@@ -251,12 +251,12 @@ func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, met
 			}
 		}
 	}
-	batchRows, batchBytes, err := s.arrowInsertLimits(ctx, meta, keys[0], len(columns), direct.insertLimits)
-	if err != nil {
-		return 0, true, err
-	}
 	for first := 0; first < len(keys); {
 		if err := cancelled(ctx); err != nil {
+			return written, true, err
+		}
+		batchRows, batchBytes, err := s.arrowInsertLimits(ctx, meta, keys[first], len(columns))
+		if err != nil {
 			return written, true, err
 		}
 		n := min(batchRows, len(keys)-first)

@@ -4,13 +4,13 @@ package redis
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
-	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 )
 
-const arrowInsertLimitsCommand = "ARROW.HSET.LIMITS"
+const arrowInsertLimitsCommand = "ARROW.LIMITS"
 const maxArrowInsertBatchRows = 8192
 const fastestArrowInsertBatchRows = 4096 // Two-host Software 4x QPF throughput/latency evidence: benchmarks/insert-batches.
 
@@ -42,47 +42,34 @@ func (s *store) requestedArrowInsertRows() int {
 	return fastestArrowInsertBatchRows
 }
 
-// Negotiate before any write. Old modules or an ACL-hidden optional capability
-// retain 128; transport failures/malformed replies stop instead of guessing.
-// The declared destination key routes this read to the write's owning shard.
-func (s *store) arrowInsertLimits(ctx context.Context, meta *tableMeta, key string, fields int, advertised bool) (int, int, error) {
-	rows := s.requestedArrowInsertRows()
-	if rows <= packedHashRows || !advertised {
-		return min(rows, packedHashRows), packedHashRequestBytes, nil
+// Discover on the owning shard before each request, including small batches.
+// Discovery is required: refusals and uncertain replies stop without guessing.
+func (s *store) arrowInsertLimits(ctx context.Context, meta *tableMeta, key string, fields int) (int, int, error) {
+	if fields < 1 || fields > packedHashFields {
+		return 0, 0, errorf(adbc.StatusInvalidArgument, "invalid Arrow insert field count")
 	}
 	route, err := unmanagedRowContext(ctx, meta, []string{key})
 	if err != nil {
 		return 0, 0, err
 	}
-	reply, err := once(route, s.redis(route), arrowInsertLimitsCommand, key).Slice()
+	reply, err := once(route, s.redis(route), arrowInsertLimitsCommand, key).Text()
 	if err != nil {
-		if arrowInsertLimitsRefused(err) {
-			return min(rows, packedHashRows), packedHashRequestBytes, nil
-		}
 		return 0, 0, wrapRedis(transportContextError(ctx, err), "failed to read Arrow insert limits")
 	}
-	if len(reply) != 4 {
-		return 0, 0, errorf(adbc.StatusIO, "invalid Arrow insert limits reply")
+	var limits struct {
+		Version int64 `json:"version"`
+		Rows    int64 `json:"hash-insert-max-rows"`
+		Bytes   int64 `json:"bulk-request-max-bytes"`
+		Values  int64 `json:"bulk-max-array-values"`
 	}
-	version, vok := reply[0].(int64)
-	limit, lok := reply[1].(int64)
-	bytes, bok := reply[2].(int64)
-	cells, cok := reply[3].(int64)
-	if fields < 1 || fields > packedHashFields || !vok || !lok || !bok || !cok || cells < 16384 || cells > 65536 || version != 1 || limit < 128 || limit > maxArrowInsertBatchRows || bytes < 1 || bytes > packedHashRequestBytes {
-		return 0, 0, errorf(adbc.StatusIO, "invalid Arrow insert limits reply")
+	if len(reply) > 64<<10 || json.Unmarshal([]byte(reply), &limits) != nil || limits.Version != 1 ||
+		limits.Rows < 128 || limits.Rows > maxArrowInsertBatchRows || limits.Bytes < 1024 || limits.Bytes > 64<<20 ||
+		limits.Values < 1 || limits.Values > 16777216 {
+		return 0, 0, errorf(adbc.StatusIO, "invalid Arrow insert limits metadata")
 	}
-	return min(rows, int(limit), int(cells)/fields), int(bytes), nil
-}
-
-func arrowInsertLimitsRefused(err error) bool {
-	native, ok := err.(interface {
-		error
-		RedisError()
-	})
-	if !ok {
-		return false
+	rows := min(s.requestedArrowInsertRows(), int(limits.Rows), int(limits.Values)/fields)
+	if rows == 0 {
+		return 0, 0, errorf(adbc.StatusInvalidArgument, "Arrow array value budget cannot fit a source row")
 	}
-	text := strings.ToLower(native.Error())
-	return strings.HasPrefix(text, "err unknown command 'arrow.hset.limits'") ||
-		strings.HasPrefix(text, "noperm ") && strings.HasSuffix(text, "'arrow.hset.limits' command")
+	return rows, int(limits.Bytes), nil
 }
