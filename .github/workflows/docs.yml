@@ -32,11 +32,13 @@ jobs:
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         id: pages
         uses: actions/configure-pages@v5
-      - name: Build documentation
+      - name: Build and check documentation
         env:
           DOCS_SITE_URL: ${{ steps.pages.outputs.base_url }}
-        run: python -m mkdocs build --strict
-      - run: python scripts/check_docs.py
+          GOOGLE_SITE_VERIFICATION: ${{ steps.pages.outputs.base_url && vars.GOOGLE_SITE_VERIFICATION || '' }}
+        run: |
+          python -m mkdocs build --strict
+          python scripts/check_docs.py
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v4

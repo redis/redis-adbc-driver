@@ -94,6 +94,9 @@ def on_config(config):
     # GitHub Pages supplies this so custom domains and project prefixes stay correct.
     if os.environ.get("DOCS_SITE_URL"):
         config["site_url"] = os.environ["DOCS_SITE_URL"].rstrip("/") + "/"
+    verification = os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip()
+    if verification:
+        config["extra"]["google_site_verification"] = verification
     return config
 
 

@@ -22,6 +22,54 @@ markdown_extensions:
 validation:
   links:
     anchors: warn
+extra:
+  google_site_verification: zsBTKFo304RPCJVY2SGsQkuX2YkMo3gD3Wo9ie14q3M
+  page_descriptions:
+    docs/setup.md: Install the Redis ADBC driver, choose a client or data tool, and connect to Redis to run SQL queries and exchange Apache Arrow data.
+    docs/native-installation.md: Install, upgrade, or uninstall the native Redis ADBC driver using the managed installer, with platform selection and checksum verification.
+    docs/building.md: Build the Redis ADBC shared library and CLI from Go source, then verify the build against a supported Redis database.
+    docs/compatibility.md: Check recorded Redis ADBC compatibility across Redis Software, Redis Open Source, and Redis Cloud, including tested versions and deployment settings.
+    docs/integration-installation.md: Find Redis ADBC installation instructions and driver requirements for analytics, BI, orchestration, and data engineering tools.
+    docs/driver-reference.md: Look up Redis ADBC connection options, table ownership modes, SQL and Arrow APIs, command-line tools, and server requirements.
+    docs/sql-redis-example.md: Follow a Redis ADBC example from SQL INSERT and SELECT to the Redis HASHes and indexes that store and query the data.
+    docs/sample-queries.md: Try Redis ADBC SQL examples for filtering, joins, aggregation, subqueries, and data changes against sample tables.
+    docs/feature-matrices.md: Compare Redis ADBC support for SQL, Apache Arrow, ADBC APIs, and Redis Software capabilities.
+    docs/sql-101-105.md: Review Redis ADBC coverage for sequences, UUIDs, data-modifying CTEs, indexes, and materialized views.
+    docs/postgresql18-compatibility.md: Compare Redis ADBC SQL behavior with PostgreSQL 18 and find supported syntax, known differences, and validation evidence.
+    docs/snapshots.md: Learn how Redis ADBC managed tables use statement snapshots and publish committed changes while active readers retain their view.
+    docs/unmanaged-tables.md: Register existing Redis HASHes as live tables and understand ownership, indexing, and how SQL writes affect the original keys.
+    docs/shared-read-snapshots.md: Learn how Redis ADBC connection-scoped read snapshots let multiple statements share a consistent view of managed tables.
+    docs/arrow-interoperability.md: Check how Redis ADBC handles Arrow layout normalization, type conversion, buffer ownership, and data lifetime.
+    docs/arrow-adbc-limits.md: Review Redis ADBC support and limits for Arrow types, ingestion, streaming, partitions, and ADBC interfaces.
+    docs/arrow-ipc.md: Read and write bounded Apache Arrow IPC streams with Redis ADBC and understand schema, batches, and stream completion.
+    docs/arrow-dynamic-batching.md: See how Redis ADBC adjusts Arrow source batch sizes and which settings control batch sizing.
+    docs/adbc-statistics.md: Look up the statistics and constraint metadata that Redis ADBC exposes to clients through the ADBC API.
+    docs/substrait.md: Check which Substrait plans Redis ADBC accepts, including supported relations, expressions, and execution limits.
+    docs/execution-diagnostics.md: Inspect Redis ADBC execution diagnostics for query plans, driver work, and the paths used to read or write data.
+    docs/integrations/README.md: Browse Redis ADBC integration guides for DataFrames, SQL tools, orchestration, and distributed data processing.
+    docs/data-engineering-adbc-support.md: Compare ADBC support across data engineering and data science tools, including native drivers, custom adapters, and validation status.
+    docs/python-integrations.md: Install Redis ADBC for Python and choose an integration for querying Redis with SQL or exchanging Apache Arrow batches.
+    docs/duckdb.md: Use the Redis ADBC driver with DuckDB and see how to install the native library and work with Redis data.
+    docs/dbc.md: Follow Redis driver discovery and installation through dbc, including the release catalog and registry status.
+    docs/integrations/airflow.md: Find the Redis ADBC Airflow adapter, version-matched Python packages, and examples for Airflow DAGs.
+    docs/integrations/dagster.md: Find the Redis ADBC Dagster adapter, installation requirements, and Redis-backed pipeline examples.
+    docs/integrations/dask.md: Find the Redis ADBC Dask adapter and examples for exchanging Redis data with partitioned Dask workflows.
+    docs/integrations/dlt.md: Find the Redis ADBC dlt adapter and examples for using Redis in data loading pipelines.
+    docs/integrations/ibis.md: Run the Ibis example with Redis ADBC and use Arrow to move Redis data into an Ibis analysis workflow.
+    docs/integrations/jupyter.md: Connect a Jupyter notebook to Redis through ADBC and query Redis data with SQL and Apache Arrow.
+    docs/integrations/pandas.md: Read Redis SQL query results into pandas DataFrames and write DataFrame data back through Redis ADBC.
+    docs/integrations/polars.md: Query Redis into Polars DataFrames and write Polars data back using Arrow ingestion through Redis ADBC.
+    docs/integrations/prefect.md: Find the Redis ADBC Prefect adapter and examples for using Redis in Prefect flows.
+    docs/integrations/pyarrow.md: Fetch Apache Arrow record batches or tables from Redis and bulk-ingest PyArrow data through the ADBC driver.
+    docs/integrations/ray.md: Find the Redis ADBC adapter for Ray Data and examples for using Redis with distributed datasets.
+    docs/integrations/sqlalchemy.md: Set up the Redis ADBC SQLAlchemy integration and check the supported SQL, reflection, and write behavior.
+    docs/integrations/superset.md: Find the Redis ADBC Superset plugin and check its Python and Superset compatibility status before installing.
+    docs/prefetch.md: Configure wide-read prefetch for Redis ADBC and see how it affects fetch concurrency and buffering.
+    docs/worker-autotuning.md: Learn how Redis ADBC chooses aggregate worker counts and how to configure concurrency for your deployment.
+    docs/partitioned-reads.md: Split Redis ADBC reads into partitions and consume Arrow results in parallel within a managed table snapshot.
+    docs/partitioned-exact-aggregates.md: Run partitioned exact aggregates in Redis ADBC and see how partial results are merged under a shared snapshot.
+    docs/retained-partition-results.md: Learn how Redis ADBC retains partition results for later reads and how result lifetime and cleanup work.
+    site-docs/publishing.md: Build and validate the Redis ADBC docs, deploy them to GitHub Pages, and submit the XML sitemap to Google Search Console.
 nav:
   - Home: README.md
   - Get started:
