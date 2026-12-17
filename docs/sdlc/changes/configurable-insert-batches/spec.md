@@ -1,5 +1,8 @@
 # Contract
 
+The original 8192-row range below is superseded by the
+[16,384-row compatibility contract](../arrow-16384-compatibility/spec.md).
+
 See [intent](intent.md) and [plan](plan.md).
 
 - Driver database/connection option `adbc.redis.arrow_insert_batch_rows` accepts

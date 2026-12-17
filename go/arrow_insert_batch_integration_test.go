@@ -44,7 +44,7 @@ func TestArrowInsertBatchConfig(t *testing.T) {
 	}
 	t.Cleanup(func() { set(int(limits["hash-insert-max-rows"])) })
 	set(256)
-	for _, value := range []string{"0", "127", "8193"} {
+	for _, value := range []string{"0", "127", "16385"} {
 		replies, err := admin.shards("CONFIG", "SET", "arrow.hash-insert-max-rows", value)
 		if err == nil {
 			for _, r := range replies {
@@ -113,7 +113,7 @@ func TestArrowInsertBatchConfig(t *testing.T) {
 	if raw.Do(h.ctx, arrowTypedInsertCommand, make([]byte, int(limits["bulk-request-max-bytes"])+1), "{batch}:oversize").Err() == nil || raw.Exists(h.ctx, "{batch}:oversize").Val() != 0 {
 		t.Fatal("byte guard failed")
 	}
-	// Exercise the advertised maximum on Software, beyond the live appender's
+	// Exercise a configured 8192-row ceiling on Software, beyond the live appender's
 	// separate 4096-row validation window. The 8193rd key must reject pre-write.
 	set(8192)
 	large := make([][]any, 8192)
