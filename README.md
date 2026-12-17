@@ -445,3 +445,6 @@ Read [CLAUDE.md](CLAUDE.md), [building and testing](docs/building.md), and the
 [ADBC validation suite](https://github.com/adbc-drivers/validation).
 For native distribution and registration, see the
 [managed installer](docs/native-installation.md) and [dbc guide](docs/dbc.md).
+
+Dynamic packed/typed source batching, its `ARROW.LIMITS` ACL requirement and
+runtime configuration behavior are documented in [Arrow dynamic batching](docs/arrow-dynamic-batching.md).

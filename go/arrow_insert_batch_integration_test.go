@@ -4,6 +4,7 @@ package redis
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -23,8 +24,10 @@ func TestArrowInsertBatchConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limits, err := raw.Do(h.ctx, arrowInsertLimitsCommand, "{batch}:probe").Slice()
-	if err != nil || len(limits) != 4 {
+	data, err := raw.Do(h.ctx, arrowInsertLimitsCommand, "{batch}:probe").Text()
+	var limits map[string]int64
+	decodeErr := json.Unmarshal([]byte(data), &limits)
+	if err != nil || decodeErr != nil || limits["version"] != 1 {
 		t.Fatalf("limits %v %v", limits, err)
 	}
 	set := func(value int) {
@@ -39,7 +42,7 @@ func TestArrowInsertBatchConfig(t *testing.T) {
 			}
 		}
 	}
-	t.Cleanup(func() { set(int(limits[1].(int64))) })
+	t.Cleanup(func() { set(int(limits["hash-insert-max-rows"])) })
 	set(256)
 	for _, value := range []string{"0", "127", "8193"} {
 		replies, err := admin.shards("CONFIG", "SET", "arrow.hash-insert-max-rows", value)
@@ -107,7 +110,7 @@ func TestArrowInsertBatchConfig(t *testing.T) {
 		t.Fatal("partial boundary violated")
 	}
 	// Malformed/byte-heavy requests still reject before all mutation.
-	if raw.Do(h.ctx, arrowTypedInsertCommand, make([]byte, (1<<20)+1), "{batch}:oversize").Err() == nil || raw.Exists(h.ctx, "{batch}:oversize").Val() != 0 {
+	if raw.Do(h.ctx, arrowTypedInsertCommand, make([]byte, int(limits["bulk-request-max-bytes"])+1), "{batch}:oversize").Err() == nil || raw.Exists(h.ctx, "{batch}:oversize").Val() != 0 {
 		t.Fatal("byte guard failed")
 	}
 	// Exercise the advertised maximum on Software, beyond the live appender's
@@ -157,8 +160,10 @@ func TestArrowInsertBatchDriverClampAndReduction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			old, err := raw.Do(h.ctx, arrowInsertLimitsCommand, "{source_profile}:probe").Slice()
-			if err != nil {
+			data, err := raw.Do(h.ctx, arrowInsertLimitsCommand, "{source_profile}:probe").Text()
+			var old map[string]int64
+			decodeErr := json.Unmarshal([]byte(data), &old)
+			if err != nil || decodeErr != nil {
 				t.Fatal(err)
 			}
 			set := func(n int) {
@@ -173,7 +178,7 @@ func TestArrowInsertBatchDriverClampAndReduction(t *testing.T) {
 					}
 				}
 			}
-			t.Cleanup(func() { set(int(old[1].(int64))) })
+			t.Cleanup(func() { set(int(old["hash-insert-max-rows"])) })
 			set(512)
 			const prefix = "batch-driver:{source_profile}:"
 			f := &hashFixture{h: h, raw: raw, opts: retainedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}), prefix: prefix}

@@ -43,6 +43,7 @@ nav:
       - Arrow interoperability: docs/arrow-interoperability.md
       - Arrow and ADBC limits: docs/arrow-adbc-limits.md
       - Arrow IPC: docs/arrow-ipc.md
+      - Dynamic Arrow batching: docs/arrow-dynamic-batching.md
       - Statistics: docs/adbc-statistics.md
       - Substrait: docs/substrait.md
       - Diagnostics: docs/execution-diagnostics.md
