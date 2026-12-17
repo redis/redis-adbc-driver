@@ -116,7 +116,7 @@ func TestArrowInsertBatchOptions(t *testing.T) {
 		}
 	}
 	s := &store{}
-	if s.requestedArrowInsertRows() != 4096 {
+	if s.requestedArrowInsertRows() != maxArrowInsertBatchRows {
 		t.Fatal("automatic fastest default")
 	}
 	s.standardArrowProfile = true
@@ -154,7 +154,7 @@ func TestArrowInsertBatchAutomaticDefaultsWithRaisedModuleCeiling(t *testing.T) 
 		standard bool
 		want     int
 	}{
-		{"fastest", false, 4096}, {"standard", true, 128},
+		{"fastest", false, 16384}, {"standard", true, 128},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &insertLimitsHook{reply: dynamicInsertLimitsReply(16384, 16<<20, 2<<20)}

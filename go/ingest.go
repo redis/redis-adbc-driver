@@ -343,12 +343,12 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		}
 		scope.ingestProjection = projection
 	}
-	writeRecord := func(rec arrow.RecordBatch) (int64, error) {
+	writeRecord := func(rec arrow.RecordBatch, initial *sourceInsertBudget) (int64, error) {
 		var typed int64
 		if meta.Unmanaged && checks == nil {
 			var used bool
 			var err error
-			typed, used, err = st.tryTypedSourceRecord(ctx, s.conn, meta, rec, mapping)
+			typed, used, err = st.tryTypedSourceRecord(ctx, s.conn, meta, rec, mapping, initial)
 			if used || err != nil {
 				return typed, err
 			}
@@ -358,40 +358,50 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 				rec = rest
 			}
 		}
-		failureCount := int64(-1)
+		convert := func(rec arrow.RecordBatch) (int64, error) {
+			failureCount := int64(-1)
+			n := int(rec.NumRows())
+			rows := make([][]Value, n)
+			values := make([]Value, n*len(meta.Columns))
+			for r := 0; r < n; r++ {
+				start, end := r*len(meta.Columns), (r+1)*len(meta.Columns)
+				row := values[start:end:end]
+				if err := defs.fill(row, given); err != nil {
+					return failureCount, err
+				}
+				rows[r] = row
+			}
+			for c := 0; c < int(rec.NumCols()); c++ {
+				col := meta.Columns[mapping[c]]
+				arr := rec.Column(c)
+				if err := ingestColumn(arr, col.Type, zone, rows, mapping[c]); err != nil {
+					return failureCount, columnErr(col.Name, err)
+				}
+			}
+			// Each conversion slice is checked before writing. Snapshot slices stay
+			// private until the entire input succeeds and publishes once.
+			for _, row := range rows {
+				if err := checkNewRow(meta, checks, row); err != nil {
+					return failureCount, err
+				}
+			}
+			written, err := st.insertRows(ctx, meta, rows)
+			if err == nil && projection != nil && written == int64(n) {
+				projection.capture(rows)
+			}
+			return written, err
+		}
+		var converted int64
+		var err error
+		if meta.Unmanaged {
+			converted, err = convertSourceArrowSlices(rec, convert)
+		} else {
+			converted, err = convert(rec)
+		}
 		if typed > 0 {
-			failureCount = typed
+			return typed + max(converted, 0), err
 		}
-		n := int(rec.NumRows())
-		rows := make([][]Value, n)
-		values := make([]Value, n*len(meta.Columns))
-		for r := 0; r < n; r++ {
-			start, end := r*len(meta.Columns), (r+1)*len(meta.Columns)
-			row := values[start:end:end]
-			if err := defs.fill(row, given); err != nil {
-				return failureCount, err
-			}
-			rows[r] = row
-		}
-		for c := 0; c < int(rec.NumCols()); c++ {
-			col := meta.Columns[mapping[c]]
-			arr := rec.Column(c)
-			if err := ingestColumn(arr, col.Type, zone, rows, mapping[c]); err != nil {
-				return failureCount, columnErr(col.Name, err)
-			}
-		}
-		// Each conversion slice is checked before writing. Snapshot slices stay
-		// private until the entire input succeeds and publishes once.
-		for _, row := range rows {
-			if err := checkNewRow(meta, checks, row); err != nil {
-				return failureCount, err
-			}
-		}
-		written, err := st.insertRows(ctx, meta, rows)
-		if err == nil && projection != nil && written == int64(n) {
-			projection.capture(rows)
-		}
-		return typed + written, err
+		return converted, err
 	}
 	for {
 		if meta.Unmanaged && ctx.Err() != nil {
@@ -408,17 +418,27 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 			return -1, errorf(adbc.StatusInvalidArgument, "unmanaged Arrow stream schema changed between batches")
 		}
 		if scope := snapshotOf(ctx); meta.Unmanaged || scope != nil && scope.write {
-			for start := int64(0); start < rec.NumRows(); start += snapshotIngestConvertRows {
-				part := rec.NewSlice(start, min(start+snapshotIngestConvertRows, rec.NumRows()))
-				written, err := writeRecord(part)
+			for start := int64(0); start < rec.NumRows(); {
+				window := min(int64(snapshotIngestConvertRows), rec.NumRows()-start)
+				var initial *sourceInsertBudget
+				if meta.Unmanaged && checks == nil {
+					var err error
+					window, initial, err = st.typedSourceConversionWindow(ctx, s.conn, meta, rec, mapping, start)
+					if err != nil {
+						return -1, err
+					}
+				}
+				part := rec.NewSlice(start, start+window)
+				written, err := writeRecord(part, initial)
 				part.Release()
+				start += window
 				total += max(written, 0)
 				if err != nil {
 					return -1, err
 				}
 			}
 		} else {
-			written, err := writeRecord(rec)
+			written, err := writeRecord(rec, nil)
 			if err != nil {
 				return -1, err
 			}

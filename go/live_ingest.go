@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow"
 )
 
 // OptionStringIngestLiveSource selects an application prefix for Arrow creation
@@ -312,15 +313,24 @@ func (s *statementImpl) appendLiveArrow(ctx context.Context, meta *tableMeta) (c
 		if !rec.Schema().Equal(schema) {
 			return count, errorf(adbc.StatusInvalidArgument, "live Arrow stream schema changed between batches")
 		}
-		for first := int64(0); first < rec.NumRows(); first += snapshotIngestConvertRows {
-			part := rec.NewSlice(first, min(first+snapshotIngestConvertRows, rec.NumRows()))
+		for first := int64(0); first < rec.NumRows(); {
+			window := min(int64(snapshotIngestConvertRows), rec.NumRows()-first)
+			var initial *sourceInsertBudget
+			if checks == nil {
+				var err error
+				window, initial, err = st.typedSourceConversionWindow(ctx, s.conn, meta, rec, mapping, first)
+				if err != nil {
+					return count, err
+				}
+			}
+			part := rec.NewSlice(first, first+window)
 			written, err := func() (int64, error) {
 				defer part.Release()
 				var typed int64
 				if checks == nil {
 					var used bool
 					var err error
-					typed, used, err = st.tryTypedSourceRecord(ctx, s.conn, meta, part, mapping)
+					typed, used, err = st.tryTypedSourceRecord(ctx, s.conn, meta, part, mapping, initial)
 					if used || err != nil {
 						return typed, err
 					}
@@ -330,39 +340,43 @@ func (s *statementImpl) appendLiveArrow(ctx context.Context, meta *tableMeta) (c
 						part = rest
 					}
 				}
-				n := int(part.NumRows())
-				rows := make([][]Value, n)
-				values := make([]Value, n*len(meta.Columns))
-				for r := range rows {
-					if err := cancelled(ctx); err != nil {
-						return typed, err
+				converted, err := convertSourceArrowSlices(part, func(part arrow.RecordBatch) (int64, error) {
+					n := int(part.NumRows())
+					rows := make([][]Value, n)
+					values := make([]Value, n*len(meta.Columns))
+					for r := range rows {
+						if err := cancelled(ctx); err != nil {
+							return 0, err
+						}
+						row := values[r*len(meta.Columns) : (r+1)*len(meta.Columns) : (r+1)*len(meta.Columns)]
+						if err := defs.fill(row, given); err != nil {
+							return 0, err
+						}
+						rows[r] = row
 					}
-					row := values[r*len(meta.Columns) : (r+1)*len(meta.Columns) : (r+1)*len(meta.Columns)]
-					if err := defs.fill(row, given); err != nil {
-						return typed, err
+					for c, target := range mapping {
+						if err := cancelled(ctx); err != nil {
+							return 0, err
+						}
+						col := meta.Columns[target]
+						if err := ingestColumn(part.Column(c), col.Type, e.zone(), rows, target); err != nil {
+							return 0, columnErr(col.Name, err)
+						}
 					}
-					rows[r] = row
-				}
-				for c, target := range mapping {
-					if err := cancelled(ctx); err != nil {
-						return typed, err
+					for _, row := range rows {
+						if err := checkNewRow(meta, checks, row); err != nil {
+							return 0, err
+						}
 					}
-					col := meta.Columns[target]
-					if err := ingestColumn(part.Column(c), col.Type, e.zone(), rows, target); err != nil {
-						return typed, columnErr(col.Name, err)
+					if err := st.prepareKeyRows(ctx, meta, rows); err != nil {
+						return 0, err
 					}
-				}
-				for _, row := range rows {
-					if err := checkNewRow(meta, checks, row); err != nil {
-						return typed, err
-					}
-				}
-				if err := st.prepareKeyRows(ctx, meta, rows); err != nil {
-					return typed, err
-				}
-				wrote, err := st.writeSourceKeyRows(ctx, meta, rows)
-				return typed + wrote, err
+					wrote, err := st.writeSourceKeyRows(ctx, meta, rows)
+					return wrote, err
+				})
+				return typed + max(converted, 0), err
 			}()
+			first += window
 			count += written
 			if err != nil {
 				return count, err

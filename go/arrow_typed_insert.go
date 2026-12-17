@@ -118,24 +118,23 @@ func encodeTypedSource(columns []typedSourceColumn, first, n, budget int) ([]byt
 	return p, true
 }
 
-// A false result can accompany an acknowledged prefix. The caller converts
-// only the remaining slice, preserving input position and never replaying rows.
-func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, meta *tableMeta, rec arrow.RecordBatch, mapping []int) (written int64, handled bool, err error) {
+// typedSourceLayout checks transport and type eligibility without allocating row images.
+func (s *store) typedSourceLayout(ctx context.Context, c *connectionImpl, meta *tableMeta, rec arrow.RecordBatch, mapping []int) (*directRedisClient, *array.String, []typedSourceColumn, bool) {
 	direct, ok := c.store.client.(*directRedisClient)
 	if !ok || !direct.typedInsert || direct.typedSourceUnavailable.Load() || meta.Live && !direct.typedInsertIf || s.standardArrowProfile || s.flexEnabled() || (!meta.Live && !meta.Unmanaged) || len(mapping) != len(meta.Columns) || rec.NumRows() < 2 || !meta.KeyRows || meta.PrimaryKey != nil {
-		return 0, false, nil
+		return nil, nil, nil, false
 	}
 	if _, replacement := ctx.Value(unmanagedReplaceKey{}).(*unmanagedReplaceProgress); replacement {
-		return 0, false, nil
+		return nil, nil, nil, false
 	}
 	var endian [2]byte
 	binary.NativeEndian.PutUint16(endian[:], 1)
 	if endian[0] != 1 {
-		return 0, false, nil
+		return nil, nil, nil, false
 	}
 	ki, found := meta.resolve(keyField)
 	if !found {
-		return 0, false, nil
+		return nil, nil, nil, false
 	}
 	var keysArray *array.String
 	var columns []typedSourceColumn
@@ -148,12 +147,48 @@ func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, met
 		}
 		kind := typedSourceKind(rec.Column(i), col)
 		if kind == 0 || seenFields[col.field()] {
-			return 0, false, nil
+			return nil, nil, nil, false
 		}
 		seenFields[col.field()] = true
 		columns = append(columns, typedSourceColumn{col, rec.Column(i), kind})
 	}
 	if keysArray == nil || len(columns) == 0 || len(columns) > packedHashFields {
+		return nil, nil, nil, false
+	}
+	return direct, keysArray, columns, true
+}
+
+type sourceInsertBudget struct{ rows, bytes int }
+
+// Choose only typed-source preflight slices dynamically. Snapshot publication and
+// ordinary row conversion retain their bounded 4096-row windows. This budget is
+// consumed by the first write of this slice, not cached across requests/shards.
+func (s *store) typedSourceConversionWindow(ctx context.Context, c *connectionImpl, meta *tableMeta, rec arrow.RecordBatch, mapping []int, first int64) (int64, *sourceInsertBudget, error) {
+	remaining := rec.NumRows() - first
+	fallback := min(int64(snapshotIngestConvertRows), remaining)
+	_, keys, columns, ok := s.typedSourceLayout(ctx, c, meta, rec, mapping)
+	if !ok || remaining < 2 || keys.IsNull(int(first)) {
+		return fallback, nil, nil
+	}
+	key := keys.Value(int(first))
+	if !meta.UnmanagedForeign && !isRowKey(meta.prefix(), key) {
+		return fallback, nil, nil
+	}
+	rows, bytes, err := s.arrowInsertLimits(ctx, meta, key, len(columns))
+	if err != nil {
+		return 0, nil, err
+	}
+	// Keep the established minimum preflight fence for small requests: a
+	// duplicate/invalid row later in that fence must still fail before writing.
+	// Actual submissions remain bounded by rows/bytes from this discovery.
+	return min(max(int64(rows), int64(snapshotIngestConvertRows)), remaining), &sourceInsertBudget{rows, bytes}, nil
+}
+
+// A false result can accompany an acknowledged prefix. The caller converts
+// only the remaining slice, preserving input position and never replaying rows.
+func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, meta *tableMeta, rec arrow.RecordBatch, mapping []int, initial *sourceInsertBudget) (written int64, handled bool, err error) {
+	direct, keysArray, columns, ok := s.typedSourceLayout(ctx, c, meta, rec, mapping)
+	if !ok {
 		return 0, false, nil
 	}
 	if err := s.checkWritable(ctx, meta); err != nil {
@@ -255,7 +290,13 @@ func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, met
 		if err := cancelled(ctx); err != nil {
 			return written, true, err
 		}
-		batchRows, batchBytes, err := s.arrowInsertLimits(ctx, meta, keys[first], len(columns))
+		var batchRows, batchBytes int
+		var err error
+		if first == 0 && initial != nil {
+			batchRows, batchBytes = initial.rows, initial.bytes
+		} else {
+			batchRows, batchBytes, err = s.arrowInsertLimits(ctx, meta, keys[first], len(columns))
+		}
 		if err != nil {
 			return written, true, err
 		}
@@ -342,4 +383,23 @@ func typedSourceRefused(err error) bool {
 	}
 	text := strings.ToLower(native.Error())
 	return redisCrossSlotRefusal(err) || strings.HasPrefix(text, "err unknown command 'arrow.hset.typed") || strings.HasPrefix(text, "noperm ") && (strings.HasSuffix(text, "'arrow.hset.typed' command") || strings.HasSuffix(text, "'arrow.hset.typed.if' command"))
+}
+
+// A typed transport refusal can leave a larger source slice for the ordinary
+// path. Never turn that slice into a larger allocation of generic row images.
+func convertSourceArrowSlices(rec arrow.RecordBatch, convert func(arrow.RecordBatch) (int64, error)) (int64, error) {
+	var written int64
+	for first := int64(0); first < rec.NumRows(); first += snapshotIngestConvertRows {
+		part := rec.NewSlice(first, min(first+snapshotIngestConvertRows, rec.NumRows()))
+		n, err := convert(part)
+		part.Release()
+		if err != nil {
+			if written == 0 {
+				return n, err
+			}
+			return written + max(n, 0), err
+		}
+		written += n
+	}
+	return written, nil
 }

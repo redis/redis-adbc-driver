@@ -10,9 +10,15 @@ behavior and acknowledged-prefix reporting.
 ## Selecting a batch
 
 `adbc.redis.arrow_insert_batch_rows` is a database/connection option accepting
-`auto` or 1..16384. Auto keeps the existing profile preferences: 4096 in fastest,
-128 in standard. An explicit value overrides that preference. Typed transport
-remains a fastest optimization; standard uses the prior packed transport.
+`auto` or 1..16384. In fastest, `auto` follows the discovered shard row ceiling
+up to the driver hard ceiling of 16,384; standard retains its 128-row automatic
+preference.
+An explicit value supplies a smaller or larger preference within that ceiling.
+To retain the former fastest 4,096-row preference when an operator raises module
+limits, set `adbc.redis.arrow_insert_batch_rows=4096` explicitly. The default
+module configuration still yields the former size without changing this option.
+Typed transport remains a fastest optimization; standard uses the prior packed
+transport.
 
 For each request, the driver reads version-1 JSON metadata from the same routed
 client context used for its first destination key. Effective rows are:
@@ -35,14 +41,35 @@ For 4096 × 105 fields, the value budget fits. Encoded size still matters: packe
 text representing large integers can require more bytes than typed transport.
 The row ceiling alone does not promise that every 4096-row input fits one request.
 These are admission limits, not an automatic estimate of safe latency or a new
-benchmark result. Live and unmanaged conversion/preflight windows remain capped at 4096 rows.
-Accepting a 16,384-row preference and module ceiling therefore does not guarantee
-16,384-row driver commands; source windows, encoded bytes and value budgets still
-bound each request. The driver accepts a discovered ceiling of 16,384 even when
-its own preference is only 4096, and accepts the 16-MiB request / 2,097,152-value
-budgets used by the companion module's bounded 16,384 × 105 Int64 profile.
-That direct module write profile is not evidence of larger driver commands or a
-new driver throughput result.
+benchmark result.
+
+Eligible live and unmanaged **typed ingestion in fastest** selects its source/preflight
+window from the current shard row/value budgets, capped at 16,384 input rows,
+before allocating key/preflight state. For smaller budgets/preferences, retain
+the established minimum **key-preflight fence of 4,096 rows** (or remaining input
+when fewer rows remain),
+preserving early duplicate/invalid-row detection and typed single-row tails.
+Actual writes always respect the smaller freshly discovered budgets. Arrow
+slices retain their original typed buffers: no generic row image is materialized for that larger window. The same
+freshly discovered budget governs its first submitted command; every later
+command discovers again and can shrink or grow within the current preflight
+fence. The next source window can grow to the newly discovered ceiling; requests
+do not cross an already validated window boundary. Byte accounting can split that
+window further. A 16,384-row preference (or fastest auto) can therefore send a
+16,384-row command when the input, module and all budgets fit. For the companion
+module's default 4,096-row ceiling, fastest auto still sends at most 4,096 rows.
+
+Generic conversion, unsupported typed layouts, standard transport and managed
+publication retain their 4,096-row conversion windows. A confirmed typed refusal
+can fall back only for an unacknowledged tail, converted in those same bounded
+windows. Live registration guards, collision preflight and positive-prefix
+reporting remain in force. A larger eligible source/preflight window checks that
+larger window before its first write: this is not an all-input transaction or a
+promise of 16,384 rows for records that exceed byte/value budgets.
+
+The module's 16-MiB request / 2,097,152-value configuration can accommodate the
+bounded 16,384 × 105 Int64 profile. This is a batching contract, not a new
+throughput claim; historical benchmark settings and measurements remain unchanged.
 
 Only insert-related metadata is used here. Other fields in the module's reply
 are tolerated. This change does not dynamically resize HASH read, Search or
@@ -132,7 +159,7 @@ remain in their existing workflows.
 
 ```mermaid
 flowchart TD
-    Next["Next source rows; live/unmanaged window at most 4096"] --> Discover["ARROW.LIMITS on first destination key's shard"]
+    Next["Remaining source Arrow rows"] --> Discover["ARROW.LIMITS on first destination key's shard; bound typed window"]
     Discover --> Validate{"Valid version-1 metadata?"}
     Validate -->|no| Stop["Stop; report acknowledged prefix"]
     Validate -->|yes| Fit["Fit preference, row ceiling, values and encoded bytes"]
