@@ -36,3 +36,27 @@ See [intent](intent.md), [spec](spec.md), and
   fallback outcomes remain unchanged. Snapshot publication windows stay 4,096.
 
 No throughput or human approval is inferred from these correctness checks.
+
+## Continuous integration coverage
+
+The Arrow batching workflow now pins companion module commit
+`584b7f70bd8f2bf85abd6637e89e59c53fd646f1`, which supports the reviewed 16,384-row
+contract, and explicitly selects `TestArrowDynamicConversionWindow` in its
+anchored test pattern. It exports `REDIS_ARROW_BATCH_TEST=1`; the test must
+successfully configure 16,384 rows and observe actual large module commands.
+An older incapable module fails these checks rather than silently skipping them.
+
+Static validation: actionlint v1.7.7 passed for the changed workflow with optional
+shellcheck/pyflakes disabled; explicit checks confirmed the full source pin,
+required environment gate and selection of both new and existing test families.
+The workflow's exact race-enabled Go selection passed on the owned verified
+Software fixture in 77.287s, with no skipped tests or detected races:
+
+```sh
+go test -race -count=1 -p 1 -timeout=15m -v \
+  -run "^(TestArrowDynamicConversionWindow|TestArrowDynamicSourceLimits|TestArrowInsertBatch.*|TestPackedHashInsertGuardAndPartialAcknowledgments|TestArrowThreeTypedDriverOutcomes|TestArrowThreeUnmanagedTyped)$" .
+```
+
+The fixture was verified through `software-setup.sh --exec` and used the same
+REDIS_ARROW_BATCH_TEST, REDIS_PACKED_HASH_TEST and REDIS_ARROW_THREE_TEST gates
+as CI. All 18 new conversion-window cases executed and passed.
