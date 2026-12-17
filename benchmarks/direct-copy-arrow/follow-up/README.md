@@ -4,6 +4,32 @@ This experiment follows the [COPY and Arrow profiling study](../profiling/README
 It tests two code candidates and compares existing immutable segment operations
 with direct Arrow HASH and native Redis controls.
 
+For rows shared by ADBC SQL and native Redis clients, the backing data remains
+ordinary Redis HASHes. Both HASH optimizations work on those same application
+keys. A live table uses a driver-owned definition and index, while an unmanaged
+table uses an application-owned source index. Search-backed scans follow index
+visibility. Native clients can also call the module's Arrow batch commands
+directly. [Live SQL and Redis client example](../../../docs/live-hash-tables.md#sql-and-redis-client-example) ·
+[Unmanaged table contract](../../../docs/unmanaged-tables.md)
+
+The segment comparison measures immutable, module-owned storage. ADBC has a
+separate internal segment projection path for managed data. A Redis client can
+access segment pages with `ARROW.SEGMENT.*`. The HASH comparisons measure the
+paths that retain ordinary `HGETALL` and `HSET` access to shared rows.
+
+On the writer candidate, native `HGET` and `HGETALL` returned exact integer
+and binary values after typed ADBC ingestion in both live and unmanaged modes.
+A native-created key collision in a 128-row request preserved every existing
+field and returned 127 positive row acknowledgments.
+
+On the read candidate, a go-redis `HSET` on an already registered key was
+visible to the next batched ADBC SQL scan. An ADBC SQL `UPDATE` on that key
+was then visible through native `HGET` and `HGETALL`, including an unrelated
+field that SQL preserved. All four live/unmanaged and index cases passed
+with the race detector on Redis Software 8.8 with active 4× QPF.
+[Interoperability test](https://github.com/redis/redis-adbc-driver/blob/1c8886858d1bc4a992fd911eff03635402121aa3/go/arrow_source_projection_integration_test.go)
+
+
 Two task-exclusive EC2 `m7g.2xlarge` instances with default tenancy ran the same
 workloads on
 Redis Software 8.8 with active 4× QPF and one physical shard. Clients and servers
@@ -143,3 +169,7 @@ binary versions. The [evidence archive](results/evidence.tar.gz) contains the
 per-operation journals, direct route proofs and selected server snapshots.
 Its archive root can be passed to `summarize.py` to reproduce the summary.
 Verify the files against [SHA-256 checksums](results/SHA256SUMS).
+
+The [cleanup status](results/cleanup.json) records the terminated instances
+and deleted network interfaces. At that check, AWS was still processing
+deletion of both detached root volumes.

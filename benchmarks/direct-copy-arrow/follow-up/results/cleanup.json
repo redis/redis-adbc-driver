@@ -1,0 +1,9 @@
+{
+  "instances_terminated": 2,
+  "network_interfaces_deleted": 2,
+  "root_volumes": [
+    "deleting",
+    "deleting"
+  ],
+  "verified_utc": "2026-12-17T03:59:56.567749+00:00"
+}
