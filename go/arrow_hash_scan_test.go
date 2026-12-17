@@ -104,6 +104,11 @@ func TestSQLArrowHashScan(t *testing.T) {
 
 func checkSQLArrowHashScan(t *testing.T, h *sqlHarness, sql string, want []string, schema *arrow.Schema) map[string]int64 {
 	t.Helper()
+	return checkSQLArrowHashScanOutput(t, h, sql, want, schema, true)
+}
+
+func checkSQLArrowHashScanOutput(t *testing.T, h *sqlHarness, sql string, want []string, schema *arrow.Schema, ordered bool) map[string]int64 {
+	t.Helper()
 	stmt, err := h.conn.NewStatement(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -147,6 +152,11 @@ func checkSQLArrowHashScan(t *testing.T, h *sqlHarness, sql string, want []strin
 	}
 	if err := reader.Err(); err != nil {
 		t.Fatal(err)
+	}
+	if !ordered {
+		slices.Sort(rows)
+		want = slices.Clone(want)
+		slices.Sort(want)
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Fatalf("Arrow transport rows = %v, want %v", rows, want)

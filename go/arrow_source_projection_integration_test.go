@@ -113,6 +113,27 @@ func TestSQLArrowSourceProjection(t *testing.T) {
 					profile.fullPages.Load() != 2 || profile.projectedPages.Load() != 1 {
 					t.Fatalf("routing, presence or duplicate projection mismatch: %+v, %v", got, err)
 				}
+
+				// Mutate the already registered source HASH using go-redis,
+				// and make the next SQL read a verified bulk projection.
+				key := f.prefix + "other"
+				f.hset(key, "qty", "21", "text", "from-native", "unselected", "preserve")
+				metrics = checkSQLArrowHashScanOutput(t, h, sql, []string{
+					"9007199254740993|9007199254740993|", "NULL|NULL|NULL", "21|21|from-native",
+				}, schema, false)
+				if metrics["hmget_pages"] == 0 || metrics["hgetall_pages"] != 0 {
+					t.Fatalf("native update was not observed through the bulk projection: %v", metrics)
+				}
+
+				h.expectAffected("UPDATE "+table+" SET qty=22, text='from-sql' WHERE __key='"+key+"'", 1)
+				qty, err := f.raw.HGet(h.ctx, key, "qty").Result()
+				if err != nil || qty != "22" {
+					t.Fatalf("HGET on updated source HASH: got %q, %v", qty, err)
+				}
+				image, err := f.raw.HGetAll(h.ctx, key).Result()
+				if err != nil || !reflect.DeepEqual(image, map[string]string{"qty": "22", "text": "from-sql", "unselected": "preserve"}) {
+					t.Fatalf("HGETALL on updated source HASH: got %v, %v", image, err)
+				}
 			})
 		}
 	}
