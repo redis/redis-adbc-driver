@@ -1,0 +1,24 @@
+{
+  "version": "8.8.0",
+  "query_performance_factor": {
+    "active": true,
+    "scaling_factor": 4
+  },
+  "data_persistence": "aof",
+  "aof_policy": "appendfsync-always",
+  "shards_count": 1,
+  "replication": false,
+  "memory_size": 4294967296,
+  "tls_mode": "enabled",
+  "sched_policy": "mnp",
+  "conns": 32,
+  "eviction_policy": "noeviction",
+  "search_workers": 6,
+  "native_port": 22829,
+  "native_config": {
+    "port": "22829",
+    "appendonly": "yes",
+    "appendfsync": "always",
+    "auto-aof-rewrite-percentage": "0"
+  }
+}

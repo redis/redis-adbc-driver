@@ -44,3 +44,10 @@ Follow-up cleanup also verified both new EC2 instances terminated and both root
 volumes and network interfaces deleted. The owned local integration fixture was
 removed. CI is green on both code PRs, including all three official clients for
 the module.
+
+
+The merged-main rerun used driver `4dbdb903` and module `130d2dd`, with the
+same two-instance, direct-loopback, durable benchmark design. All 392
+measured trials, 56 warmups and 48 request-shape probes validated. The
+MONITOR parser now recognizes `ARROW.HMGET.PRESENT` in untimed probes.
+[Full rerun results](../../../../benchmarks/direct-copy-arrow/results/2026-12-17-merged-main/README.md)
