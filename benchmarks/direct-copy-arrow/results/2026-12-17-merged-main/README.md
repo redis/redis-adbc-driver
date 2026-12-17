@@ -115,3 +115,6 @@ shapes. The raw journals identify the actual commands per mode and trial.
 
 The benchmark harness recognizes the new projection command in its untimed
 shape probe. The driver and module were built from merged production sources.
+
+Both EC2 instances terminated and both network interfaces were removed. AWS
+reported the detached root volumes as deleting at the last check. [Cleanup status](cleanup.json)
