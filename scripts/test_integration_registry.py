@@ -38,8 +38,10 @@ class InventoryTests(unittest.TestCase):
         # DuckDB keeps its linked workflow outside docs/integrations.
         self.assertTrue((ROOT / "docs/duckdb.md").is_file())
         documented.add("duckdb")
-        self.assertTrue(set(guides).isdisjoint(registry.STANDALONE_GUIDES))
-        self.assertEqual(set(guides) | set(registry.STANDALONE_GUIDES), documented)
+        all_guides = set(guides) | set(registry.STANDALONE_GUIDES) | registry.FLIGHT_SQL_GUIDES
+        self.assertEqual(len(all_guides), len(guides) + len(registry.STANDALONE_GUIDES)
+                         + len(registry.FLIGHT_SQL_GUIDES))
+        self.assertEqual(all_guides, documented)
         for runner in registry.STANDALONE_GUIDES.values():
             self.assertTrue((ROOT / runner).is_file(), runner)
         candidates = [c for p in registry.PROFILES.values() for c in p.candidates]
