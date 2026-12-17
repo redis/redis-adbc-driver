@@ -114,7 +114,7 @@ import pathlib,json,sys,os,shlex
 from urllib.parse import quote
 root=pathlib.Path(sys.argv[1]);c=json.loads((root/'config.json').read_text());pwd=c['credentials']
 conn={'uri':'rediss://default:'+quote(pwd['redis'],safe='')+'@localhost:12000/0',
-      'client_threads':4,'db_kwargs':{'adbc.redis.flex':'false'},
+      'client_threads':4,'db_kwargs':{'adbc.redis.flex':'false','adbc.redis.backend':'native'},
       'postgresql_uri':'postgresql://postgres:'+quote(pwd['postgresql'],safe='')+'@localhost:5432/postgres',
        'clickhouse':{'host':'localhost','port':8123,'username':'default','password':pwd['clickhouse']}}
 if c.get('arrow_scan'):

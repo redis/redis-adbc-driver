@@ -31,7 +31,7 @@ import (
 )
 
 type databaseImpl struct {
-	direct                     bool
+	backend                    string
 	writerAdmissionQueue       bool // process-local managed writer scheduling, opt-in
 	snapshotCompactionDisabled bool // internal deterministic protocol-test fixture only
 	// flexOption is adbc.redis.flex: "" (auto, the default), "true" or
@@ -151,7 +151,7 @@ func (d *databaseImpl) clientConfig() (*clientConfig, error) {
 	// deadlines enforced on socket I/O, independently of ordinary timeouts.
 	opts.ContextTimeoutEnabled = true
 	cfg := newClientConfig(opts)
-	cfg.direct = d.direct
+	cfg.direct = d.backend == "arrow"
 	cfg.clusterParams = params
 	if extra != nil {
 		cfg.cluster.Addrs = append(cfg.cluster.Addrs, extra.Addrs[1:]...)
@@ -400,6 +400,11 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 			return nil, err
 		}
 		d.applyFlexWorkers(flex)
+		if err := d.selectAutoBackend(ctx, st, cfg, t, flex); err != nil {
+			_ = client.Close()
+			return nil, err
+		}
+		client = st.client
 		probe, err := st.configureSearch(ctx, flex)
 		if err != nil {
 			_ = client.Close()
@@ -605,15 +610,75 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 	return cluster, nil
 }
 
-func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error {
-	commands, err := client.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand).Slice()
-	if err != nil {
-		return wrapRedis(err, "failed to check for the Apache Arrow Redis module")
+// selectAutoBackend runs before a store opens its catalog or starts any
+// background work. The connection keeps its selected backend for its lifetime.
+func (d *databaseImpl) selectAutoBackend(ctx context.Context, st *store, cfg *clientConfig, t timeouts, flex bool) error {
+	if d.backendName() != "auto" || flex || st.flexUndecided {
+		return nil
 	}
-	if len(commands) < 2 || commands[0] == nil || commands[1] == nil {
+	if _, single := st.client.(*goredis.Client); !single {
+		return nil
+	}
+	cfg.direct = true
+	candidate := newClient(cfg, false, t)
+	// Use the established go-redis socket for the required-command probe.
+	// A module-free endpoint never needs to open the direct client.
+	available, err := probeArrowModule(ctx, st.client, candidate, true)
+	if err == nil && available {
+		if err = ensureRedisFunctions(ctx, candidate); err != nil {
+			err = wrapRedis(err, "Redis Functions initialization failed")
+		}
+	}
+	if err != nil || !available {
+		_ = candidate.Close()
+		cfg.direct = false
+		return err
+	}
+	_ = st.client.Close()
+	st.client = candidate
+	if hook := testHookDialed.Load(); hook != nil {
+		(*hook)(candidate)
+	}
+	return nil
+}
+
+func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error {
+	available, err := probeArrowModule(ctx, client, client, false)
+	if err != nil {
+		return err
+	}
+	if !available {
 		return errorf(adbc.StatusNotImplemented, "Arrow backend requires the Apache Arrow Redis module with ARROW.HMGET and ARROW.HGETALL")
 	}
-	if direct, ok := client.(*directRedisClient); ok {
+	return nil
+}
+
+func arrowDiscoveryUnavailable(err error) bool {
+	native, ok := err.(interface {
+		error
+		RedisError()
+	})
+	if !ok {
+		return false
+	}
+	message := strings.ToLower(native.Error())
+	return strings.HasPrefix(message, "noperm ") ||
+		strings.HasPrefix(message, "err unknown command ") ||
+		strings.HasPrefix(message, "err unknown subcommand ")
+}
+
+func probeArrowModule(ctx context.Context, baseProbe, candidate goredis.UniversalClient, auto bool) (bool, error) {
+	commands, err := baseProbe.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand).Slice()
+	if err != nil {
+		if auto && arrowDiscoveryUnavailable(err) {
+			return false, cancelled(ctx)
+		}
+		return false, wrapRedis(err, "failed to check for the Apache Arrow Redis module")
+	}
+	if len(commands) < 2 || commands[0] == nil || commands[1] == nil {
+		return false, cancelled(ctx)
+	}
+	if direct, ok := candidate.(*directRedisClient); ok {
 		direct.hashAggregate = len(commands) >= 3 && commands[2] != nil
 		direct.hashAggregateBulk = len(commands) >= 4 && commands[3] != nil
 		direct.hashFilter = len(commands) >= 5 && commands[4] != nil
@@ -625,14 +690,17 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentProjectionWide = direct.segmentReduce && len(commands) >= 13 && commands[12] != nil
 		// Keep the established module command-info probe bounded as
 		// additional optimizations are discovered on the same connection.
-		optional, err := client.Do(ctx, "COMMAND", "INFO",
+		optional, err := direct.Do(ctx, "COMMAND", "INFO",
 			"ARROW.HFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT",
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
 			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
 			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowWideHashCommand, arrowTypedInsertCommand, arrowTypedInsertIfCommand, arrowSegmentTopKCommand, arrowTableJoinGroupMembershipCommand, arrowCompositeIntermediateCommand, "ARROW.HFILTER.TYPED", "ARROW.SEGMENT.PROJECT", "ARROW.SEGMENT.SET.V3", arrowInsertLimitsCommand, arrowSourceProjectionCommand).Slice()
 		if err != nil {
-			return wrapRedis(err, "failed to check Arrow module query optimizations")
+			if auto && arrowDiscoveryUnavailable(err) {
+				return false, cancelled(ctx)
+			}
+			return false, wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
 		direct.hashFilterBitmap = len(optional) >= 1 && optional[0] != nil
 		direct.segmentJoin = len(optional) >= 2 && optional[1] != nil
@@ -683,7 +751,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.typedInsertIf = len(optional) >= 41 && optional[40] != nil
 		direct.segmentTopK = len(optional) >= 42 && optional[41] != nil
 	}
-	return nil
+	return true, cancelled(ctx)
 }
 
 // clusterParamsError is the error for a URI with cluster parameters when
@@ -707,7 +775,7 @@ func (d *databaseImpl) Close(ctx context.Context) error {
 
 func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error) {
 	if key == OptionStringBackend {
-		return backendName(d.direct), nil
+		return d.backendName(), nil
 	}
 	if key == OptionStringArrowProfile {
 		return arrowProfileName(d.standardArrowProfile), nil
@@ -814,6 +882,13 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 	return d.DatabaseImplBase.GetOption(ctx, key)
 }
 
+func (d *databaseImpl) backendName() string {
+	if d.backend == "" {
+		return "auto"
+	}
+	return d.backend
+}
+
 func backendName(direct bool) string {
 	if direct {
 		return "arrow"
@@ -823,10 +898,10 @@ func backendName(direct bool) string {
 
 func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 	if key == OptionStringBackend {
-		if value != "native" && value != "arrow" {
-			return errorf(adbc.StatusInvalidArgument, "backend must be native or arrow")
+		if value != "auto" && value != "native" && value != "arrow" {
+			return errorf(adbc.StatusInvalidArgument, "backend must be auto, native, or arrow")
 		}
-		d.direct = value == "arrow"
+		d.backend = value
 		return nil
 	}
 	if key == OptionStringArrowProfile {

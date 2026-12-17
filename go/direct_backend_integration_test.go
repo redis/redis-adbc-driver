@@ -12,6 +12,40 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
+// Run on the standard Redis Software fixture, which has Search but no Arrow
+// module. A module-enabled fixture exercises the other branch below.
+func TestAutoBackendWithoutArrowModule(t *testing.T) {
+	uri := os.Getenv("REDIS_URI")
+	if uri == "" {
+		t.Skip("set REDIS_URI for a Redis Software test database")
+	}
+	h := openWith(t, uri, retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "auto",
+	}))
+	stmt, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := stmt.(*statementImpl).conn
+	defer stmt.Close(h.ctx)
+	commands, err := conn.store.client.Do(h.ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL").Slice()
+	if err != nil {
+		if !arrowDiscoveryUnavailable(err) {
+			t.Fatal(err)
+		}
+	} else if len(commands) >= 2 && commands[0] != nil && commands[1] != nil {
+		t.Skip("fixture advertises the Arrow module")
+	}
+	if backend := h.getConnOption(OptionStringBackend); backend != "native" {
+		t.Fatalf("connection backend = %q, want native", backend)
+	}
+	h.exec("DROP TABLE IF EXISTS auto_backend_native")
+	h.exec("CREATE TABLE auto_backend_native (id BIGINT PRIMARY KEY, qty BIGINT)")
+	t.Cleanup(func() { h.exec("DROP TABLE auto_backend_native") })
+	h.exec("INSERT INTO auto_backend_native VALUES (1,10), (2,20)")
+	h.expectRows("SELECT qty FROM auto_backend_native ORDER BY qty", "10", "20")
+}
+
 func TestDirectArrowBackend(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_HASH_TEST") != "1" && os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_HASH_TEST=1 with REDIS_URI for a module-enabled test database")
@@ -21,13 +55,19 @@ func TestDirectArrowBackend(t *testing.T) {
 		t.Fatal("expected REDIS_URI")
 	}
 	options := retainedTestDatabaseOptions(map[string]string{
-		adbc.OptionKeyURI: uri, OptionStringBackend: "arrow",
+		adbc.OptionKeyURI:      uri,
 		OptionStringLiveTables: "true", OptionStringAggregatePushdown: PushdownNone,
 	})
 	h := openWith(t, uri, options)
 	if backend := h.getConnOption(OptionStringBackend); backend != "arrow" {
-		t.Fatalf("connection backend = %q", backend)
+		t.Fatalf("connection backend = %q, want arrow", backend)
 	}
+	t.Run("native override", func(t *testing.T) {
+		native := openWith(t, uri, retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "native"}))
+		if backend := native.getConnOption(OptionStringBackend); backend != "native" {
+			t.Fatalf("connection backend = %q, want native", backend)
+		}
+	})
 	stmt, err := h.conn.NewStatement(h.ctx)
 	if err != nil {
 		t.Fatal(err)

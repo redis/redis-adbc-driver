@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -30,6 +31,8 @@ type arrowModuleCapabilityReplies struct {
 	exactDistinct                                                                        bool
 	intRanges, positivePlan, positiveExecute, missingProjection                          bool
 	optionalLimit                                                                        int
+	probeErr                                                                             error
+	missingBase                                                                          string
 	calls                                                                                int
 }
 
@@ -48,6 +51,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			return err
 		}
 		h.calls++
+		if h.probeErr != nil {
+			command.SetErr(h.probeErr)
+			return h.probeErr
+		}
 		optional := !strings.EqualFold(fmt.Sprint(args[2]), "ARROW.HMGET")
 		if optional {
 			h.optionalCommands = nil
@@ -137,7 +144,7 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			case arrowSegmentPutWideCommand:
 				present = h.wideProjections
 			}
-			if present {
+			if present && name != h.missingBase {
 				reply[i] = []any{strings.ToLower(name), int64(-1), []any{"readonly"}, int64(0), int64(0), int64(0), []any{}, []any{}, []any{}, []any{}}
 			}
 		}
@@ -146,6 +153,38 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 		}
 		command.(interface{ SetVal(any) }).SetVal(reply)
 		return nil
+	}
+}
+
+func TestArrowModuleAutoDiscovery(t *testing.T) {
+	refusal := directRedisError("NOPERM missing permission for 'command|info'")
+	for _, tc := range []struct {
+		name, missing string
+		probeErr      error
+		available     bool
+		wantErr       bool
+		calls         int
+	}{
+		{name: "present", available: true, calls: 2},
+		{name: "missing HMGET", missing: "ARROW.HMGET", calls: 1},
+		{name: "missing HGETALL", missing: "ARROW.HGETALL", calls: 1},
+		{name: "permission denied", probeErr: refusal, calls: 1},
+		{name: "command unavailable", probeErr: directRedisError("ERR unknown command 'COMMAND'"), calls: 1},
+		{name: "unknown outcome", probeErr: errors.Join(refusal, errors.New("lost reply")), wantErr: true, calls: 1},
+		{name: "cancelled", probeErr: context.Canceled, wantErr: true, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &arrowModuleCapabilityReplies{probeErr: tc.probeErr, missingBase: tc.missing, optionalLimit: -1, typedHash: true}
+			client := newDirectRedisClient(nil, timeouts{})
+			client.AddHook(h)
+			available, err := probeArrowModule(context.Background(), client, client, true)
+			if available != tc.available || (err != nil) != tc.wantErr || h.calls != tc.calls {
+				t.Fatalf("available = %v, error = %v, probe calls = %d", available, err, h.calls)
+			}
+			if client.typedHash != tc.available {
+				t.Fatalf("optional typed HASH capability = %v, want %v", client.typedHash, tc.available)
+			}
+		})
 	}
 }
 

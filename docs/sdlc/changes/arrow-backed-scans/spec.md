@@ -36,12 +36,22 @@ commands used by its SQL workloads. Redis OSS Cluster API routing and Flex
 are unsupported. Query plans can use Redis Search pushdown without fetching
 HASH payloads. Shared snapshot read views use the direct RESP3 HASH path.
 
-The default `adbc.redis.backend=native` uses go-redis, and can connect to a
-database without the Arrow module. A native connection may still select
-`adbc.redis.scan_transport=arrow` on an individual SELECT. The driver binary
-includes go-redis for the native backend and uses its command result types
-internally in both paths. An Arrow connection creates and uses only the
-driver's direct Redis clients.
+The default `adbc.redis.backend=auto` checks a single-endpoint RAM database
+at connection startup. It selects Arrow when `COMMAND INFO` advertises both
+`ARROW.HMGET` and `ARROW.HGETALL`, then enables the optional capabilities
+individually. It uses go-redis when the required commands are absent or
+discovery is denied or unavailable. Flex, Cluster API, retained-result-only
+connections and connections whose RAM mode could not be determined also use
+go-redis in auto mode. A transport failure or cancellation during discovery
+fails the open. Backend selection happens before query execution, and a
+connection keeps its backend for its lifetime.
+
+Set `adbc.redis.backend=native` to force go-redis, for example when comparing
+backend performance. Set `adbc.redis.backend=arrow` to require the module and
+fail if the Arrow backend is unavailable. Reading the database option returns
+the requested setting, and reading the connection option returns `native` or
+`arrow`. Native connections may still explicitly select
+`adbc.redis.scan_transport=arrow` on an individual SELECT.
 
 ## Managed Arrow profiles
 
