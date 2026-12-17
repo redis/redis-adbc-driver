@@ -1,0 +1,33 @@
+{
+  "adbc-managed": {
+    "no_secondary": {
+      "attributes": 2,
+      "noindex_attributes": 0
+    },
+    "all_secondary": {
+      "attributes": 107,
+      "noindex_attributes": 0
+    }
+  },
+  "adbc-live": {
+    "no_secondary": {
+      "attributes": 1,
+      "noindex_attributes": 0
+    },
+    "all_secondary": {
+      "attributes": 106,
+      "noindex_attributes": 0
+    }
+  },
+  "adbc-unmanaged": {
+    "no_secondary": {
+      "attributes": 105,
+      "noindex_attributes": 105
+    },
+    "all_secondary": {
+      "attributes": 105,
+      "noindex_attributes": 0
+    }
+  },
+  "scope": "Local correctness checks of the same harness and source versions; nondurable smoke timings excluded."
+}

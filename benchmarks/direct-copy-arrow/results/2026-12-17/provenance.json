@@ -1,0 +1,43 @@
+{
+  "driver_base_commit": "b1750038f245311d31b4eeb61f6e41f556a3ae19",
+  "module_commit": "a4a315443cb343d8ab9da45d84eea437037a08b5",
+  "module_package_sha256": "432a7f9f0c61e43f21145ec9e25700ebf894b783b090640fd57e6cc3799e06ff",
+  "benchmark_binary_sha256": "d54efad80d87b91df5294f50c955cff9b30f77c2072ea9af87f4e8cdbf1b4233",
+  "harness_files_sha256": {
+    "adbc.go": "c4b05ace1f7c7ced17c754e923c763727deb4a30367c687edc5232d94103a6e2",
+    "cmd/preflight/main.go": "fcd62cfd7d3df3f1dc35838e99706625c53159e45f884e0c60123216e8a2a6d1",
+    "go.mod": "4d61f304266eac035a9ab92d50a4dd87b3a483ebe4fbb313f27e07e7cce1a8d1",
+    "go.sum": "0a0ca6d7d361ec937a7f038650ef2807daf75e2ddad708c9c75da7075826c180",
+    "main.go": "a952bc551ea10c8a03111c4e47174a7b058cbf1bb99b218b00830bba372a37d4",
+    "main_test.go": "7ac70d05a03e59f6b87786d78154629044b77e60564ec54fa7791ac97be40940",
+    "monitor.go": "c4d51608f92556ee2c058bf26aa742a3ef47a031312e8d1623dba69ede05673c",
+    "redis.go": "238102835725347bbf17bc2a01336fbced412d5ccf2e0802f89eebeaebd129b7",
+    "run.go": "584a2ed43aa5bedb991069dd0debe80da73e10be4fddfda729d3e12b3cad49e3"
+  },
+  "machine_type": "m7g.2xlarge",
+  "aws_tenancy": "default; task-exclusive instances",
+  "hosts": 2,
+  "vcpus_per_host": 8,
+  "memory_gib_per_host": 32,
+  "root_disk": {
+    "type": "gp3",
+    "gib": 100,
+    "iops": 3000,
+    "throughput_mib_s": 125,
+    "encrypted": true
+  },
+  "run_order": {
+    "host_a": [
+      "redis",
+      "postgresql"
+    ],
+    "host_b": [
+      "postgresql",
+      "redis"
+    ]
+  },
+  "trial_repeats": 7,
+  "warmups_per_cell_per_host": 1,
+  "module_limits_modified_for_benchmark": false,
+  "larger_limits_branch_used": false
+}

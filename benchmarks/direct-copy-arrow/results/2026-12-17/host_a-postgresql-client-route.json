@@ -1,0 +1,10 @@
+{
+  "engine": "postgresql",
+  "same_network_namespace_as_server": true,
+  "docker_network_mode": "container:server",
+  "client_cpu_set": "4-7",
+  "client_memory_bytes": 4294967296,
+  "swap_disabled": true,
+  "GOMAXPROCS": "4",
+  "env_verified": true
+}

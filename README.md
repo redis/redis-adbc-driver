@@ -269,7 +269,7 @@ study; the linked reports preserve full samples and validation.
 | [OLAP SSB](#olap-sql-ssb-tpc-ds-and-tpc-h), SF 0.1 | Not measured | Not measured | Measured | Not measured | Measured |
 | [OLAP TPC-DS](#olap-sql-ssb-tpc-ds-and-tpc-h), SF 0.1 | Not measured | Not measured | Measured | Not measured | Measured |
 | [OLAP TPC-H](#olap-sql-ssb-tpc-ds-and-tpc-h), SF 0.1 | Not measured | Not measured | Measured | Not measured | Measured |
-| [Bulk ingestion](#bulk-ingestion) | Measured | Historical only | Historical only | HSET, with/without MULTI/EXEC | COPY |
+| [Bulk ingestion](#bulk-ingestion) | Measured | Measured | Measured | HSET, with/without MULTI/EXEC | COPY |
 
 <a id="oltp-inserts"></a>
 <a id="oltp-point-reads"></a>
@@ -326,9 +326,29 @@ filters, aggregates and complete result materialization.
 
 ### Bulk ingestion
 
-The matched-durability study compares COPY with live Arrow and Redis clients.
-The historical table-mode study provides the available live, unmanaged and
-managed comparison; a separate report covers larger Arrow batches.
+The [2026-12-17 direct-shard load/read study](benchmarks/direct-copy-arrow/results/2026-12-17/README.md)
+compares COPY, native Redis pipelines and MULTI/EXEC, direct typed Arrow, and
+ADBC live/unmanaged/managed modes at 1,000 and 10,000 rows. Its 392 measured
+trials use matched loopback TCP paths with the **Redis Software proxy bypassed**,
+verified durable settings, both secondary-index settings, and dynamic
+ARROW.LIMITS discovery (4,096-row defaults). At 10,000 rows without secondary
+indexes, median load/read throughput was 100.4k/57.3k rows/s for COPY,
+11.3k/17.9k for native Redis with MULTI/EXEC, and 11.9k/19.2k for direct typed
+Arrow. With all 105 public fields indexed, COPY and direct Arrow loads were
+4.90k and 4.64k rows/s. The report keeps all ADBC modes, complete read paths,
+API semantics, actual batch sizes and per-host evidence visible.
+
+The [load/read profiling follow-up](benchmarks/direct-copy-arrow/profiling/README.md)
+traces PostgreSQL COPY source and reports 139 diagnostic cases. It identifies
+wide listpack searches and client-side row decoding as separate bottlenecks.
+The tested one-pass module projection reduced 10,000-row direct reads from
+522 ms to 180 ms with unchanged sampled HASH size; the driver fix honors larger
+configured request sizes. Existing live/unmanaged SQL reads have separate
+remaining client costs.
+
+The earlier matched-durability study below compares COPY with live Arrow and
+Redis clients using its historical transport and timing boundaries. A separate
+report covers larger Arrow batches.
 
 #### PostgreSQL COPY versus Redis inserts
 

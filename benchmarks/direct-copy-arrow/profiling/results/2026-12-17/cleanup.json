@@ -1,0 +1,7 @@
+{
+  "instances_terminated": 2,
+  "root_volumes_deleted": 2,
+  "network_interfaces_deleted": 2,
+  "verification": "Direct-ID EC2 lookups: both instances terminated; both volume IDs and both network interface IDs return NotFound.",
+  "verified_utc": "2026-12-17T03:17:15.363027+00:00"
+}
