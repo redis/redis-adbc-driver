@@ -645,11 +645,17 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 	if err != nil {
 		return err
 	}
+	requestBytes, maxRows := arrowHashScanRequestBytes, 1024
+	if c.clientCfg != nil && c.clientCfg.arrowInfo != nil {
+		limits := c.clientCfg.arrowInfo.Limits
+		requestBytes = min(requestBytes, limits.RequestBytes)
+		maxRows = min(maxRows, limits.HashRows)
+	}
 	overhead := len(packed)
 	if kinds, _ := ctx.Value(arrowHashKindsKey{}).([]byte); kinds != nil {
-		fits := overhead+len(kinds) < arrowHashScanRequestBytes
+		fits := overhead+len(kinds) < requestBytes
 		for _, key := range keys {
-			if overhead+len(kinds)+len(key) > arrowHashScanRequestBytes {
+			if overhead+len(kinds)+len(key) > requestBytes {
 				fits = false
 				break
 			}
@@ -660,16 +666,16 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 			ctx = context.WithValue(ctx, arrowHashKindsKey{}, []byte(nil))
 		}
 	}
-	pageRows := arrowHashScanRows
+	pageRows := min(arrowHashScanRows, maxRows)
 	if kinds, _ := ctx.Value(arrowHashKindsKey{}).([]byte); kinds != nil {
-		pageRows = 1024
+		pageRows = maxRows
 	}
 	requests := make([]arrowHashRequest, 0, arrowHashPipelinePages)
 	batchBytes := 0
 	for start := 0; start < len(keys); {
 		end, size := start, overhead
 		positions := make([]int, 0, min(pageRows, len(keys)-start))
-		for end < len(keys) && len(positions) < pageRows && size+len(keys[end]) <= arrowHashScanRequestBytes {
+		for end < len(keys) && len(positions) < pageRows && size+len(keys[end]) <= requestBytes {
 			if keys[end] != "" {
 				size += len(keys[end])
 				positions = append(positions, end)
@@ -680,7 +686,7 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 			return errorf(adbc.StatusInvalidArgument, "ARROW.HMGET key exceeds its request budget")
 		}
 		if len(positions) != 0 {
-			if len(requests) == cap(requests) || len(requests) > 0 && batchBytes+size > arrowHashScanRequestBytes {
+			if len(requests) == cap(requests) || len(requests) > 0 && batchBytes+size > requestBytes {
 				if err := c.consumeArrowHashRequests(ctx, packed, keys, fields, requests, consume); err != nil {
 					return err
 				}

@@ -20,6 +20,7 @@ import (
 // The shared store uses go-redis command envelopes on both paths. The direct
 // client owns its sockets and fills those envelopes from its own RESP reader.
 type directRedisClient struct {
+	moduleInfo                                        *arrowModuleInfo
 	flexHashReads                                     bool // advertised by the Flex HASH-read package at connection open
 	hashPresent, insertLimits                         bool
 	typedFilter, segmentProject, segmentScan          bool

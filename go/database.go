@@ -16,6 +16,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -97,6 +98,7 @@ type databaseImpl struct {
 // and database) and the credentials.
 type clientConfig struct {
 	direct       bool
+	arrowInfo    *arrowModuleInfo
 	writerDomain [32]byte // opaque, process-local scheduling identity only
 	diagnostics  atomic.Pointer[executionDiagnostics]
 	// single are a single-endpoint client's options.
@@ -555,6 +557,7 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 			_ = client.Close()
 			return nil, err
 		}
+		cfg.arrowInfo = client.(*directRedisClient).moduleInfo
 		// Functions belong to the server, so execution and maintenance
 		// pools on this endpoint can use the same installed library.
 		if err := ensureRedisFunctions(ctx, client); err != nil {
@@ -611,7 +614,8 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 // background work. The connection keeps its selected backend for its lifetime.
 func (d *databaseImpl) selectBackend(ctx context.Context, st *store, cfg *clientConfig, t timeouts, flex bool) error {
 	if d.backendName() == "arrow" {
-		flexModule := st.client.(*directRedisClient).flexHashReads
+		direct := st.client.(*directRedisClient)
+		flexModule := direct.flexHashReads
 		if flex && !flexModule {
 			return errorf(adbc.StatusNotImplemented, "Arrow backend on Redis Flex requires the Arrow Flex HASH read module")
 		}
@@ -627,11 +631,11 @@ func (d *databaseImpl) selectBackend(ctx context.Context, st *store, cfg *client
 		return nil
 	}
 	cfg.direct = true
-	candidate := newClient(cfg, false, t)
+	candidate := newClient(cfg, false, t).(*directRedisClient)
 	// Use the established go-redis socket for the required-command probe.
 	// A module-free endpoint never needs to open the direct client.
 	available, err := probeArrowModule(ctx, st.client, candidate, true)
-	available = available && flex == candidate.(*directRedisClient).flexHashReads
+	available = available && flex == candidate.flexHashReads
 	if err == nil && available {
 		if err = ensureRedisFunctions(ctx, candidate); err != nil {
 			err = wrapRedis(err, "Redis Functions initialization failed")
@@ -643,6 +647,7 @@ func (d *databaseImpl) selectBackend(ctx context.Context, st *store, cfg *client
 		return err
 	}
 	_ = st.client.Close()
+	cfg.arrowInfo = candidate.moduleInfo
 	st.client = candidate
 	if hook := testHookDialed.Load(); hook != nil {
 		(*hook)(candidate)
@@ -676,7 +681,7 @@ func arrowDiscoveryUnavailable(err error) bool {
 }
 
 func probeArrowModule(ctx context.Context, baseProbe, candidate goredis.UniversalClient, auto bool) (bool, error) {
-	commands, err := baseProbe.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand, "ARROW.FLEX.INFO").Slice()
+	commands, err := baseProbe.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand, "ARROW.FLEX.INFO", arrowModuleInfoCommand).Slice()
 	if err != nil {
 		if auto && arrowDiscoveryUnavailable(err) {
 			return false, cancelled(ctx)
@@ -688,6 +693,25 @@ func probeArrowModule(ctx context.Context, baseProbe, candidate goredis.Universa
 	}
 	if direct, ok := candidate.(*directRedisClient); ok {
 		direct.flexHashReads = len(commands) >= 14 && commands[13] != nil
+		if len(commands) >= 15 && commands[14] != nil {
+			info, err := readArrowModuleInfo(ctx, baseProbe)
+			if err != nil {
+				if !arrowDiscoveryUnavailable(err) {
+					var ae adbc.Error
+					if errors.As(err, &ae) {
+						if auto && ae.Code == adbc.StatusNotImplemented {
+							return false, cancelled(ctx)
+						}
+						return false, err
+					}
+					return false, wrapRedis(err, "failed to read Arrow module capabilities")
+				}
+				// Older ACLs can allow the HASH commands without ARROW.INFO.
+			} else {
+				direct.moduleInfo = info
+				direct.flexHashReads = info.StorageModes[0] == "flex-v2"
+			}
+		}
 		if direct.flexHashReads {
 			// The Flex package only serves the baseline HASH reads.
 			return true, cancelled(ctx)

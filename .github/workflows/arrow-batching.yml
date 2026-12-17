@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 30
     env:
       # Companion source with both the RAM and Flex HASH-read packages.
-      ARROW_MODULE_COMMIT: bc2e23927fb33797a350672e67b481c9552e1bcd
+      ARROW_MODULE_COMMIT: 2a6e3b9e1bbf3437cb905b14a8f33206bfa0dec4
       SOFTWARE_SHARDS: '1'
       REDIS_ADBC_TELEMETRY_DISABLED: 'true'
     steps:
@@ -77,7 +77,7 @@ jobs:
         run: |
           bash software-setup.sh --exec bash -c '
             export REDIS_SNAPSHOT_URI="$REDIS_URI" REDIS_ARROW_BATCH_TEST=1 REDIS_PACKED_HASH_TEST=1 REDIS_ARROW_THREE_TEST=1 REDIS_ARROW_PRESENCE_TEST=1
-            export REDIS_ARROW_HASH_TEST=1
+            export REDIS_ARROW_HASH_TEST=1 REDIS_ARROW_INFO_TEST=1
             go test -race -count=1 -p 1 -timeout=15m -v \
               -run "^(TestDirectArrowBackend|TestSQLArrowSourceProjection|TestArrowDynamicConversionWindow|TestArrowDynamicSourceLimits|TestArrowInsertBatch.*|TestPackedHashInsertGuardAndPartialAcknowledgments|TestArrowThreeTypedDriverOutcomes|TestArrowThreeUnmanagedTyped)$" .
           '
@@ -86,7 +86,7 @@ jobs:
         run: |
           bash flex-setup.sh
           source build/flex-test.env
-          export REDIS_URI="$REDIS_FLEX_URI" REDIS_ARROW_HASH_TEST=1 REDIS_RETAINED_CONTROL_PERSISTENCE=guaranteed
+          export REDIS_URI="$REDIS_FLEX_URI" REDIS_ARROW_HASH_TEST=1 REDIS_ARROW_INFO_TEST=1 REDIS_RETAINED_CONTROL_PERSISTENCE=guaranteed
           go test -race -count=1 -p 1 -timeout=8m -v -run '^TestDirectArrowBackend$' .
       - name: Stop owned Software fixtures
         if: always()

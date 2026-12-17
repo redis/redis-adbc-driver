@@ -33,4 +33,17 @@
 - Formatting, `git diff --check` and the OLAP preparation script's shell
   syntax check passed. No benchmark was run.
 
+### Capability report
+
+- Both Linux arm64 module builds returned protocol version `1` from
+  `ARROW.INFO`. Both Redis Software 8.8 RAM and Flex v2 with Search on disk
+  reported Redis `8.8.0` and Search module version `80808` (8.8.8).
+  The fixtures verified active 4x QPF before the tests.
+- Module-enabled driver tests verified the negotiated capability report, backend
+  selection, and completed SQL reads. Module-free RAM and Flex v2 tests verified
+  go-redis fallback. Unit tests covered legacy ACLs, unsupported versions,
+  malformed capability replies, and transport failure handling.
+- The module packaging metadata test passed. Both Redis Software manifests
+  advertise the same `ARROW.INFO` registration as their module binaries.
+
 [Intent](intent.md) · [Specification](spec.md)

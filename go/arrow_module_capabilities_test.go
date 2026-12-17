@@ -17,6 +17,10 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	infoJSON  string
+	infoErr   error
+	infoCalls int
+
 	hashPresent, insertLimits                                                            bool
 	typedFilter, segmentProject, segmentScan                                             bool
 	wideHash, typedInsert, typedInsertIf, topK                                           bool
@@ -46,6 +50,15 @@ func (*arrowModuleCapabilityReplies) ProcessPipelineHook(next goredis.ProcessPip
 func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
 	return func(_ context.Context, command goredis.Cmder) error {
 		args := command.Args()
+		if command.Name() == strings.ToLower(arrowModuleInfoCommand) {
+			h.infoCalls++
+			if h.infoErr != nil {
+				command.SetErr(h.infoErr)
+				return h.infoErr
+			}
+			command.(interface{ SetVal(any) }).SetVal(h.infoJSON)
+			return nil
+		}
 		if command.Name() != "command" || len(args) < 3 || !strings.EqualFold(fmt.Sprint(args[1]), "info") {
 			err := fmt.Errorf("unexpected capability probe %v", args)
 			command.SetErr(err)
@@ -68,6 +81,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case arrowModuleInfoCommand:
+				present = h.infoJSON != "" || h.infoErr != nil
 			case "ARROW.FLEX.INFO":
 				present = h.flexHashReads
 			case arrowSourceProjectionCommand:
@@ -186,6 +201,39 @@ func TestArrowModuleAutoDiscovery(t *testing.T) {
 			}
 			if client.typedHash != tc.available {
 				t.Fatalf("optional typed HASH capability = %v, want %v", client.typedHash, tc.available)
+			}
+		})
+	}
+}
+
+func TestArrowInfoCapabilityDiscovery(t *testing.T) {
+	const info = `{"protocol_version":1,"module_version":"0.0.37","storage_modes":["flex-v2"],"features":["hash-read-ipc-v1"],"limits":{"hash_rows":4,"hash_fields":512,"request_bytes":65536,"reply_bytes":8388608}}`
+	for _, tc := range []struct {
+		name, report        string
+		refusal             error
+		legacyFlex, flex    bool
+		wantInfo, wantArrow bool
+		wantErr             bool
+	}{
+		{name: "Flex from report", report: info, flex: true, wantInfo: true, wantArrow: true},
+		{name: "RAM from report", report: strings.Replace(info, "flex-v2", "ram", 1), wantInfo: true, wantArrow: true},
+		{name: "unknown protocol", report: strings.Replace(info, `"protocol_version":1`, `"protocol_version":2`, 1)},
+		{name: "malformed report", report: "incomplete", wantErr: true},
+		{name: "restricted ACL", refusal: directRedisError("NOPERM ARROW.INFO denied"), legacyFlex: true, flex: true, wantArrow: true},
+		{name: "lost reply", refusal: context.DeadlineExceeded, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			replies := &arrowModuleCapabilityReplies{infoJSON: tc.report, infoErr: tc.refusal, flexHashReads: tc.legacyFlex, optionalLimit: -1}
+			client := newDirectRedisClient(nil, timeouts{})
+			client.AddHook(replies)
+			available, err := probeArrowModule(t.Context(), client, client, true)
+			if available != tc.wantArrow || (err != nil) != tc.wantErr || client.flexHashReads != tc.flex ||
+				(client.moduleInfo != nil) != tc.wantInfo || replies.infoCalls != 1 {
+				t.Fatalf("available = %v, error = %v, Flex = %v, report = %+v, info calls = %d",
+					available, err, client.flexHashReads, client.moduleInfo, replies.infoCalls)
+			}
+			if tc.wantInfo && client.moduleInfo.Limits.HashRows != 4 {
+				t.Fatalf("hash row limit = %d", client.moduleInfo.Limits.HashRows)
 			}
 		})
 	}

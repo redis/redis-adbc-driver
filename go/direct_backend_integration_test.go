@@ -40,6 +40,9 @@ func TestAutoBackendWithoutArrowModule(t *testing.T) {
 	if backend := h.getConnOption(OptionStringBackend); backend != "native" {
 		t.Fatalf("connection backend = %q, want native", backend)
 	}
+	if report := h.getConnOption(OptionStringArrowInfo); report != "{}" {
+		t.Fatalf("native connection module report = %q, want empty object", report)
+	}
 	h.exec("DROP TABLE IF EXISTS auto_backend_native")
 	h.exec("CREATE TABLE auto_backend_native (id BIGINT PRIMARY KEY, qty BIGINT)")
 	t.Cleanup(func() { h.exec("DROP TABLE auto_backend_native") })
@@ -62,6 +65,28 @@ func TestDirectArrowBackend(t *testing.T) {
 	h := openWith(t, uri, options)
 	if backend := h.getConnOption(OptionStringBackend); backend != "arrow" {
 		t.Fatalf("connection backend = %q, want arrow", backend)
+	}
+	if report := h.getConnOption(OptionStringArrowInfo); report != "{}" || os.Getenv("REDIS_ARROW_INFO_TEST") == "1" {
+		var info struct {
+			arrowModuleInfo
+			RedisVersion  string `json:"redis_version"`
+			SearchVersion *int   `json:"search_version"`
+		}
+		if err := json.Unmarshal([]byte(report), &info); err != nil {
+			t.Fatal(err)
+		}
+		mode := "ram"
+		if h.isFlex() {
+			mode = "flex-v2"
+		}
+		if os.Getenv("REDIS_ARROW_INFO_TEST") == "1" && (info.SearchVersion == nil || *info.SearchVersion < 1) {
+			t.Fatalf("ARROW.INFO report omitted Search version: %s", report)
+		}
+		if info.ProtocolVersion != 1 || info.ModuleVersion == "" || info.RedisVersion == "" ||
+			len(info.StorageModes) != 1 || info.StorageModes[0] != mode ||
+			info.Limits.HashRows < 1 || info.Limits.RequestBytes < 1 || info.Limits.ReplyBytes < 1 {
+			t.Fatalf("unexpected %s ARROW.INFO report: %s", mode, report)
+		}
 	}
 	if h.isFlex() {
 		t.Run("explicit Flex and Arrow", func(t *testing.T) {

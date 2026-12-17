@@ -31,14 +31,27 @@ command replies rather than Arrow IPC.
 The Arrow backend requires an authenticated single endpoint with Redis Search.
 Redis Software and Redis Cloud RAM endpoints use the full Arrow package. Redis
 Software Flex v2 with Search on disk uses the `arrowflex` package, which
-advertises `ARROW.FLEX.INFO` alongside `ARROW.HMGET` and `ARROW.HGETALL`.
+advertises Flex HASH reads via `ARROW.INFO` alongside `ARROW.HMGET` and
+`ARROW.HGETALL`. Older Flex packages advertise `ARROW.FLEX.INFO`.
 The account must permit `COMMAND INFO` at connection setup and the module and
 underlying HASH commands used by its SQL workloads. Redis OSS Cluster API
 routing uses go-redis. Query plans can use Redis Search pushdown without fetching
 HASH payloads. Shared snapshot read views use the direct RESP3 HASH path.
 
 The default `adbc.redis.backend=auto` checks the required commands at
-connection startup and enables the optional RAM capabilities individually.
+connection startup. When the module advertises `ARROW.INFO`, the driver checks
+the report's protocol version, HASH IPC feature, and storage mode against the
+endpoint's detected mode. It uses the reported HASH page row and request byte
+limits within the existing client bounds. Optional RAM capabilities still
+require their individual commands. Older packages and ACLs that refuse
+`ARROW.INFO` use command-based discovery.
+
+Read `adbc.redis.arrow_info` on an open connection for the module report. It
+includes its version, supported storage mode, features and limits, with Redis
+and Search versions when visible. The driver still verifies Search and Flex
+from the endpoint. A missing Search version in the report leaves Search
+discovery to that endpoint check.
+
 Flex uses Arrow for eligible HASH reads, with native Redis commands for writes,
 catalog operations, and rows that exceed the module's IPC reply budget.
 Managed Arrow projections and module compute are available on RAM.

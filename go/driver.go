@@ -98,6 +98,9 @@ const (
 	// RESP3 with module-backed scans and eligible packed source HASH inserts).
 	OptionStringBackend = "adbc.redis.backend"
 
+	// OptionStringArrowInfo reports the selected module's ARROW.INFO response.
+	OptionStringArrowInfo = "adbc.redis.arrow_info"
+
 	// OptionStringArrowProfile selects automatic managed Arrow optimizations.
 	// Fastest is the default on the Arrow backend. Standard preserves the
 	// earlier read defaults and only creates explicitly requested projections.
