@@ -183,9 +183,12 @@ func runProfile(args []string) error {
 	if *encoder == "typed" && (*engine != "redis" || *mode != "module-typed") {
 		return errors.New("typed control requires module-typed")
 	}
-	allowed := map[string]bool{"module-typed": true, "native-tx": true, "native-pipeline": true, "adbc-live": true, "adbc-unmanaged": true, "adbc-managed": true}
+	allowed := map[string]bool{"module-segment": true, "module-typed": true, "native-tx": true, "native-pipeline": true, "adbc-live": true, "adbc-unmanaged": true, "adbc-managed": true}
 	if (*engine == "redis" && !allowed[*mode]) || (*engine == "postgresql" && *mode != "postgresql-copy-binary") || (*engine != "redis" && *engine != "postgresql") {
 		return errors.New("invalid engine/mode")
+	}
+	if *mode == "module-segment" && *indexed {
+		return errors.New("module-segment does not publish a Search index")
 	}
 	if (*statControl == "") != (*statAck == "") {
 		return errors.New("perf stat control and ack must be paired")
@@ -279,6 +282,10 @@ func runProfile(args []string) error {
 		}
 	}
 	f := dataset(*n)
+	var segment *segmentRunner
+	if *mode == "module-segment" {
+		segment = &segmentRunner{redis: rr}
+	}
 	var a *adbcRunner
 	defer func() {
 		if a != nil {
@@ -303,6 +310,9 @@ func runProfile(args []string) error {
 		return rr.reset(ctx, f, *indexed)
 	}
 	load := func() error {
+		if segment != nil {
+			return segment.load(ctx, f)
+		}
 		if a != nil {
 			return a.load(ctx)
 		}
@@ -316,6 +326,9 @@ func runProfile(args []string) error {
 		return e
 	}
 	read := func() ([][]string, error) {
+		if segment != nil {
+			return segment.read(ctx, f)
+		}
 		if a != nil {
 			return a.read(ctx)
 		}
@@ -337,7 +350,11 @@ func runProfile(args []string) error {
 			if e != nil {
 				return e
 			}
-			if v != int64(*n) {
+			want := *n
+			if segment != nil {
+				want = len(segment.pages)
+			}
+			if v != int64(want) {
 				return errors.New("row count mismatch")
 			}
 			return nil
@@ -544,6 +561,21 @@ func runProfile(args []string) error {
 				return e
 			}
 			record["effective_module_limits"] = json.RawMessage(l)
+		}
+		if segment != nil {
+			record["storage"] = "immutable-typed-segments"
+			record["segment_load_commands"] = segment.loadShapes
+			record["segment_projection_commands"] = segment.readShapes
+			record["segment_projection_reply_bytes"] = segment.replyBytes
+			var storedBytes int64
+			for _, page := range segment.pages {
+				n, err := rr.c.MemoryUsage(ctx, page.key).Result()
+				if err != nil {
+					return fmt.Errorf("segment MEMORY USAGE: %w", err)
+				}
+				storedBytes += n
+			}
+			record["segment_memory_usage_bytes"] = storedBytes
 		}
 		if e = j.Encode(record); e != nil {
 			return e

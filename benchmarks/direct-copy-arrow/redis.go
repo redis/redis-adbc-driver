@@ -23,13 +23,15 @@ type commandShape struct {
 	Bytes   int    `json:"argument_bytes"`
 }
 type limits struct {
-	Version    int `json:"version"`
-	HashRows   int `json:"hash-insert-max-rows"`
-	IPCRows    int `json:"ipc-insert-max-rows"`
-	ReadRows   int `json:"hash-batch-max-rows"`
-	Values     int `json:"bulk-max-array-values"`
-	Bytes      int `json:"bulk-request-max-bytes"`
-	ReplyBytes int `json:"bulk-reply-max-bytes"`
+	Version           int `json:"version"`
+	HashRows          int `json:"hash-insert-max-rows"`
+	IPCRows           int `json:"ipc-insert-max-rows"`
+	ReadRows          int `json:"hash-batch-max-rows"`
+	Values            int `json:"bulk-max-array-values"`
+	Bytes             int `json:"bulk-request-max-bytes"`
+	ReplyBytes        int `json:"bulk-reply-max-bytes"`
+	SegmentRows       int `json:"segment-insert-max-rows"`
+	SegmentOutputRows int `json:"segment-output-max-rows"`
 }
 type redisRunner struct {
 	c      *redis.Client

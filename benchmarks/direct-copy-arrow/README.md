@@ -150,3 +150,40 @@ payload bytes. `profile -encoder original` explicitly retains the old encoder
 for attribution, while `profile -encoder typed` uses the corrected control.
 The production ADBC encoder already kept numeric data typed and did not have
 this harness artifact. Current source changes do not rewrite historical timings.
+
+
+### Immutable segment control
+
+The profiling harness also supports `-mode module-segment` on a disposable
+Redis Software fixture. Run 1,000- and 10,000-row load and read cases on the
+same direct shard listener as the unindexed `module-typed` and `native-tx`
+controls. For example, with the direct-shard credentials in `REDIS_URL`:
+
+```sh
+go run . profile -engine redis -mode module-segment -stage load -rows 10000 \
+  -iterations 8 -cpu-profile=false -alloc-profile=false -exclusive-fixture \
+  -out-dir /tmp/segment-load-10000
+```
+
+This mode builds the same 105-column fixture as immutable V3 IPC pages, using
+Int64, dictionary UTF-8 and native microsecond timestamps. Date values store
+signed epoch days and Int32 values widen to Int64. It checks command
+acknowledgments, stored page count, projected types, row order and each value.
+The normalized digest matches the HASH modes. Run each case in a fresh output
+directory. Iteration 0 is the warmup, as in the other profile modes.
+
+Each load includes shard limit discovery, record construction, IPC encoding
+and durable `ARROW.SEGMENT.SET.V3` acknowledgments. Each read includes discovery,
+`ARROW.SEGMENT.PROJECT` for all fields, IPC decoding and value normalization.
+The client bounds page sizes with the discovered row and byte budgets and the
+structural 8 MiB IPC limit, with reply headroom for re-encoding. It slices reads
+at the discovered segment output ceiling. The journal records per-command rows
+and argument bytes, total projection reply bytes and summed Redis
+`MEMORY USAGE` for segment pages. The memory queries and full value validation
+run outside the operation timer.
+
+The segment result measures a different application storage contract. One
+immutable module key contains many rows. Native per-row HASH updates, Search
+index maintenance, ADBC catalog publication and snapshot work are outside this
+control. Pass the ordinary comparison's separate managed ADBC mode to measure
+those driver publication costs.
