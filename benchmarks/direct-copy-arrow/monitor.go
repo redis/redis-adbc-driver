@@ -150,7 +150,7 @@ func monitorShape(line string) (commandShape, [2]string, error) {
 		firstKey = 2
 	case "ARROW.HSET.TYPED.IF", "ARROW.HSET.IF":
 		firstKey = 6
-	case "ARROW.HMGET", "ARROW.HMGET.WIDE":
+	case "ARROW.HMGET", "ARROW.HMGET.WIDE", "ARROW.HMGET.PRESENT":
 		firstKey = 2
 	case "ARROW.HMGET.TYPED":
 		firstKey = 3

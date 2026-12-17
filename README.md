@@ -326,6 +326,13 @@ filters, aggregates and complete result materialization.
 
 ### Bulk ingestion
 
+The [merged-main direct-shard rerun](benchmarks/direct-copy-arrow/results/2026-12-17-merged-main/README.md)
+validated 392 measured trials at 1,000 and 10,000 rows. At 10,000 rows without
+secondary indexes, COPY loaded 108.4k rows/s, direct typed Arrow loaded 13.7k,
+and native Redis with MULTI/EXEC loaded 11.4k. With all 105 fields indexed,
+COPY and direct Arrow loaded 4.95k and 4.93k rows/s. The report includes full
+reads and each ADBC mode, with dynamic batches and the Redis proxy bypassed.
+
 The [2026-12-17 direct-shard load/read study](benchmarks/direct-copy-arrow/results/2026-12-17/README.md)
 compares COPY, native Redis pipelines and MULTI/EXEC, direct typed Arrow, and
 ADBC live/unmanaged/managed modes at 1,000 and 10,000 rows. Its 392 measured

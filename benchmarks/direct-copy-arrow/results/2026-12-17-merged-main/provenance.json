@@ -1,0 +1,29 @@
+{
+  "driver_git_commit": "4dbdb903f1f747f4dde4321d9feabff4c957ccc7",
+  "module_git_commit": "130d2dd2c91d91512d1074e4ef6a0a6edc861960",
+  "benchmark_binary_sha256": "384a79ce3c33da6aecdf401f1d007d761e16e38f1a7f79e334fd65a452d63dc9",
+  "module_package_sha256": "c58c1bb99b8b0038e3c4bfd2a75feb6d1e399cf708096000589310bfadfa8e8c",
+  "installed_module_sha256": {
+    "host_a": "a1545e5fcf8b70258c835bb7f4ccdcf334f2334a81336801fd2306ec133043be",
+    "host_b": "a1545e5fcf8b70258c835bb7f4ccdcf334f2334a81336801fd2306ec133043be"
+  },
+  "harness_change": "Recognize ARROW.HMGET.PRESENT in the untimed MONITOR shape probe. The measured path is unchanged.",
+  "instance_type": "m7g.2xlarge",
+  "task_exclusive_instances": 2,
+  "aws_tenancy": "default",
+  "root_disk": {
+    "type": "gp3",
+    "encrypted": true,
+    "size_gib": 100,
+    "iops": 3000,
+    "throughput_mib_per_second": 125
+  },
+  "durability": {
+    "redis": "AOF always",
+    "postgresql": "fsync, synchronous_commit, full_page_writes"
+  },
+  "warmups": 56,
+  "trials": 392,
+  "shape_probes": 48,
+  "network": "Both clients use direct plaintext TCP loopback in the respective server network namespace."
+}

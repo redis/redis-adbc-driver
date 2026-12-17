@@ -84,6 +84,10 @@ func TestMonitorShapeDoesNotExportPayloadOrKeys(t *testing.T) {
 	if err != nil || shape.Command != "ARROW.HSET.TYPED.IF" || shape.Rows != 2 || shape.Bytes != 8+5+8+4+8+5+5 {
 		t.Fatalf("shape=%+v err=%v", shape, err)
 	}
+	shape, _, err = monitorShape(`+1 [0 peer] "ARROW.HMGET.PRESENT" "fields" "row:1" "row:2"`)
+	if err != nil || shape != (commandShape{"ARROW.HMGET.PRESENT", 2, 16}) {
+		t.Fatalf("presence shape=%+v err=%v", shape, err)
+	}
 	if _, _, err := monitorShape(`+1 [0 peer] "ARROW.HSET" "truncated`); err == nil {
 		t.Fatal("truncated monitor frame accepted")
 	}

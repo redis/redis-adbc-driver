@@ -3,6 +3,8 @@
 This standalone benchmark compares loading and reading 1,000 and 10,000 rows
 with 105 typed columns. It uses the merged Redis ADBC dynamic-batching driver
 and Arrow module. Results and verified settings are recorded under `results/`.
+See the [merged-main rerun](results/2026-12-17-merged-main/README.md) for the
+latest matched EC2 timings and observed request counts.
 
 The default paths are PostgreSQL binary COPY FROM/TO, go-redis HSET/HMGET
 pipelines, go-redis MULTI/EXEC pipelines, ARROW.HSET.TYPED/ARROW.HMGET, and explicit
@@ -80,20 +82,21 @@ This verifies configured durability, not simulated crash recovery.
 ## Dynamic batches and request accounting
 
 ADBC uses `adbc.redis.arrow_insert_batch_rows=auto` and the fastest Arrow profile.
-Direct module calls rediscover ARROW.LIMITS before each batch, respecting row,
-value and byte limits. Preserve the merged defaults: 4,096 rows, 1,048,576 values,
-8 MiB request budget and 16 MiB reply budget. Discovery is shard local; this run
-uses one physical shard. It does not benchmark cluster routing or tune limits.
+Direct module calls rediscover ARROW.LIMITS before each batch and respect row,
+value and byte limits. The default comparison uses 4,096 rows, 1,048,576 values,
+an 8 MiB request budget and a 16 MiB reply budget on one physical shard.
 
 Native Redis uses a 4,096-row target and an 8 MiB complete RESP request-buffer
 budget. The module budget counts payload/key/guard data rather than the entire
 RESP frame. Actual native write batches may therefore contain fewer rows. This
 budget-scope difference is explicit; requests are not assumed to have equal byte
-sizes. Native read requests use HMGET pipelines; direct module reads dynamically
-respect projection limits. The current live/unmanaged full-read path issues one ARROW.HGETALL per row,
-while managed reads use ARROW.HMGET.WIDE/TYPED batches depending on the strategy. Dynamic insert discovery does
-not change those separate read strategies. ADBC read and managed publication batching are
-reported as observed rather than assumed to use the insert row ceiling.
+sizes. Native read requests use HMGET pipelines, and direct module reads discover
+projection limits. The fixture puts its source HASH keys under a common hash tag.
+On the merged fastest driver, eligible live and unmanaged reads use
+`ARROW.HMGET.PRESENT` in bounded pages. The driver retains its per-row
+`ARROW.HGETALL` reader for other key layouts. Managed reads have their own
+projection and snapshot protocol. Report the observed read and publication
+batches alongside the insert limits.
 
 Use `-shape-probe` for **separate untimed** MONITOR instrumentation. Only sanitized
 command names, argument byte counts and row counts are journaled; no keys or
