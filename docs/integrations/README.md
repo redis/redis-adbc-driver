@@ -143,6 +143,8 @@ SQL & Arrow access.
 | Plotly | [Setup, example and expected result](plotly.md) |
 | Matplotlib | [Setup, example and expected result](matplotlib.md) |
 | Apache Superset | [Driver installation, datasets and SQL Lab](superset.md) |
+| Tableau | [Flight SQL JDBC connection and data preview](tableau.md) |
+| Metabase | [Flight SQL plugin, SQL queries and Actions](metabase.md) |
 
 ## Support and test evidence
 
