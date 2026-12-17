@@ -5,6 +5,9 @@ with 105 typed columns. It uses the merged Redis ADBC dynamic-batching driver
 and Arrow module. Results and verified settings are recorded under `results/`.
 See the [merged-main rerun](results/2026-12-17-merged-main/README.md) for the
 latest matched EC2 timings and observed request counts.
+The [patched Redis core rerun](results/2026-12-17-patched-core/README.md)
+uses the Redis Open Source prototype and compares the same full matrix with
+PostgreSQL.
 
 The default paths are PostgreSQL binary COPY FROM/TO, go-redis HSET/HMGET
 pipelines, go-redis MULTI/EXEC pipelines, ARROW.HSET.TYPED/ARROW.HMGET, and explicit
