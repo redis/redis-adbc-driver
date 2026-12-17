@@ -1,0 +1,66 @@
+{
+  "date_utc": "2026-12-17",
+  "source_versions": {
+    "legacy": {
+      "driver": "b1750038f245311d31b4eeb61f6e41f556a3ae19",
+      "module": "a4a315443cb343d8ab9da45d84eea437037a08b5",
+      "harness": "baseline-profile-source.tar.gz"
+    },
+    "main": {
+      "driver": "1b27646b752679d802aebde95d42c418c0482de1",
+      "module": "584b7f70bd8f2bf85abd6637e89e59c53fd646f1",
+      "harness": "profile-source-v2.tar.gz"
+    },
+    "fixed": {
+      "driver": "915597d1ba057366481a93de853484db22bb2ec8",
+      "module": "584b7f70bd8f2bf85abd6637e89e59c53fd646f1",
+      "harness": "profile-source-v2.tar.gz"
+    },
+    "projection": {
+      "driver": "915597d1ba057366481a93de853484db22bb2ec8",
+      "module": "dd257b4dc6fe43ea2abc4f9cc26bf4a0b4a35d0f",
+      "harness": "profile-source-v2.tar.gz"
+    }
+  },
+  "postgresql_source_commit": "f5c41f6681c910b3f69951bf6fb97c6d74605d25",
+  "binary_checksums": {
+    "legacy_binary_sha256": "052ad70f1096f1844e26e0a9caab87062be2564f00d3abeb0126d49765d36700",
+    "main_binary_sha256": "3f07015f1efabfa3cccf0ebc0c3e8cfbc770ecae0f679491e22c08e83fdef4be",
+    "patch_sha256": "1a052eb85c7b03f746278269c90c8018c296c65fe8d0e1efdfadc75541a9311b",
+    "fixed_binary_sha256": "4eaa9d6794f9c89d07eb6f014c35ee220f9f732e56c2a211a734208be0dfc042",
+    "fixed_patch_sha256": "54136da49d945f2edd8eca077a57c1351126c39182de9a3680c146a0b1e92aa5"
+  },
+  "module_package_sha256": {
+    "module": "432a7f9f0c61e43f21145ec9e25700ebf894b783b090640fd57e6cc3799e06ff",
+    "module-main": "0ca0454ecc1d3bcc88e12d8a4ff337df75aaad8aa37e463a1fb679ced5af4ecd",
+    "module-projection": "7691d4a1954b6afe4f11e6b184dcc24dfe44b322700a1a60e013d4fe3f0603cc"
+  },
+  "task_exclusive_ec2_instances": 2,
+  "machine_type": "m7g.2xlarge",
+  "aws_tenancy": "default",
+  "host_a": "Redis Software experiments",
+  "host_b": "PostgreSQL experiments",
+  "server_cpus": "0-3",
+  "client_cpus": "4-7",
+  "server_memory_gib": 16,
+  "client_memory_gib": 4,
+  "disk": {
+    "gib": 100,
+    "type": "gp3",
+    "iops": 3000,
+    "throughput_mib_s": 125,
+    "encrypted": true
+  },
+  "proxy_bypassed": true,
+  "network": "plaintext direct TCP loopback in shared server/client network namespace",
+  "cases": 139,
+  "validated_diagnostic_operations": 1608,
+  "cross_engine_digests": {
+    "1000": "e437f323cb75104bcb7759235378588ad496685f1ecee23e597fdb9b4f0c683a",
+    "10000": "5e06bbae09b5532f9888738310160ad291df8b818c9bb53affed72b269bbc189"
+  },
+  "raw_profiles": "Retained privately; public bundle includes sanitized numeric evidence and symbol reports only.",
+  "sampling": "Server userspace hardware cycles at199Hz; flat symbols. Go CPU100Hz, operation phase labels; backgroundgoroutinesmaynotbelabeled. Perf taskclock/syscallcountersgatedtooperations.",
+  "timing": "Plain and sampled cases remain separate; iteration0 excluded from medians. CPU totals overlap wall time.",
+  "historical_evidence": "Original benchmark/source archives preserved. Current default standalone encoder is corrected; archived profiling original control retains its old conversion work."
+}

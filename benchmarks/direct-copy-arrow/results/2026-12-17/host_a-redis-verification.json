@@ -1,0 +1,25 @@
+{
+  "version": "8.8.0",
+  "query_performance_factor": {
+    "active": true,
+    "scaling_factor": 4
+  },
+  "data_persistence": "aof",
+  "aof_policy": "appendfsync-always",
+  "shards_count": 1,
+  "replication": false,
+  "memory_size": 4294967296,
+  "tls_mode": "enabled",
+  "sched_policy": "mnp",
+  "conns": 32,
+  "eviction_policy": "noeviction",
+  "search_workers": 6,
+  "native_port": 25094,
+  "native_config": {
+    "port": "25094",
+    "appendonly": "yes",
+    "appendfsync": "always",
+    "auto-aof-rewrite-percentage": "0"
+  },
+  "module_list": "name\nvectorset\nver\n1\npath\n\nargs\n\nname\ntimeseries\nver\n80809\npath\n/opt/redislabs/lib/modules/timeseries-8.8.so\nargs\n\nname\nsearch\nver\n80808\npath\n/opt/redislabs/lib/modules/search-8.8.so\nargs\n\nname\narrow\nver\n37\npath\n/var/opt/redislabs/persist/modules/arrow/37/module.so\nargs\n\nname\nbf\nver\n80801\npath\n/opt/redislabs/lib/modules/bf-8.8.so\nargs\n\nname\nReJSON\nver\n80802\npath\n/opt/redislabs/lib/modules/ReJSON-8.8.so\nargs"
+}

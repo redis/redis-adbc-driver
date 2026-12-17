@@ -1,0 +1,19 @@
+{
+  "engine": "redis",
+  "network": "direct TCP loopback in server network namespace",
+  "tls": false,
+  "proxy_bypassed": true,
+  "listener_processes": [
+    "redis-server-8.8"
+  ],
+  "target_port": 25094,
+  "server_cpus": "0-3",
+  "server_memory_bytes": 17179869184,
+  "client_cpus": "4-7",
+  "client_memory_bytes": 4294967296,
+  "image": "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
+  "image_id": "sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
+  "architecture": "aarch64",
+  "binary_sha256": "d54efad80d87b91df5294f50c955cff9b30f77c2072ea9af87f4e8cdbf1b4233",
+  "data_bind_mounted": true
+}

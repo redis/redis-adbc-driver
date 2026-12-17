@@ -1,0 +1,60 @@
+bench-linux-arm64: go1.27.5
+	path	example.com/direct-copy-arrow
+	mod	example.com/direct-copy-arrow	(devel)
+	dep	github.com/adbc-drivers/driverbase-go/driverbase	v0.0.0-20261208210242-7b9c174d19f1	h1:ukEcb4stuDs+88nOU+j6PV01UpP6du8OK/ExDTUlfEA=
+	dep	github.com/adbc-drivers/redis/go	v0.0.0
+	=>	../../go	(devel)
+
+	dep	github.com/andybalholm/brotli	v1.3.0	h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=
+	dep	github.com/apache/arrow-adbc/go/adbc	v1.13.0	h1:MmZz52SJqESrQ3sE2YMTHE+2eUekp9jY4l5WfnO8X6E=
+	dep	github.com/apache/arrow-go/v18	v18.9.0	h1:o+CdPvv7G7tXRc3UCq7sAkMOEEzvPFhunnWPMtIDZeQ=
+	dep	github.com/apache/thrift	v0.25.0	h1:6LLlvoPjy8Cc/0b5TYRcTR3RZa2W0at3WQRcOkDwVGs=
+	dep	github.com/cenkalti/backoff/v7	v7.0.3	h1:oJlXCmDgfNcGYViwioz1cZ1kHebejP4OLfJ/gqMQVWA=
+	dep	github.com/cespare/xxhash/v2	v2.3.0	h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
+	dep	github.com/dlclark/regexp2/v2	v2.14.0	h1:aNc0ATkJdvROJjOLZmGUZMQQVgP9sMvdnlRdMICP2Ug=
+	dep	github.com/go-logr/logr	v1.4.4	h1:tG4xh9yMsRCAiodLVTxyrkzSZ9+o0L1Kg/+cPVcbP/8=
+	dep	github.com/go-logr/stdr	v1.2.2	h1:hSWxHoqTgW2S2qGc0LTAI563KZ5YKYRhT3MFKZMbjag=
+	dep	github.com/goccy/go-json	v0.12.0	h1:pD+oWouAiz4yruwXIt/iT+lOMeyhr1aTtxzaMP/RgVI=
+	dep	github.com/google/flatbuffers	v25.12.19+incompatible	h1:haMV2JRRJCe1998HeW/p0X9UaMTK6SDo0ffLn2+DbLs=
+	dep	github.com/google/uuid	v1.6.0	h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
+	dep	github.com/grpc-ecosystem/grpc-gateway/v2	v2.34.0	h1:vzlTzzi4tHLa/JQdIE5LeXw6SEX5EVVhq/VPqKHnKOk=
+	dep	github.com/jackc/pgpassfile	v1.0.0	h1:/6Hmqy13Ss2zCq62VdNG8tM1wchn8zjSGOBJ6icpsIM=
+	dep	github.com/jackc/pgservicefile	v0.0.0-20240606120523-5a60cdf6a761	h1:iCEnooe7UlwOQYpKFhBabPMi4aNAfoODPEFNiAnClxo=
+	dep	github.com/jackc/pgx/v5	v5.7.6	h1:rWQc5FwZSPX58r1OQmkuaNicxdmExaEz5A2DO2hUuTk=
+	dep	github.com/klauspost/compress	v1.20.5	h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=
+	dep	github.com/klauspost/cpuid/v2	v2.4.2	h1:xRw7IZEsAgVCp6trS/DgWbTAqpixhmywgVgBjYGg1bQ=
+	dep	github.com/pierrec/lz4/v4	v4.1.35	h1:gb6cKNrUwWd1R9W3Vo5o+ahQ61JgPMQmNJQqPkmrW7I=
+	dep	github.com/redis/go-redis/v9	v9.24.2-0.20261208160805-fb01e370b508	h1:LIjofh92g7OLYdPwbHTGvkNFcNXVyxZPzHVIGujFFaQ=
+	dep	github.com/zeebo/xxh3	v1.2.0	h1:J5D9epA3pBi041LR569/d9Adg8FoKMDlRPkipmnvPBg=
+	dep	go.opentelemetry.io/auto/sdk	v1.2.2	h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=
+	dep	go.opentelemetry.io/otel	v1.48.0	h1:+B+p9J2Mt8jNFzbQddQzBt5dcwIzjYZVeRE1pPaTI6Y=
+	dep	go.opentelemetry.io/otel/exporters/otlp/otlptrace	v1.48.0	h1:CuXLX0J8TrokZ6C1XmBYlJgQzVl2GTtMcY5jE23t/hg=
+	dep	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc	v1.48.0	h1:/OfvskqWS/gpFk8Uoj9uY1eUS3Ib39LR7CXOxp1RS5E=
+	dep	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp	v1.48.0	h1:VU+LgQ5ZCS4JUr8xFjkSDRHVGgtbP8uKDG1XiQvwFFg=
+	dep	go.opentelemetry.io/otel/exporters/stdout/stdouttrace	v1.48.0	h1:xI7ftWzLxAqz2EYit4fDQZF0k9E8e276+Nkq0Sa+Z7M=
+	dep	go.opentelemetry.io/otel/log	v1.48.0	h1:End7kfHjTOT7m2aQxasIeXyk03VkGja8OLy/z11DzOw=
+	dep	go.opentelemetry.io/otel/metric	v1.48.0	h1:cnE2xH39/AzZLwuCs5Z8f0y92kdskuAz25cSU+tCXiA=
+	dep	go.opentelemetry.io/otel/sdk	v1.48.0	h1:qlsDCB0xHG2Fp0MRlPAIoK/I7aMKKJJJCbLfY7U7uQI=
+	dep	go.opentelemetry.io/otel/trace	v1.48.0	h1:iHfNaHEbGEuR+KbEI9A53POz65oqZN4Et+QcRma2iGk=
+	dep	go.opentelemetry.io/proto/otlp	v1.12.0	h1:QCPOHxzH43EdCgIvfayKyU2/2HFG9xgvE5dhI/YF1iM=
+	dep	golang.org/x/crypto	v0.61.0	h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU=
+	dep	golang.org/x/exp	v0.0.0-20261206190424-7640f1e0f9bf	h1:dTySm7R4Y3xsvh1JhRB0uqNeCSfpPCUuHw6BncOPYA8=
+	dep	golang.org/x/net	v0.65.0	h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
+	dep	golang.org/x/sync	v0.25.0	h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
+	dep	golang.org/x/sys	v0.51.0	h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
+	dep	golang.org/x/text	v0.45.0	h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=
+	dep	google.golang.org/genproto/googleapis/api	v0.0.0-20261208174415-ec42e8b014cb	h1:t4cN4hekAKsWvBmX0dT+RSWUZ8WZ3/GpyK2zgNWGRko=
+	dep	google.golang.org/genproto/googleapis/rpc	v0.0.0-20261208174415-ec42e8b014cb	h1:Pv75o/IxG1jCEKnH/tjhqX6zHQaPnAnhiYqDpHPdrcA=
+	dep	google.golang.org/grpc	v1.85.1	h1:Kr3YAQWURn2+s1MQ1P2VEfbUAID2sTnOByfgsilL1zg=
+	dep	google.golang.org/protobuf	v1.36.12	h1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	-ldflags="-s -w -X github.com/adbc-drivers/driverbase-go/driverbase.infoDriverVersion=v0.1.0"
+	build	CGO_ENABLED=0
+	build	GOARCH=arm64
+	build	GOOS=linux
+	build	GOARM64=v8.0
+	build	vcs=git
+	build	vcs.revision=b1750038f245311d31b4eeb61f6e41f556a3ae19
+	build	vcs.time=2026-12-17T00:44:11Z
+	build	vcs.modified=true
