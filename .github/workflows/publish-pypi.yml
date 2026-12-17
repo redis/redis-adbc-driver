@@ -63,6 +63,10 @@ jobs:
           PY
             )
           fi
+          if [ "$tag" = v0.0.38 ]; then
+            echo "v0.0.38 is a GitHub-only release"
+            exit 0
+          fi
           if [ -n "$tag" ]; then
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
