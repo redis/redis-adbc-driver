@@ -101,6 +101,12 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 	if key == OptionStringArrowInsertBatchRows {
 		return arrowInsertBatchRowsName(c.store.arrowInsertBatchRows), nil
 	}
+	if key == OptionStringArrowInfo {
+		if c.clientCfg == nil || c.clientCfg.arrowInfo == nil {
+			return "{}", nil
+		}
+		return c.clientCfg.arrowInfo.raw, nil
+	}
 	if key == OptionStringBackend {
 		return backendName(c.directArrowBackend()), nil
 	}

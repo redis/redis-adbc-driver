@@ -777,7 +777,7 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 		s.scanMetrics = &arrowHashScanMetrics{}
 		ctx = context.WithValue(ctx, arrowHashScanKey{}, s.conn)
 		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, s.scanMetrics)
-		if s.arrowCompute || s.conn.directArrowBackend() && !s.arrowComputeSet {
+		if !s.conn.flex && (s.arrowCompute || s.conn.directArrowBackend() && !s.arrowComputeSet) {
 			ctx = context.WithValue(ctx, arrowReadDefaultsKey{}, true)
 			ctx = withSegmentFusion(ctx)
 		}
@@ -791,7 +791,7 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 		if automatic {
 			ctx = context.WithValue(ctx, automaticArrowComputeKey{}, true)
 		}
-		if s.arrowCompute || automatic {
+		if !s.conn.flex && (s.arrowCompute || automatic) {
 			ctx = context.WithValue(ctx, arrowComputeKey{}, true)
 			ctx = context.WithValue(ctx, arrowHashWindowKey{}, &arrowHashWindow{
 				ctx: ctx, queues: make(map[arrowWindowGroup][]arrowWindowJob),

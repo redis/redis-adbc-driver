@@ -94,9 +94,12 @@ const (
 	// Redis, or Redis Cloud / Redis Software through their proxy); "true"
 	// forces the cluster client; "false" forces the single-endpoint client.
 	OptionStringCluster = "adbc.redis.cluster"
-	// OptionStringBackend selects native or direct RESP3 with Arrow scans and
-	// optional packed source HASH inserts on eligible RAM databases.
+	// OptionStringBackend selects auto, native (go-redis), or arrow (direct
+	// RESP3 with module-backed scans and eligible packed source HASH inserts).
 	OptionStringBackend = "adbc.redis.backend"
+
+	// OptionStringArrowInfo reports the selected module's ARROW.INFO response.
+	OptionStringArrowInfo = "adbc.redis.arrow_info"
 
 	// OptionStringArrowProfile selects automatic managed Arrow optimizations.
 	// Fastest is the default on the Arrow backend. Standard preserves the

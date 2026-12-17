@@ -645,11 +645,17 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 	if err != nil {
 		return err
 	}
+	requestBytes, maxRows := arrowHashScanRequestBytes, 1024
+	if c.clientCfg != nil && c.clientCfg.arrowInfo != nil {
+		limits := c.clientCfg.arrowInfo.Limits
+		requestBytes = min(requestBytes, limits.RequestBytes)
+		maxRows = min(maxRows, limits.HashRows)
+	}
 	overhead := len(packed)
 	if kinds, _ := ctx.Value(arrowHashKindsKey{}).([]byte); kinds != nil {
-		fits := overhead+len(kinds) < arrowHashScanRequestBytes
+		fits := overhead+len(kinds) < requestBytes
 		for _, key := range keys {
-			if overhead+len(kinds)+len(key) > arrowHashScanRequestBytes {
+			if overhead+len(kinds)+len(key) > requestBytes {
 				fits = false
 				break
 			}
@@ -660,16 +666,16 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 			ctx = context.WithValue(ctx, arrowHashKindsKey{}, []byte(nil))
 		}
 	}
-	pageRows := arrowHashScanRows
+	pageRows := min(arrowHashScanRows, maxRows)
 	if kinds, _ := ctx.Value(arrowHashKindsKey{}).([]byte); kinds != nil {
-		pageRows = 1024
+		pageRows = maxRows
 	}
 	requests := make([]arrowHashRequest, 0, arrowHashPipelinePages)
 	batchBytes := 0
 	for start := 0; start < len(keys); {
 		end, size := start, overhead
 		positions := make([]int, 0, min(pageRows, len(keys)-start))
-		for end < len(keys) && len(positions) < pageRows && size+len(keys[end]) <= arrowHashScanRequestBytes {
+		for end < len(keys) && len(positions) < pageRows && size+len(keys[end]) <= requestBytes {
 			if keys[end] != "" {
 				size += len(keys[end])
 				positions = append(positions, end)
@@ -680,8 +686,8 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 			return errorf(adbc.StatusInvalidArgument, "ARROW.HMGET key exceeds its request budget")
 		}
 		if len(positions) != 0 {
-			if len(requests) == cap(requests) || len(requests) > 0 && batchBytes+size > arrowHashScanRequestBytes {
-				if err := c.consumeArrowHashRequests(ctx, packed, keys, len(fields), requests, consume); err != nil {
+			if len(requests) == cap(requests) || len(requests) > 0 && batchBytes+size > requestBytes {
+				if err := c.consumeArrowHashRequests(ctx, packed, keys, fields, requests, consume); err != nil {
 					return err
 				}
 				clear(requests)
@@ -699,10 +705,10 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 		}
 		start = end
 	}
-	return c.consumeArrowHashRequests(ctx, packed, keys, len(fields), requests, consume)
+	return c.consumeArrowHashRequests(ctx, packed, keys, fields, requests, consume)
 }
 
-func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed string, keys []string, fields int, requests []arrowHashRequest, consume func(arrow.RecordBatch, []int) error) error {
+func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed string, keys, fields []string, requests []arrowHashRequest, consume func(arrow.RecordBatch, []int) error) error {
 	records := make([]arrow.RecordBatch, len(requests))
 	defer func() {
 		for _, record := range records {
@@ -714,7 +720,7 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 	kinds, _ := ctx.Value(arrowHashKindsKey{}).([]byte)
 	wireRequests := requests
 	if kinds != nil {
-		if len(kinds) != fields {
+		if len(kinds) != len(fields) {
 			return errorf(adbc.StatusInternal, "invalid typed HASH field bindings")
 		}
 		wireRequests = append([]arrowHashRequest(nil), requests...)
@@ -724,7 +730,7 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 	}
 	replies, err := c.requestArrowHashBatch(ctx, wireRequests, func(i int, payload io.Reader) error {
 		var err error
-		records[i], err = readArrowHashSelectionTypes(payload, keys, requests[i].positions, fields, nil, kinds)
+		records[i], err = readArrowHashSelectionTypes(payload, keys, requests[i].positions, len(fields), nil, kinds)
 		return err
 	})
 	if err != nil {
@@ -748,7 +754,7 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 				}
 				continue
 			}
-			if reply.err.Error() == "ERR Arrow HASH read exceeds reply budget" && len(positions) > 1 {
+			if arrowHashReplyBudgetRefusal(reply.err) && len(positions) > 1 {
 				// The socket has already been drained. Split only the command
 				// that Redis explicitly refused and preserve input row order.
 				mid := len(positions) / 2
@@ -757,6 +763,12 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 					projectedArrowHashRequest(packed, keys, positions[mid:]),
 				}
 				if err := c.consumeArrowHashRequests(ctx, packed, keys, fields, halves, consume); err != nil {
+					return err
+				}
+				continue
+			}
+			if c.flex && len(positions) == 1 && arrowHashReplyBudgetRefusal(reply.err) {
+				if err := c.consumeFlexNativeHashRow(ctx, keys[positions[0]], fields, positions, consume); err != nil {
 					return err
 				}
 				continue
@@ -1020,6 +1032,46 @@ func materializeArrowHashRows(record arrow.RecordBatch, positions []int, out [][
 	}
 }
 
+func arrowHashReplyBudgetRefusal(err error) bool {
+	native, ok := err.(arrowSearchServerError)
+	return ok && native.Error() == "ERR Arrow HASH read exceeds reply budget"
+}
+
+// Flex accepts rows larger than the module's IPC budget. A directly refused
+// single-row page can use native HMGET under the same snapshot pin, then pass
+// the row through the original visibility and projection checks.
+func (c *connectionImpl) consumeFlexNativeHashRow(ctx context.Context, key string, fields []string, positions []int, consume func(arrow.RecordBatch, []int) error) error {
+	values, err := c.store.redis(ctx).HMGet(ctx, key, fields...).Result()
+	if err != nil {
+		return wrapRedis(err, "failed to read Flex HASH row")
+	}
+	if len(values) != len(fields) {
+		return errorf(adbc.StatusInvalidData, "invalid Flex HMGET reply length")
+	}
+	schema := make([]arrow.Field, len(fields)+1)
+	schema[0] = arrow.Field{Name: keyField, Type: arrow.BinaryTypes.Binary}
+	for i, field := range fields {
+		schema[i+1] = arrow.Field{Name: field, Type: arrow.BinaryTypes.Binary, Nullable: true}
+	}
+	b := array.NewRecordBuilder(c.Alloc, arrow.NewSchema(schema, nil))
+	defer b.Release()
+	b.Field(0).(*array.BinaryBuilder).AppendString(key)
+	for i, value := range values {
+		column := b.Field(i + 1).(*array.BinaryBuilder)
+		switch v := value.(type) {
+		case string:
+			column.AppendString(v)
+		case nil:
+			column.AppendNull()
+		default:
+			return errorf(adbc.StatusInvalidData, "invalid Flex HMGET field")
+		}
+	}
+	rec := b.NewRecordBatch()
+	defer rec.Release()
+	return consume(rec, positions)
+}
+
 // Each command retains the atomic whole-HASH image and uses one key so
 // Redis Software can route unrelated live keys independently.
 func (c *connectionImpl) readFullArrowHashes(ctx context.Context, keys []string, external bool) ([]aggRow, error) {
@@ -1047,6 +1099,23 @@ func (c *connectionImpl) readFullArrowHashes(ctx context.Context, keys []string,
 		for offset, reply := range replies {
 			if reply.err != nil {
 				if external && strings.HasPrefix(reply.err.Error(), "WRONGTYPE ") {
+					continue
+				}
+				if c.flex && arrowHashReplyBudgetRefusal(reply.err) {
+					key := keys[start+offset]
+					values, err := c.store.redis(ctx).HGetAll(ctx, key).Result()
+					if external && unmanagedProjectionWrongType(err) {
+						continue
+					}
+					if err != nil {
+						return nil, wrapRedis(err, "failed to read Flex HASH image")
+					}
+					if len(values) != 0 {
+						if external {
+							values[keyField] = key
+						}
+						out[start+offset] = aggRow(values)
+					}
 					continue
 				}
 				return nil, arrowHashReadError(ctx, "ARROW.HGETALL", reply.err)

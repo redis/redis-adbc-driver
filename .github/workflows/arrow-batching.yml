@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
-      # Companion source with ARROW.HMGET.PRESENT and the 16,384-row limit.
-      ARROW_MODULE_COMMIT: 0e76cfbdfd4b74332b26f16d827b0253195f9f0c
+      # Companion source with both the RAM and Flex HASH-read packages.
+      ARROW_MODULE_COMMIT: 2a6e3b9e1bbf3437cb905b14a8f33206bfa0dec4
       SOFTWARE_SHARDS: '1'
       REDIS_ADBC_TELEMETRY_DISABLED: 'true'
     steps:
@@ -49,6 +49,23 @@ jobs:
           python3 arrow-module/tools/package_module.py --binary arrow-module/dist/redis_arrow.so \
             --output arrow-module/dist/redis-arrow.zip --os rhel9
           echo "SOFTWARE_ARROW_MODULE_DIR=$PWD/arrow-module/dist" >> "$GITHUB_ENV"
+      - name: Build companion module for Flex v2
+        env:
+          DOCKER_BUILD_SUMMARY: 'false'
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        uses: docker/build-push-action@v7
+        with:
+          context: arrow-module
+          platforms: linux/arm64
+          build-args: CARGO_FEATURES=flex-hash
+          outputs: type=local,dest=arrow-module/dist/flex
+      - name: Package Flex HASH reads with Software routing metadata
+        run: |
+          chmod 755 arrow-module/dist/flex arrow-module/dist/flex/redis_arrow.so
+          python3 arrow-module/tools/package_module.py --flex-hash \
+            --binary arrow-module/dist/flex/redis_arrow.so \
+            --output arrow-module/dist/flex/redis-arrow.zip --os rhel9
+          echo "FLEX_ARROW_MODULE_DIR=$PWD/arrow-module/dist/flex" >> "$GITHUB_ENV"
       - name: Remove companion source before running driver tests
         run: find arrow-module -mindepth 1 -maxdepth 1 ! -name dist -exec rm -rf {} +
       - uses: actions/setup-go@v7
@@ -60,10 +77,18 @@ jobs:
         run: |
           bash software-setup.sh --exec bash -c '
             export REDIS_SNAPSHOT_URI="$REDIS_URI" REDIS_ARROW_BATCH_TEST=1 REDIS_PACKED_HASH_TEST=1 REDIS_ARROW_THREE_TEST=1 REDIS_ARROW_PRESENCE_TEST=1
+            export REDIS_ARROW_HASH_TEST=1 REDIS_ARROW_INFO_TEST=1
             go test -race -count=1 -p 1 -timeout=15m -v \
-              -run "^(TestSQLArrowSourceProjection|TestArrowDynamicConversionWindow|TestArrowDynamicSourceLimits|TestArrowInsertBatch.*|TestPackedHashInsertGuardAndPartialAcknowledgments|TestArrowThreeTypedDriverOutcomes|TestArrowThreeUnmanagedTyped)$" .
+              -run "^(TestDirectArrowBackend|TestSQLArrowSourceProjection|TestArrowDynamicConversionWindow|TestArrowDynamicSourceLimits|TestArrowInsertBatch.*|TestPackedHashInsertGuardAndPartialAcknowledgments|TestArrowThreeTypedDriverOutcomes|TestArrowThreeUnmanagedTyped)$" .
           '
-      - name: Stop owned Software fixture
+      - name: Test Arrow reads on Flex v2 with Search on disk and verified 4x QPF
+        working-directory: go
+        run: |
+          bash flex-setup.sh
+          source build/flex-test.env
+          export REDIS_URI="$REDIS_FLEX_URI" REDIS_ARROW_HASH_TEST=1 REDIS_ARROW_INFO_TEST=1 REDIS_RETAINED_CONTROL_PERSISTENCE=guaranteed
+          go test -race -count=1 -p 1 -timeout=8m -v -run '^TestDirectArrowBackend$' .
+      - name: Stop owned Software fixtures
         if: always()
         working-directory: go
-        run: docker compose down
+        run: docker compose --profile flex down

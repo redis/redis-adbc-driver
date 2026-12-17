@@ -173,59 +173,13 @@ if [ "$oss_cluster" = 1 ]; then
         call -f -o /dev/null -X PUT "$api/nodes/$node_uid" -d '{"external_addr": ["127.0.0.1"]}'
     fi
 fi
-# Register the pinned Arrow package before database creation. This Compose
-# cluster has one node, even when the database uses three shards.
+# Register the pinned Arrow package before database creation.
 arrow_module_id=
 if [ -n "${SOFTWARE_ARROW_MODULE_DIR:-}" ]; then
-    arrow_config="$SOFTWARE_ARROW_MODULE_DIR/redis-arrow.config.json"
-    arrow_artifact="$SOFTWARE_ARROW_MODULE_DIR/redis-arrow.zip"
-    arrow_version=$(jq -er '
-        select(.module_name == "arrow")
-        | select(.semantic_version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))
-        | (.semantic_version | split(".") | map(tonumber)) as $parts
-        | select(.version == ($parts[0] * 10000 + $parts[1] * 100 + $parts[2]))
-        | select([.commands[].command_name] as $names
-            | ["arrow.set", "arrow.hset", "arrow.hset.ipc", "arrow.json.set", "arrow.segment.set"]
-            | all(. as $name | $names | index($name) != null))
-        | .version' "$arrow_config") || {
-        echo 'Arrow fixture requires a package with Redis-style commands and matching semantic/integer versions.' >&2
-        exit 1
-    }
-    test -s "$arrow_artifact"
-
-    arrow_api() {
-        call -f --no-insecure --cacert "$tls_dir/ca.pem" "$@"
-    }
-    api_v2="${api%/v1}/v2"
-    arrow_module_id=$(arrow_api "$api/modules" | jq -r --argjson version "$arrow_version" '
-        [.[] | select(.module_name == "arrow" and .version == $version) | .uid][0] // empty')
-    if [ -z "$arrow_module_id" ] || ! arrow_api "$api_v2/local/modules/user-defined/artifacts" |
-        jq -e --argjson version "$arrow_version" 'any(.[]; .module_name == "arrow" and .version == $version)' >/dev/null; then
-        arrow_module_id=$(
-            set -e
-            disable_arrow_uploads() {
-                arrow_api -X PUT "$api/cluster" -d '{"allow_modules_upload":false}' >/dev/null
-            }
-            uploads_allowed=$(arrow_api "$api/cluster" | jq -er '.allow_modules_upload | tostring')
-            if [ "$uploads_allowed" = false ]; then
-                arrow_api -X PUT "$api/cluster" -d '{"allow_modules_upload":true}' >/dev/null
-                trap disable_arrow_uploads EXIT
-            fi
-            if [ -z "$arrow_module_id" ]; then
-                arrow_module_id=$(arrow_api -X POST "$api_v2/modules/user-defined" \
-                    --data-binary "@$arrow_config" | jq -er .uid)
-            fi
-            curl --silent --show-error --fail --connect-timeout 5 --max-time 60 \
-                --cacert "$tls_dir/ca.pem" -u "$admin_user:$admin_pass" \
-                -F "module=@$arrow_artifact" "$api_v2/local/modules/user-defined/artifacts" >/dev/null
-            if [ "$uploads_allowed" = false ]; then
-                disable_arrow_uploads
-                trap - EXIT
-            fi
-            printf '%s\n' "$arrow_module_id"
-        )
-    fi
+    source ./software-arrow-module.sh
+    arrow_module_id=$(software_install_arrow_module "$SOFTWARE_ARROW_MODULE_DIR" arrow         '["arrow.set", "arrow.hset", "arrow.hset.ipc", "arrow.json.set", "arrow.segment.set"]')
 fi
+
 uid=$(call -f "$api/bdbs" | jq -r '[.[] | select(.name == "adbc-test") | .uid][0] // empty')
 if [ -z "$uid" ]; then
     # Redis 8 supplies Search and JSON. Only explicitly requested add-ons go into module_list.
@@ -274,7 +228,7 @@ if ! call -f "$api/bdbs/$uid" | jq -e --argjson shards "$shards" --argjson port 
     echo "Existing database does not match the requested $shards-shard RAM/noeviction topology (SOFTWARE_OSS_CLUSTER=$oss_cluster); run make redis-down before changing topology." >&2
     exit 1
 fi
-if [ -n "$arrow_module_id" ] && ! arrow_api "$api/bdbs/$uid" |
+if [ -n "$arrow_module_id" ] && ! software_arrow_api "$api/bdbs/$uid" |
     jq -e --arg id "$arrow_module_id" 'any(.module_list[]; .module_id == $id)' >/dev/null; then
     echo 'Existing database does not have the Arrow module; use a fresh Compose fixture.' >&2
     exit 1
@@ -296,6 +250,7 @@ cli() {
 ready() { cli FT._LIST >/dev/null; }
 wait_for 'Search endpoint' ready
 if [ -n "$arrow_module_id" ]; then
+    arrow_version=$(jq -er .version "$SOFTWARE_ARROW_MODULE_DIR/redis-arrow.config.json")
     arrow_ready() { cli --json COMMAND INFO ARROW.SEARCH | jq -e '.[0][0] == "arrow.search"' >/dev/null; }
     wait_for 'Arrow Search endpoint' arrow_ready
     if [ "$arrow_version" -ge 4 ]; then
