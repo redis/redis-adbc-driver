@@ -8,3 +8,8 @@
 3. Check link destinations and diff whitespace offline.
 
 [Intent](intent.md) · [Specification](spec.md)
+
+PR #1193 follow-up. Registered the two companion guides in the inventory and
+published them in the documentation navigation. The site checker now accepts
+links to the companion project on the shared GitHub Pages host. All 11 inventory
+tests passed. The strict build and publication checks verified 48 HTML pages.

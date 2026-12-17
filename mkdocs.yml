@@ -64,6 +64,8 @@ extra:
     docs/integrations/ray.md: Find the Redis ADBC adapter for Ray Data and examples for using Redis with distributed datasets.
     docs/integrations/sqlalchemy.md: Set up the Redis ADBC SQLAlchemy integration and check the supported SQL, reflection, and write behavior.
     docs/integrations/superset.md: Find the Redis ADBC Superset plugin and check its Python and Superset compatibility status before installing.
+    docs/integrations/tableau.md: Connect Tableau Desktop to Redis Arrow Flight over JDBC and verify the sample data preview.
+    docs/integrations/metabase.md: Connect self-hosted Metabase to Redis Arrow Flight and verify SQL queries and custom Actions.
     docs/prefetch.md: Configure wide-read prefetch for Redis ADBC and see how it affects fetch concurrency and buffering.
     docs/worker-autotuning.md: Learn how Redis ADBC chooses aggregate worker counts and how to configure concurrency for your deployment.
     docs/partitioned-reads.md: Split Redis ADBC reads into partitions and consume Arrow results in parallel within a managed table snapshot.
@@ -114,6 +116,8 @@ nav:
       - Ray: docs/integrations/ray.md
       - SQLAlchemy: docs/integrations/sqlalchemy.md
       - Superset: docs/integrations/superset.md
+      - Tableau: docs/integrations/tableau.md
+      - Metabase: docs/integrations/metabase.md
   - Performance:
       - Prefetch: docs/prefetch.md
       - Worker autotuning: docs/worker-autotuning.md

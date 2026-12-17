@@ -17,6 +17,7 @@ from prepare_docs import ROOT, pages
 # stops the theme's base.js unless the site's lookup fix loads first.
 SELECTOR_UNSAFE_ID = re.compile(r"-?[0-9]")
 SCROLLSPY_ORDER = ("js/bootstrap.bundle.min.js", "js/scrollspy-ids.js", "js/base.js")
+FLIGHT_DOCS_PREFIX = "https://redis.github.io/redis-apache-arrow-flight/docs/"
 
 
 class Page(HTMLParser):
@@ -152,6 +153,9 @@ def main():
             if (resolved.scheme, resolved.netloc) != (base_url.scheme, base_url.netloc):
                 continue
             if not resolved.path.startswith(base_url.path):
+                # The companion docs are a separate project on the same Pages host.
+                if link in page.anchor_links and link.startswith(FLIGHT_DOCS_PREFIX):
+                    continue
                 errors.append(f"{relative}: link outside project prefix: {link}")
                 continue
             target = site / unquote(resolved.path[len(base_url.path):])

@@ -58,6 +58,9 @@ STANDALONE_GUIDES = {
     'sling': 'scripts/test_sling_postgres.py',
 }
 
+# These walkthroughs use the companion Redis Arrow Flight server and clients.
+FLIGHT_SQL_GUIDES = frozenset({'metabase', 'tableau'})
+
 PROFILES = {
     'core': Profile(
         '3.14', 'test,candidate-tests',

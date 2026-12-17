@@ -186,6 +186,8 @@ The guide and candidate execution orders are retained separately in the registry
 `STANDALONE_GUIDES` records integrations with their own external-tool runners;
 Sling runs through `scripts/test_sling_postgres.py --sling /absolute/path/to/sling`
 and is not a Python candidate profile or a Python dependency extra.
+`FLIGHT_SQL_GUIDES` lists the Tableau and Metabase guides, which use the
+companion Redis Arrow Flight server and its client validation workflows.
 
 The runners keep explicit setup hooks for R/Quarto, Kestra and dbt. `ray-tls`
 remains a separate execution mode that owns its TLS fixture. Registry queries
