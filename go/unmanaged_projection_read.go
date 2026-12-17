@@ -148,7 +148,7 @@ func (r *unmanagedProjectionRead) readInputs(ctx context.Context, keys []string)
 		}
 	}
 	if conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl); conn != nil {
-		return r.nativeInputs(ctx, keys)
+		return r.readArrowSourceInputs(ctx, conn, keys)
 	}
 	if workers := min(r.workers, (len(keys)+pipelineChunk-1)/pipelineChunk); workers > 1 {
 		return r.parallelInputs(ctx, keys, workers)

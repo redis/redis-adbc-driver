@@ -1053,12 +1053,12 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		return it, nil
 	}
 	if req.meta.Live && req.where.keys == nil {
-		it, _, _ := e.newScanIter(ctx, req, params)
+		it, fields, _ := e.newScanIter(ctx, req, params)
 		scan, err := (&hashConn{client: e.store.redis(ctx)}).scanKeys(ctx, req.meta.prefix(), "hash")
 		if err != nil {
 			return nil, err
 		}
-		it.liveScan = &liveCollectionScan{store: e.store, meta: req.meta, scan: scan, query: req.where.query, seen: map[string]bool{}}
+		it.liveScan = &liveCollectionScan{store: e.store, meta: req.meta, scan: scan, query: req.where.query, fields: fields, seen: map[string]bool{}}
 		return it, nil
 	}
 	if (e.store.flexEnabled() && req.meta.Unmanaged) || req.unmanagedPartition != nil {

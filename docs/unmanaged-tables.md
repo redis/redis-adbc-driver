@@ -389,6 +389,14 @@ pipeline sizes. Unknown command/pipeline outcomes fail without replay; applicati
 HASHes/indexes are not modified, and permissions/values are not cached across
 statements. See [the current concurrency work](sdlc/changes/unmanaged-concurrency-20261114/validation.md).
 
+With the Arrow backend and fastest profile, eligible source scans can fetch
+selected fields and row presence together through `ARROW.HMGET.PRESENT`.
+Each page groups consecutive keys with a shared hash tag and retains their
+order. Redis checks native `HGETALL` permissions. The driver uses individual
+whole-HASH reads for other keys and for complete server refusals such as a
+wrong-type key or a reply budget limit. SQL still rechecks its residual
+predicate against the returned values.
+
 ### Native insert batching
 
 In the default `fastest` profile, the native source writer shared with live

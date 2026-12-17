@@ -74,6 +74,13 @@ under the prefix with another colon after that prefix belongs to a nested
 collection and is excluded. No
 internal row ID or version fields are added to the HASHes.
 
+Arrow SQL scans in the fastest profile can read keys with a shared hash tag
+in one bounded `ARROW.HMGET.PRESENT` request. Each returned presence bit belongs
+to the same HASH image as the requested fields, so an existing row whose
+requested fields are all NULL still contributes a row. The path requires the
+module command and native `HGETALL` permission for each key. Candidate lookup
+and registration validation still surround the source read.
+
 An application can use ordinary `HGETALL`, `HSET`, `HDEL`, `DEL` and expiry on those
 same keys. Updates through SQL preserve the key's TTL and unrelated fields.
 SQL NULL removes the corresponding field; an UPDATE that would remove the last
