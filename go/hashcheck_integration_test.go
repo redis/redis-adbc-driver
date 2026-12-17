@@ -413,7 +413,7 @@ func TestCopyHashes(t *testing.T) {
 
 // The ACL rules the driver reference documents for check and copy.
 var (
-	aclCheckCommands     = []string{"+ping", "+info", "+scan", "+hkeys", "+hmget", "+ft._list", "+ft.info", "+ft.aggregate", "+memory|usage"}
+	aclCheckCommands     = []string{"+ping", "+info", "+command|info", "+scan", "+hkeys", "+hmget", "+ft._list", "+ft.info", "+ft.aggregate", "+memory|usage"}
 	aclCheckMetaCommands = []string{"+get", "+exists", "+sscan", "+sismember", "+hget", "+hexists", "+hgetall"}
 	aclCopyCommands      = []string{"+scan", "+hkeys"}
 )

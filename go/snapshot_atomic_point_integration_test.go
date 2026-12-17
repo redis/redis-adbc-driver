@@ -22,8 +22,9 @@ func TestAtomicSnapshotPointObservesCurrentManagedAndUnmanagedRows(t *testing.T)
 	h.expectRows(managed, "9007199254740993")
 	h.expectRows(managed, "9007199254740993")
 	conn := atomicPointTestConnection(t, h)
-	if m := conn.aggregateMetrics.Load(); m == nil || m.atomicPointReads.Load() != 1 {
-		t.Fatal("warm managed read did not use the atomic statement pin")
+	wantAtomic := atomicPointReadsWanted(conn)
+	if m := conn.aggregateMetrics.Load(); m == nil || m.atomicPointReads.Load() != wantAtomic {
+		t.Fatalf("warm managed read: want %d atomic statement-pin reads", wantAtomic)
 	}
 	noAdmissionPins(t, h, raw)
 	h.exec("UPDATE atomic_managed SET v=9007199254740995 WHERE __rowid=1")
@@ -64,7 +65,7 @@ func TestAtomicSnapshotPointObservesCurrentManagedAndUnmanagedRows(t *testing.T)
 	// different shards. The warm read must still observe the new row after
 	// the atomic command receives a definite cross-slot refusal.
 	routed := conn.store.atomicUnmanagedRoutingUnavailable.Load()
-	if got := m.atomicPointReads.Load(); got != 1 && !(got == 0 && routed) {
+	if got := m.atomicPointReads.Load(); got != wantAtomic && !(got == 0 && routed) {
 		t.Fatalf("unexpected unmanaged point-read path: %d atomic reads (routing unavailable: %v)", got, routed)
 	}
 	if err := raw.HDel(h.ctx, key, "v").Err(); err != nil {
@@ -124,11 +125,28 @@ func TestAtomicSnapshotPointDoesNotReplayLostReply(t *testing.T) {
 	}
 	hook := &lostAtomicPointReply{}
 	addTestHook(pool.client, hook)
-	h.expectError(query, "atomic snapshot point read failed")
-	if hook.seen.Load() != 1 {
-		t.Fatalf("expected one atomic request, observed %d", hook.seen.Load())
+	want := atomicPointReadsWanted(conn)
+	if want == 0 {
+		// No atomic request can lose its reply; the ordinary path answers.
+		h.expectRows(query, "13")
+	} else {
+		h.expectError(query, "atomic snapshot point read failed")
+	}
+	if hook.seen.Load() != want {
+		t.Fatalf("expected %d atomic requests, observed %d", want, hook.seen.Load())
 	}
 	noAdmissionPins(t, h, raw)
+}
+
+// atomicPointReadsWanted is the number of atomic point reads one warm point
+// query makes. tryAtomicSnapshotPoint takes only single-endpoint clients,
+// where the function and the managed FT.INFO share one proxy exchange;
+// Cluster API connections keep the ordinary point-read path.
+func atomicPointReadsWanted(conn *connectionImpl) int64 {
+	if conn.arrowSearchSingleEndpoint() {
+		return 1
+	}
+	return 0
 }
 
 func atomicPointTestConnection(t *testing.T, h *sqlHarness) *connectionImpl {
