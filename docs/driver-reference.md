@@ -422,7 +422,7 @@ are refused without migration. See [snapshots](snapshots.md).
 The command profile for trusted writers is:
 
 ```text
-+ping +info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
++ping +info +command|info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
 # Cluster API clients also need
 +cluster|shards +cluster|slots +command
 ```
@@ -431,6 +431,12 @@ go-redis (since v9.24.0) loads a cluster's topology with `CLUSTER SHARDS` and
 falls back to `CLUSTER SLOTS` when it is refused. A profile without
 `+cluster|shards` still connects, but every topology load is refused once and
 adds an ACL log entry.
+
+The default `adbc.redis.backend=auto` reads `COMMAND INFO` on each new
+single-endpoint connection to detect the Arrow module. A profile without
+`+command|info` still connects through go-redis, but that discovery is refused
+and adds an ACL log entry. The generated read-only policy already grants
+`+command`.
 
 Connections require an explicit ACL username and password (the explicitly named
 `default` ACL user is allowed); anonymous, password-only and empty-password
@@ -470,7 +476,7 @@ the old mutable recipe's `INCR`, `DUMP` and `RESTORE` are no longer required.
 For example, a trusted writer for `public` and temporary tables uses:
 
 ```text
-ACL SETUSER dbt on >password resetchannels ~adbc:* ~adbc_snapshot17_{meta}_* ~*~public:{meta}:snapshot:17:rows:* ~*~pg_temp_*:{meta}:snapshot:17:rows:* +ping +info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
+ACL SETUSER dbt on >password resetchannels ~adbc:* ~adbc_snapshot17_{meta}_* ~*~public:{meta}:snapshot:17:rows:* ~*~pg_temp_*:{meta}:snapshot:17:rows:* +ping +info +command|info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
 ```
 
 `HELLO` and `AUTH` are always allowed. Add `+select` for a nonzero URI database,
@@ -1007,7 +1013,7 @@ driver's metadata (`%R~adbc:*`), and these
 commands:
 
 ```text
-+ping +info +scan +hkeys +hmget +ft._list +ft.info +ft.aggregate +memory|usage
++ping +info +command|info +scan +hkeys +hmget +ft._list +ft.info +ft.aggregate +memory|usage
 +get +exists +sscan +sismember +hget +hexists +hgetall
 # A cluster (OSS Cluster API) also
 +cluster|shards +cluster|slots +command

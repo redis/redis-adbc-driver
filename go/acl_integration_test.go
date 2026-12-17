@@ -47,7 +47,7 @@ import (
 // The ACL rules the driver reference documents, by feature.
 var (
 	aclBaseCommands = []string{
-		"+ping", "+info",
+		"+ping", "+info", "+command|info",
 		"+ft._list", "+ft.create", "+ft.alter", "+ft.info", "+ft.dropindex", "+ft.aggregate", "+ft.cursor", "+ft.search", "+ft.profile",
 		"+get", "+set", "+del", "+exists", "+incrby",
 		"+hset", "+hget", "+hmget", "+hgetall", "+hdel", "+hincrby", "+hexists",
@@ -222,9 +222,9 @@ func aclSnapshotRules(name string, rules []string) ([]string, string) {
 		policy := SnapshotReaderPermissions("acl-fixture:" + name)
 		namespace = policy.Namespace
 		// Base query and Cluster API topology commands remain exactly those
-		// requested by the fixture (readOnlyCommands adds topology on a
-		// cluster). Lease-control commands and positive metadata keys are
-		// canonical.
+		// requested by the fixture (readOnlyCommands adds the generated
+		// topology grants). Lease-control commands and positive metadata keys
+		// are canonical.
 		base := append(strings.Fields(rbacBaseACL), aclClusterCommands...)
 		for _, token := range regexp.MustCompile(`\([^)]*\)|\S+`).FindAllString(policy.ACL, -1) {
 			if strings.HasPrefix(token, "+") && slices.Contains(base, token) {
@@ -286,12 +286,11 @@ func (a *aclHarness) driverCommands() []string {
 	return cmds
 }
 
+// readOnlyCommands are the generated reader policy's commands. That policy
+// grants the topology and COMMAND rules on every endpoint
+// (rbacClusterTopologyACL); default backend discovery reads COMMAND INFO.
 func (a *aclHarness) readOnlyCommands() []string {
-	cmds := slices.Clone(aclReadOnly)
-	if a.cluster {
-		cmds = append(cmds, aclClusterCommands...)
-	}
-	return cmds
+	return slices.Concat(aclReadOnly, aclClusterCommands)
 }
 
 // userURI is adminURI as an ACL user.
