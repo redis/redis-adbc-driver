@@ -168,11 +168,21 @@ func runProfile(args []string) error {
 	encoder := fs.String("encoder", "original", "original or typed")
 	indexed := fs.Bool("indexed", false, "all public fields indexed")
 	directRows := fs.Int("direct-max-rows", clientRows, "diagnostic typed-encoder row preference, still bounded by discovery")
+	neighborRate := fs.Int("neighbor-get-rate", 0, "fixed offered GET requests/s on a separate connection (0 disables)")
+	neighborIdle := fs.Duration("neighbor-get-idle", time.Second, "idle GET sample duration before each measured load")
+	hashMemory := fs.Int("hash-memory-samples", 0, "evenly spaced HASHes inspected after each measured load (0 disables)")
 	if e := fs.Parse(args); e != nil {
 		return e
 	}
 	if !*exclusive || *n < 1 || *iterations < 1 || *outdir == "" || *directRows < 1 || *directRows > 16384 {
 		return errors.New("requires exclusive fixture, positive rows/iterations and output directory")
+	}
+	if *neighborRate < 0 || *neighborRate > 2000 || *neighborIdle <= 0 || *neighborIdle > 30*time.Second ||
+		*hashMemory < 0 || *hashMemory > 1000 {
+		return errors.New("invalid neighbor GET rate/idle duration or HASH memory sample count")
+	}
+	if (*neighborRate > 0 || *hashMemory > 0) && (*stage != "load" || *engine != "redis" || *mode != "module-typed") {
+		return errors.New("neighbor GET and HASH memory controls require direct module-typed load")
 	}
 	if *stage != "load" && *stage != "read" {
 		return errors.New("invalid stage")
@@ -504,6 +514,24 @@ func runProfile(args []string) error {
 				return e
 			}
 		}
+		var neighbor *neighborConn
+		var idleGET, busyGET neighborGETResult
+		if *neighborRate > 0 {
+			if e := rr.c.Set(ctx, neighborKey, neighborValue, 0).Err(); e != nil {
+				return e
+			}
+			neighbor, e = newNeighborConn(ctx, rr.c.Options())
+			if e != nil {
+				return e
+			}
+			defer neighbor.socket.Close()
+			start := time.Now()
+			idle := startNeighborGET(neighbor, start, *neighborRate)
+			end := start.Add(*neighborIdle)
+			time.Sleep(time.Until(end))
+			idle.stopAt(end)
+			idleGET = idle.finish()
+		}
 		if e = perf("enable"); e != nil {
 			return e
 		}
@@ -519,6 +547,10 @@ func runProfile(args []string) error {
 		var rows [][]string
 		var opErr error
 		start := time.Now()
+		var concurrentGET *neighborWindow
+		if neighbor != nil {
+			concurrentGET = startNeighborGET(neighbor, start, *neighborRate)
+		}
 		pprof.Do(ctx, pprof.Labels("phase", *stage, "mode", *mode), func(ctx context.Context) {
 			if *stage == "load" {
 				opErr = load()
@@ -526,7 +558,11 @@ func runProfile(args []string) error {
 				rows, opErr = read()
 			}
 		})
-		seconds := time.Since(start).Seconds()
+		end := time.Now()
+		if concurrentGET != nil {
+			concurrentGET.stopAt(end)
+		}
+		seconds := end.Sub(start).Seconds()
 		cpuSeconds := profileCPUSeconds() - c0
 		runtime.ReadMemStats(&m1)
 		after, e := profileServerCounters(*proc, *pids)
@@ -534,6 +570,13 @@ func runProfile(args []string) error {
 			return e
 		}
 		pe := perf("disable")
+		if concurrentGET != nil {
+			busyGET = concurrentGET.finish()
+			neighbor.socket.Close()
+			if e := rr.c.Del(ctx, neighborKey).Err(); e != nil {
+				return e
+			}
+		}
 		if opErr != nil {
 			return opErr
 		}
@@ -566,6 +609,17 @@ func runProfile(args []string) error {
 				return e
 			}
 			record["effective_module_limits"] = json.RawMessage(l)
+		}
+		if concurrentGET != nil {
+			record["neighbor_get_idle"] = idleGET
+			record["neighbor_get_during_load"] = busyGET
+		}
+		if *hashMemory > 0 {
+			memory, e := sampleHashMemory(ctx, rr.c, *n, *hashMemory)
+			if e != nil {
+				return e
+			}
+			record["hash_memory"] = memory
 		}
 		if segment != nil {
 			record["storage"] = "immutable-typed-segments"
