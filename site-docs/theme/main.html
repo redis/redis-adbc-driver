@@ -2,6 +2,14 @@
 {% extends "base.html" %}
 
 {%- block extrahead %}
+        {%- if page and page.is_homepage and config.extra.google_site_verification %}
+        <meta name="google-site-verification" content="{{ config.extra.google_site_verification|e }}">
+        {%- elif page and not page.is_homepage %}
+            {%- set description = config.extra.page_descriptions.get(page.file.src_uri) %}
+            {%- if description %}
+        <meta name="description" content="{{ description|e }}">
+            {%- endif %}
+        {%- endif %}
         <meta name="theme-color" content="#091a23">
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,6 +31,11 @@
 {%- block content %}
                     <div class="col-md-3 docs-sidebar">{% include "toc.html" %}</div>
                     <div class="col-md-9 docs-main" role="main">{% include "content.html" %}</div>
+{%- endblock %}
+
+{%- block footer %}
+            {{ super() }}
+            <p><a href="{{ 'sitemap.xml'|url }}">XML sitemap</a></p>
 {%- endblock %}
 
 {#- The built-in block, with scrollspy-ids.js between Bootstrap and base.js. -#}
