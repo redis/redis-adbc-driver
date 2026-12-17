@@ -133,3 +133,12 @@ flowchart TD
     More -->|no| Done["Return acknowledged count"]
     Send -->|"error or uncertain reply"| Stop
 ```
+
+## Resource diagnostics
+
+Executions with diagnostics enabled also record the postings-memory and worker-queue
+settings returned by existing source-insert discovery calls. See
+[Arrow module resource settings](execution-diagnostics.md#arrow-module-resource-settings)
+for the JSON fields, units, observation scope and refresh behavior. The driver
+uses these values for diagnostics only; module-side allocation and admission
+enforcement remains authoritative.

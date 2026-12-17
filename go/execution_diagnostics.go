@@ -65,6 +65,7 @@ func (t *liveTimer) seconds() float64 {
 type diagnosticsContextKey struct{}
 
 type executionDiagnostics struct {
+	arrowModuleLimits                                     atomic.Pointer[arrowModuleLimitsDiagnostics]
 	metricsOnly                                           bool
 	scanObserved                                          atomic.Bool
 	started                                               time.Time
@@ -165,6 +166,9 @@ func (d *executionDiagnostics) snapshot(status string) map[string]any {
 		"process_heap_bytes":                     mem.HeapAlloc,
 		"flex_window_counts":                     d.windowCounts.Load(),
 		"flex_window_refusals":                   d.windowRefusals.Load(),
+	}
+	if limits := d.arrowModuleLimits.Load(); limits != nil {
+		out["arrow_module_limits"] = limits
 	}
 	if d.stages != nil {
 		out["stages"], out["stages_dropped"] = d.stageList()

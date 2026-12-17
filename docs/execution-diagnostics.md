@@ -23,6 +23,44 @@ configuration, and snapshots contain no result rows.
 File failures cannot replace the query outcome. Use a distinct path for each
 trial to preserve earlier measurements.
 
+## Arrow module resource settings
+
+When an execution discovers source-insert limits through `ARROW.LIMITS`, its
+existing diagnostics file includes the latest valid resource observation:
+
+```json
+{
+  "arrow_module_limits": {
+    "segment-postings-max-memory": 25165824,
+    "worker-queue-limit": 16,
+    "observed_at": "2026-12-17T00:00:00Z"
+  }
+}
+```
+
+`segment-postings-max-memory` is the shard's configured budget in bytes for
+shared derived postings and block statistics (0..25,165,824). Zero prevents new
+allocations while permitting reuse of existing metadata. `worker-queue-limit`
+is the admitted number of waiting async segment jobs (1..1,024); it excludes
+the two running module workers. These are configured limits, not current memory
+usage, queue occupancy, or the driver's `worker_grant`.
+
+The driver records both values together from each successful existing discovery
+reply. This adds no Redis requests and requires no `CONFIG` permission. The
+values are informational; they do not change batching or retry behavior.
+`observed_at` is the client's UTC observation time. Sampling the diagnostics file
+does not refresh the server settings.
+
+This is the last observation for this execution's most recently discovered
+shard, not a cluster-wide snapshot. An execution that never performs source-insert
+limit discovery, including a SELECT-only query, omits `arrow_module_limits`.
+Before any valid observation the field is absent. Missing or malformed resource
+fields leave the prior observation intact; a failed discovery does too. A later
+configuration change remains invisible until the next successful discovery.
+No routing key, server address, credentials, or raw discovery reply is included.
+
+See [dynamic Arrow batching](arrow-dynamic-batching.md) for discovery and admission.
+
 ## Database and connection option
 
 Clients that create their own statements and expose no statement options,
