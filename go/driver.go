@@ -102,7 +102,7 @@ const (
 	// Fastest is the default on the Arrow backend. Standard preserves the
 	// earlier read defaults and only creates explicitly requested projections.
 	OptionStringArrowProfile = "adbc.redis.arrow_profile"
-	// OptionStringArrowInsertBatchRows (database/connection) is auto or 1..8192.
+	// OptionStringArrowInsertBatchRows (database/connection) is auto or 1..16384.
 	// Packed/typed source inserts discover current row, byte and value budgets
 	// through ARROW.LIMITS before each request.
 	OptionStringArrowInsertBatchRows = "adbc.redis.arrow_insert_batch_rows"

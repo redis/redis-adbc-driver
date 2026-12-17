@@ -10,7 +10,7 @@ behavior and acknowledged-prefix reporting.
 ## Selecting a batch
 
 `adbc.redis.arrow_insert_batch_rows` is a database/connection option accepting
-`auto` or 1..8192. Auto keeps the existing profile preferences: 4096 in fastest,
+`auto` or 1..16384. Auto keeps the existing profile preferences: 4096 in fastest,
 128 in standard. An explicit value overrides that preference. Typed transport
 remains a fastest optimization; standard uses the prior packed transport.
 
@@ -35,7 +35,14 @@ For 4096 × 105 fields, the value budget fits. Encoded size still matters: packe
 text representing large integers can require more bytes than typed transport.
 The row ceiling alone does not promise that every 4096-row input fits one request.
 These are admission limits, not an automatic estimate of safe latency or a new
-benchmark result. Driver conversion/preflight windows remain bounded separately.
+benchmark result. Live and unmanaged conversion/preflight windows remain capped at 4096 rows.
+Accepting a 16,384-row preference and module ceiling therefore does not guarantee
+16,384-row driver commands; source windows, encoded bytes and value budgets still
+bound each request. The driver accepts a discovered ceiling of 16,384 even when
+its own preference is only 4096, and accepts the 16-MiB request / 2,097,152-value
+budgets used by the companion module's bounded 16,384 × 105 Int64 profile.
+That direct module write profile is not evidence of larger driver commands or a
+new driver throughput result.
 
 Only insert-related metadata is used here. Other fields in the module's reply
 are tolerated. This change does not dynamically resize HASH read, Search or
@@ -77,8 +84,10 @@ fields, bounds metadata to 64 KiB after receipt, and validates the consumed limi
 against the supported protocol ranges. A value budget unable to fit one source
 row is an explicit error.
 
-Deploy the module and Software routing metadata, grant discovery permission,
-then deploy this driver. The module remains authoritative and validates each
+Deploy the module at its existing defaults with matching Software routing metadata,
+grant discovery permission, then deploy this driver before advertising a row
+ceiling above 8192. Older driver versions reject that metadata even for small
+writes. The module remains authoritative and validates each
 submitted request. Configuration can change between discovery and submission;
 a resulting refusal stops rather than automatically retrying. Previously
 acknowledged rows remain counted. An uncertain write can have applied rows that
@@ -123,7 +132,7 @@ remain in their existing workflows.
 
 ```mermaid
 flowchart TD
-    Next["Next source rows"] --> Discover["ARROW.LIMITS on first destination key's shard"]
+    Next["Next source rows; live/unmanaged window at most 4096"] --> Discover["ARROW.LIMITS on first destination key's shard"]
     Discover --> Validate{"Valid version-1 metadata?"}
     Validate -->|no| Stop["Stop; report acknowledged prefix"]
     Validate -->|yes| Fit["Fit preference, row ceiling, values and encoded bytes"]

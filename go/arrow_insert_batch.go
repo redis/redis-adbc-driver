@@ -11,7 +11,7 @@ import (
 )
 
 const arrowInsertLimitsCommand = "ARROW.LIMITS"
-const maxArrowInsertBatchRows = 8192
+const maxArrowInsertBatchRows = 16384
 const fastestArrowInsertBatchRows = 4096 // Two-host Software 4x QPF throughput/latency evidence: benchmarks/insert-batches.
 
 func parseArrowInsertBatchRows(value string) (int, error) {

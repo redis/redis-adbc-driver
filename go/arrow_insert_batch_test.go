@@ -49,6 +49,10 @@ func TestArrowInsertBatchNegotiation(t *testing.T) {
 	}{
 		{name: "clamp", reply: dynamicInsertLimitsReply(512, 8<<20, 1<<20), fields: 3, request: 1024, want: 512, bytes: 8 << 20},
 		{name: "requested", reply: dynamicInsertLimitsReply(8192, 8<<20, 1<<20), fields: 3, request: 1024, want: 1024, bytes: 8 << 20},
+		{name: "ceiling_8192", reply: dynamicInsertLimitsReply(8192, 8<<20, 1<<20), fields: 3, request: 8192, want: 8192, bytes: 8 << 20},
+		{name: "ceiling_16384", reply: dynamicInsertLimitsReply(16384, 16<<20, 2<<20), fields: 105, request: 16384, want: 16384, bytes: 16 << 20},
+		{name: "new_ceiling_small_preference", reply: dynamicInsertLimitsReply(16384, 16<<20, 2<<20), fields: 105, request: 4096, want: 4096, bytes: 16 << 20},
+		{name: "wide_new_ceiling_default_values_clamp", reply: dynamicInsertLimitsReply(16384, 16<<20, 1<<20), fields: 105, request: 16384, want: (1 << 20) / 105, bytes: 16 << 20},
 		{name: "wide_4096", reply: dynamicInsertLimitsReply(4096, 8<<20, 1<<20), fields: 105, request: 4096, want: 4096, bytes: 8 << 20},
 		{name: "values_clamp", reply: dynamicInsertLimitsReply(4096, 8<<20, 105*128), fields: 105, request: 4096, want: 128, bytes: 8 << 20},
 		{name: "tiny_request_still_discovers", reply: dynamicInsertLimitsReply(4096, 1024, 1), fields: 1, request: 1, want: 1, bytes: 1024},
@@ -61,7 +65,7 @@ func TestArrowInsertBatchNegotiation(t *testing.T) {
 		{name: "missing", reply: `{"version":1}`, fail: true},
 		{name: "version", reply: `{"version":2}`, fail: true},
 		{name: "zero", reply: dynamicInsertLimitsReply(0, 8<<20, 1<<20), fail: true},
-		{name: "excess_rows", reply: dynamicInsertLimitsReply(8193, 8<<20, 1<<20), fail: true},
+		{name: "excess_rows", reply: dynamicInsertLimitsReply(16385, 8<<20, 1<<20), fail: true},
 		{name: "excess_bytes", reply: dynamicInsertLimitsReply(4096, (64<<20)+1, 1<<20), fail: true},
 		{name: "excess_values", reply: dynamicInsertLimitsReply(4096, 8<<20, 16777217), fail: true},
 		{name: "cannot_fit_row", reply: dynamicInsertLimitsReply(4096, 8<<20, 1), fields: 3, fail: true},
@@ -89,7 +93,7 @@ func TestArrowInsertBatchNegotiation(t *testing.T) {
 
 func TestArrowInsertBatchOptions(t *testing.T) {
 	d := &databaseImpl{}
-	for _, value := range []string{"auto", "1", "128", "512", "8192"} {
+	for _, value := range []string{"auto", "1", "128", "512", "8192", "16384"} {
 		if err := d.SetOption(t.Context(), OptionStringArrowInsertBatchRows, value); err != nil {
 			t.Fatal(err)
 		}
@@ -106,13 +110,13 @@ func TestArrowInsertBatchOptions(t *testing.T) {
 			t.Fatalf("connection %s %v", got, err)
 		}
 	}
-	for _, value := range []string{"", "0", "-1", "8193", "1.5", "AUTO"} {
+	for _, value := range []string{"", "0", "-1", "16385", "1.5", "AUTO"} {
 		if _, err := parseArrowInsertBatchRows(value); err == nil {
 			t.Fatalf("accepted %q", value)
 		}
 	}
 	s := &store{}
-	if s.requestedArrowInsertRows() != fastestArrowInsertBatchRows {
+	if s.requestedArrowInsertRows() != 4096 {
 		t.Fatal("automatic fastest default")
 	}
 	s.standardArrowProfile = true
@@ -141,5 +145,26 @@ func TestArrowInsertBatchCapabilityIndependent(t *testing.T) {
 				t.Fatal("independent insert capability lost")
 			}
 		}
+	}
+}
+
+func TestArrowInsertBatchAutomaticDefaultsWithRaisedModuleCeiling(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		standard bool
+		want     int
+	}{
+		{"fastest", false, 4096}, {"standard", true, 128},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &insertLimitsHook{reply: dynamicInsertLimitsReply(16384, 16<<20, 2<<20)}
+			d := newDirectRedisClient(nil, timeouts{})
+			d.AddHook(h)
+			s := &store{client: d, standardArrowProfile: tc.standard}
+			rows, bytes, err := s.arrowInsertLimits(t.Context(), &tableMeta{}, "{batch}:1", 105)
+			if err != nil || rows != tc.want || bytes != 16<<20 || h.calls != 1 {
+				t.Fatalf("rows=%d bytes=%d err=%v calls=%d", rows, bytes, err, h.calls)
+			}
+		})
 	}
 }
