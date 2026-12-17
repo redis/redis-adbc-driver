@@ -154,6 +154,10 @@ this harness artifact. Current source changes do not rewrite historical timings.
 
 ### Immutable segment control
 
+The [dedicated EC2 follow-up](follow-up/README.md) compares segments, native
+Redis and direct Arrow HASHes at 1,000 and 10,000 rows. It also measures bulk
+SQL source projection and the typed HASH writer candidate.
+
 The profiling harness also supports `-mode module-segment` on a disposable
 Redis Software fixture. Run 1,000- and 10,000-row load and read cases on the
 same direct shard listener as the unindexed `module-typed` and `native-tx`
