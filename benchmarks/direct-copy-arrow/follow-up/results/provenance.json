@@ -1,0 +1,45 @@
+{
+  "design": "Two task-exclusive m7g.2xlarge EC2 instances with default tenancy. One physical Redis shard each. Fixed module phase order baseline, writer, presence. Case order shuffled independently on each instance.",
+  "volume": {
+    "type": "gp3",
+    "encrypted": true,
+    "gib": 100,
+    "iops": 3000,
+    "throughput_mib_per_s": 125
+  },
+  "baseline": {
+    "module_git_base": "affc875f0764bc9d57847f26273e6d9714046f9b",
+    "production_source": "dd257b4dc6fe43ea2abc4f9cc26bf4a0b4a35d0f",
+    "package_sha256": "7691d4a1954b6afe4f11e6b184dcc24dfe44b322700a1a60e013d4fe3f0603cc",
+    "driver_git": "bd0fc71defa620eafc00390400292421deab4a8a",
+    "harness_git": "956bc6c6cd12ebc44ef85ceef5dd340e73980391",
+    "benchmark_binary_sha256": "0becfe7d992d2ffc7b0cb133ccd93813589018b9bab665435b5348357a5f1046"
+  },
+  "writer": {
+    "module_git": "9cac722db3e1308bd35823713aeb71786575cbd9",
+    "package_sha256": "420a13d08a49abaefce898af7e281cbb5d00912e9342b3593e126b6fda9f3535",
+    "use_baseline_benchmark_binary": true
+  },
+  "presence": {
+    "module_git": "0e76cfbdfd4b74332b26f16d827b0253195f9f0c",
+    "package_sha256": "dc14b2dafbf78c8cf5bc45fa0802a50b4d6f8bb386c1d5bc06a9b994e1480ab2",
+    "driver_git": "e3cdcb07fffc51a7e5dacabc8dd3f48791900681",
+    "candidate_benchmark_binary_sha256": "1335c790eafc49159c89490628848046ef738dd0350895ee5d52cb8d7658b11d",
+    "baseline_control_uses_same_module": true
+  },
+  "installed_module_sha256_verified_on_both_hosts": {
+    "host_a": {
+      "baseline": "547338b53a13477c28bfdb53fcd16048cad59d420f4a27b36ed450f967f479e1",
+      "writer": "facb56c063189fe9f8cdeb40ee41cbac089684f42382dee4fa35bd4fcdc06a80",
+      "presence": "8fdd1e0b023f601299fa5b0bbb18c12ba7b56e52101c3b5aa8e5c3cd1fbac97e"
+    },
+    "host_b": {
+      "baseline": "547338b53a13477c28bfdb53fcd16048cad59d420f4a27b36ed450f967f479e1",
+      "writer": "facb56c063189fe9f8cdeb40ee41cbac089684f42382dee4fa35bd4fcdc06a80",
+      "presence": "8fdd1e0b023f601299fa5b0bbb18c12ba7b56e52101c3b5aa8e5c3cd1fbac97e"
+    }
+  },
+  "cases": 100,
+  "validated_operations": 800,
+  "measured_operations": 700
+}
