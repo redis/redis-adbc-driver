@@ -337,7 +337,12 @@ func runProfile(args []string) error {
 		}
 		return rr.read(ctx, f, *mode)
 	}
-	validateRead := func(rows [][]string) error { sortRows(rows); return validate(f, rows) }
+	validateRead := func(rows [][]string) error {
+		if segment == nil {
+			sortRows(rows)
+		}
+		return validate(f, rows)
+	}
 	ready := func() error {
 		if a != nil {
 			return a.ready(ctx)
