@@ -1,0 +1,28 @@
+{
+  "baseline": {
+    "receipt_rows": 2,
+    "fields_per_hash": 105,
+    "memory_bytes": [
+      2045,
+      1840
+    ],
+    "dump_sha256": [
+      "ebda18bfbad15810ba8373b3d07caf967b16e4d4440f143e2e2ef3b1d59b41d0",
+      "2174c7dab707d134ba873d504367d0f5d252cc952649200e89f89b559b29ce28"
+    ],
+    "native_update_read_after_aof_restart": true
+  },
+  "candidate": {
+    "receipt_rows": 2,
+    "fields_per_hash": 105,
+    "memory_bytes": [
+      2045,
+      1840
+    ],
+    "dump_sha256": [
+      "ebda18bfbad15810ba8373b3d07caf967b16e4d4440f143e2e2ef3b1d59b41d0",
+      "2174c7dab707d134ba873d504367d0f5d252cc952649200e89f89b559b29ce28"
+    ],
+    "native_update_read_after_aof_restart": true
+  }
+}

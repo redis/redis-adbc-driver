@@ -194,3 +194,28 @@ immutable module key contains many rows. Native per-row HASH updates, Search
 index maintenance, ADBC catalog publication and snapshot work are outside this
 control. Pass the ordinary comparison's separate managed ADBC mode to measure
 those driver publication costs.
+
+### Neighbor GET latency during a typed load
+
+See the [Redis core fast-path experiment](core-fastpath/README.md) for the
+matched 10,000-row load, HASH memory, and GET latency comparison.
+
+Use the direct `profile` runner with `-engine redis -mode module-typed
+-encoder typed -stage load -rows 10000`. Keep the same discovered limits and
+durability settings across compared servers. For a separate pressure run, add
+`-neighbor-get-rate 500 -neighbor-get-idle 1s`. For per-HASH memory, add
+`-hash-memory-samples 100` to either run. Disable CPU and allocation profile
+collection for the throughput and latency comparison.
+
+The pressure run performs an idle control immediately before each load and
+schedules matching `GET` requests throughout the timed load. The sampler reads
+an existing string over a separately authenticated loopback connection. It
+measures latency from the scheduled request time through the full response,
+including delay before send. Responses are drained after the load ends so
+requests queued behind a long write remain represented. The journal includes
+scheduled, sent, successful, failed or unsent, and after-window counts, plus
+raw successful latency samples in nanoseconds. Compare pooled quantiles from
+those samples and report failures separately. The native `MEMORY USAGE`
+samples span the row keys at even intervals and record the reported encoding
+for every sample. Memory queries and row validation run outside the timed
+load and GET windows.
