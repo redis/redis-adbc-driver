@@ -197,6 +197,9 @@ those driver publication costs.
 
 ### Neighbor GET latency during a typed load
 
+See the [Redis core fast-path experiment](core-fastpath/README.md) for the
+matched 10,000-row load, HASH memory, and GET latency comparison.
+
 Use the direct `profile` runner with `-engine redis -mode module-typed
 -encoder typed -stage load -rows 10000`. Keep the same discovered limits and
 durability settings across compared servers. For a separate pressure run, add

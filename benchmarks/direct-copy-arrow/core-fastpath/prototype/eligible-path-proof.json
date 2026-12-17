@@ -1,0 +1,7 @@
+{
+  "measurement_binary_instrumented": false,
+  "proof_binary": "unstripped original candidate build output",
+  "successful_core_batch_breakpoint_hits": 2,
+  "typed_rows": 2,
+  "native_existing_and_duplicate_writes_fell_back": true
+}

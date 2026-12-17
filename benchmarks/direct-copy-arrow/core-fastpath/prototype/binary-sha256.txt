@@ -1,0 +1,3 @@
+b63f38a432f84fd669db9b64487f4776a9fbdf3742a1163161ff72512414b049  redis-server-baseline
+c2a443f063c0f675bcfbf3bac4186e8f98707b650b9310fa107b0c7def73c613  redis-server-candidate
+363ed1611e54c686b6b6edb2fa6ccde51f703bdb903e7aadb61ca2e0dc00caa4  redis-cli

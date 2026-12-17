@@ -1,0 +1,901 @@
+{
+  "pooled": [
+    {
+      "cohort": "baseline",
+      "case": "module-typed-unindexed-quiet",
+      "times_ms": [
+        753.1483890000001,
+        754.569944,
+        761.715153,
+        722.326,
+        732.620931,
+        752.547644,
+        740.927138,
+        738.890805,
+        747.7805960000001,
+        744.015749,
+        744.677534,
+        761.310641,
+        746.4238829999999,
+        735.895643
+      ],
+      "load_median_ms": 745.5507084999999,
+      "load_rows_per_second": 13412.922290393039,
+      "server_cpu_median_ms": 645.0,
+      "memory_p50_bytes": 1939.0,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 1400,
+      "hash_encodings": {
+        "listpack": 1400
+      }
+    },
+    {
+      "cohort": "baseline",
+      "case": "module-typed-indexed-quiet",
+      "times_ms": [
+        2077.437328,
+        2094.8722709999997,
+        2135.454711,
+        2092.8385500000004,
+        2089.597032,
+        2137.0751069999997,
+        2097.829048,
+        2144.867561,
+        2100.647907,
+        2088.356334,
+        2106.427533,
+        2080.50914,
+        2082.11399,
+        2097.683487
+      ],
+      "load_median_ms": 2096.2778789999998,
+      "load_rows_per_second": 4770.362076624258,
+      "server_cpu_median_ms": 2000.0,
+      "memory_p50_bytes": 1939.0,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 1400,
+      "hash_encodings": {
+        "listpack": 1400
+      }
+    },
+    {
+      "cohort": "baseline",
+      "case": "module-typed-unindexed-pressure",
+      "times_ms": [
+        729.158642,
+        746.456729,
+        755.6396119999999,
+        744.962461,
+        745.9475180000001,
+        731.8233349999999,
+        739.5340729999999,
+        728.0893510000001,
+        748.570235,
+        738.738524,
+        768.793964,
+        746.201325,
+        723.381724,
+        724.0565260000001
+      ],
+      "load_median_ms": 742.2482669999999,
+      "load_rows_per_second": 13472.761288092623,
+      "server_cpu_median_ms": 640.0,
+      "memory_p50_bytes": 1939.0,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 1400,
+      "hash_encodings": {
+        "listpack": 1400
+      },
+      "neighbor_idle": {
+        "scheduled": 6986,
+        "sent": 6986,
+        "succeeded": 6986,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 0,
+        "p50_ms": 0.556794,
+        "p95_ms": 1.030754,
+        "p99_ms": 1.075507,
+        "max_ms": 1.586075
+      },
+      "neighbor_during_load": {
+        "scheduled": 5179,
+        "sent": 5179,
+        "succeeded": 5179,
+        "failed_or_unsent": 0,
+        "sent_after_window": 3,
+        "completed_after_window": 361,
+        "p50_ms": 107.486578,
+        "p95_ms": 265.155109,
+        "p99_ms": 285.254884,
+        "max_ms": 302.997172
+      }
+    },
+    {
+      "cohort": "baseline",
+      "case": "adbc-live-unindexed-quiet",
+      "times_ms": [
+        810.388513,
+        802.852974,
+        809.871972,
+        818.325937,
+        848.606313,
+        885.937847,
+        815.761682,
+        812.609155,
+        809.075914,
+        827.186919,
+        815.233216,
+        803.067067,
+        824.0101960000001,
+        810.582613
+      ],
+      "load_median_ms": 813.9211855,
+      "load_rows_per_second": 12286.233806471613,
+      "server_cpu_median_ms": 700.0
+    },
+    {
+      "cohort": "baseline",
+      "case": "adbc-unmanaged-unindexed-quiet",
+      "times_ms": [
+        1764.819226,
+        1758.8133429999998,
+        1766.4093599999999,
+        1772.2915619999999,
+        1770.557358,
+        1735.535439,
+        1754.679369,
+        1732.778954,
+        1768.617385,
+        1741.493698,
+        1750.98964,
+        1734.318018,
+        1731.001935,
+        1739.657209
+      ],
+      "load_median_ms": 1752.8345045,
+      "load_rows_per_second": 5705.051476323808,
+      "server_cpu_median_ms": 1620.0
+    },
+    {
+      "cohort": "candidate",
+      "case": "module-typed-unindexed-quiet",
+      "times_ms": [
+        349.687854,
+        360.14794700000004,
+        359.09691,
+        345.279167,
+        352.689156,
+        348.630208,
+        357.563854,
+        369.872084,
+        369.795739,
+        397.286464,
+        408.353361,
+        542.55381,
+        481.371525,
+        392.860091
+      ],
+      "load_median_ms": 364.97184300000004,
+      "load_rows_per_second": 27404.16126254738,
+      "server_cpu_median_ms": 270.0,
+      "memory_p50_bytes": 1939.0,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 1400,
+      "hash_encodings": {
+        "listpack": 1400
+      }
+    },
+    {
+      "cohort": "candidate",
+      "case": "module-typed-indexed-quiet",
+      "times_ms": [
+        1684.117136,
+        1700.1668940000002,
+        1703.110643,
+        1707.152798,
+        1699.917931,
+        1687.04677,
+        1699.196429,
+        1658.920262,
+        1694.047249,
+        1683.307397,
+        1685.313251,
+        1689.4396629999999,
+        1695.3453619999998,
+        1703.15723
+      ],
+      "load_median_ms": 1694.6963054999999,
+      "load_rows_per_second": 5900.763124567477,
+      "server_cpu_median_ms": 1600.0,
+      "memory_p50_bytes": 1939.0,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 1400,
+      "hash_encodings": {
+        "listpack": 1400
+      }
+    },
+    {
+      "cohort": "candidate",
+      "case": "module-typed-unindexed-pressure",
+      "times_ms": [
+        347.963763,
+        355.018705,
+        358.567939,
+        343.416203,
+        345.927241,
+        339.85738100000003,
+        348.425756,
+        350.557187,
+        363.363068,
+        340.289505,
+        351.62795800000004,
+        353.243403,
+        347.53619000000003,
+        343.20548099999996
+      ],
+      "load_median_ms": 348.1947595,
+      "load_rows_per_second": 28719.5718152491,
+      "server_cpu_median_ms": 260.0,
+      "memory_p50_bytes": 1939.0,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 1400,
+      "hash_encodings": {
+        "listpack": 1400
+      },
+      "neighbor_idle": {
+        "scheduled": 6986,
+        "sent": 6986,
+        "succeeded": 6986,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 0,
+        "p50_ms": 0.556023,
+        "p95_ms": 1.032105,
+        "p99_ms": 1.075943,
+        "max_ms": 1.139711
+      },
+      "neighbor_during_load": {
+        "scheduled": 2436,
+        "sent": 2436,
+        "succeeded": 2436,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 146,
+        "p50_ms": 41.543322,
+        "p95_ms": 113.960786,
+        "p99_ms": 125.517597,
+        "max_ms": 133.901771
+      }
+    },
+    {
+      "cohort": "candidate",
+      "case": "adbc-live-unindexed-quiet",
+      "times_ms": [
+        433.814386,
+        429.69244000000003,
+        420.54653199999996,
+        417.995434,
+        422.91220000000004,
+        414.323532,
+        418.494765,
+        431.83620900000005,
+        433.453858,
+        454.167779,
+        426.052097,
+        426.13277500000004,
+        425.794956,
+        433.82078
+      ],
+      "load_median_ms": 426.092436,
+      "load_rows_per_second": 23469.08615300501,
+      "server_cpu_median_ms": 320.0
+    },
+    {
+      "cohort": "candidate",
+      "case": "adbc-unmanaged-unindexed-quiet",
+      "times_ms": [
+        1355.369783,
+        1364.71774,
+        1342.059539,
+        1372.67666,
+        1358.858034,
+        1356.9103089999999,
+        1358.076675,
+        1412.987418,
+        1376.835734,
+        1362.3124739999998,
+        1355.001466,
+        1358.743518,
+        1365.882851,
+        1353.420595
+      ],
+      "load_median_ms": 1358.800776,
+      "load_rows_per_second": 7359.43060556262,
+      "server_cpu_median_ms": 1240.0
+    }
+  ],
+  "per_host": [
+    {
+      "host": "host_a",
+      "cohort": "baseline",
+      "case": "module-typed-unindexed-quiet",
+      "times_ms": [
+        753.1483890000001,
+        754.569944,
+        761.715153,
+        722.326,
+        732.620931,
+        752.547644,
+        740.927138
+      ],
+      "load_median_ms": 752.547644,
+      "load_rows_per_second": 13288.195212262202,
+      "server_cpu_median_ms": 640,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      }
+    },
+    {
+      "host": "host_a",
+      "cohort": "baseline",
+      "case": "module-typed-indexed-quiet",
+      "times_ms": [
+        2077.437328,
+        2094.8722709999997,
+        2135.454711,
+        2092.8385500000004,
+        2089.597032,
+        2137.0751069999997,
+        2097.829048
+      ],
+      "load_median_ms": 2094.8722709999997,
+      "load_rows_per_second": 4773.560726557538,
+      "server_cpu_median_ms": 2010,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      }
+    },
+    {
+      "host": "host_a",
+      "cohort": "baseline",
+      "case": "module-typed-unindexed-pressure",
+      "times_ms": [
+        729.158642,
+        746.456729,
+        755.6396119999999,
+        744.962461,
+        745.9475180000001,
+        731.8233349999999,
+        739.5340729999999
+      ],
+      "load_median_ms": 744.962461,
+      "load_rows_per_second": 13423.495173940048,
+      "server_cpu_median_ms": 640,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      },
+      "neighbor_idle": {
+        "scheduled": 3493,
+        "sent": 3493,
+        "succeeded": 3493,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 0,
+        "p50_ms": 0.561538,
+        "p95_ms": 1.03477,
+        "p99_ms": 1.076643,
+        "max_ms": 1.586075
+      },
+      "neighbor_during_load": {
+        "scheduled": 2592,
+        "sent": 2592,
+        "succeeded": 2592,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 179,
+        "p50_ms": 107.070923,
+        "p95_ms": 264.600673,
+        "p99_ms": 285.039166,
+        "max_ms": 302.997172
+      }
+    },
+    {
+      "host": "host_a",
+      "cohort": "baseline",
+      "case": "adbc-live-unindexed-quiet",
+      "times_ms": [
+        810.388513,
+        802.852974,
+        809.871972,
+        818.325937,
+        848.606313,
+        885.937847,
+        815.761682
+      ],
+      "load_median_ms": 815.761682,
+      "load_rows_per_second": 12258.482128607751,
+      "server_cpu_median_ms": 700
+    },
+    {
+      "host": "host_a",
+      "cohort": "baseline",
+      "case": "adbc-unmanaged-unindexed-quiet",
+      "times_ms": [
+        1764.819226,
+        1758.8133429999998,
+        1766.4093599999999,
+        1772.2915619999999,
+        1770.557358,
+        1735.535439,
+        1754.679369
+      ],
+      "load_median_ms": 1764.819226,
+      "load_rows_per_second": 5666.302730997107,
+      "server_cpu_median_ms": 1630
+    },
+    {
+      "host": "host_a",
+      "cohort": "candidate",
+      "case": "module-typed-unindexed-quiet",
+      "times_ms": [
+        349.687854,
+        360.14794700000004,
+        359.09691,
+        345.279167,
+        352.689156,
+        348.630208,
+        357.563854
+      ],
+      "load_median_ms": 352.689156,
+      "load_rows_per_second": 28353.5794335565,
+      "server_cpu_median_ms": 270,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      }
+    },
+    {
+      "host": "host_a",
+      "cohort": "candidate",
+      "case": "module-typed-indexed-quiet",
+      "times_ms": [
+        1684.117136,
+        1700.1668940000002,
+        1703.110643,
+        1707.152798,
+        1699.917931,
+        1687.04677,
+        1699.196429
+      ],
+      "load_median_ms": 1699.917931,
+      "load_rows_per_second": 5882.636930664861,
+      "server_cpu_median_ms": 1610,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      }
+    },
+    {
+      "host": "host_a",
+      "cohort": "candidate",
+      "case": "module-typed-unindexed-pressure",
+      "times_ms": [
+        347.963763,
+        355.018705,
+        358.567939,
+        343.416203,
+        345.927241,
+        339.85738100000003,
+        348.425756
+      ],
+      "load_median_ms": 347.963763,
+      "load_rows_per_second": 28738.624717080096,
+      "server_cpu_median_ms": 260,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      },
+      "neighbor_idle": {
+        "scheduled": 3493,
+        "sent": 3493,
+        "succeeded": 3493,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 0,
+        "p50_ms": 0.555917,
+        "p95_ms": 1.032198,
+        "p99_ms": 1.077645,
+        "max_ms": 1.139711
+      },
+      "neighbor_during_load": {
+        "scheduled": 1215,
+        "sent": 1215,
+        "succeeded": 1215,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 94,
+        "p50_ms": 41.675942,
+        "p95_ms": 114.133765,
+        "p99_ms": 125.645254,
+        "max_ms": 133.901771
+      }
+    },
+    {
+      "host": "host_a",
+      "cohort": "candidate",
+      "case": "adbc-live-unindexed-quiet",
+      "times_ms": [
+        433.814386,
+        429.69244000000003,
+        420.54653199999996,
+        417.995434,
+        422.91220000000004,
+        414.323532,
+        418.494765
+      ],
+      "load_median_ms": 420.54653199999996,
+      "load_rows_per_second": 23778.58153399301,
+      "server_cpu_median_ms": 320
+    },
+    {
+      "host": "host_a",
+      "cohort": "candidate",
+      "case": "adbc-unmanaged-unindexed-quiet",
+      "times_ms": [
+        1355.369783,
+        1364.71774,
+        1342.059539,
+        1372.67666,
+        1358.858034,
+        1356.9103089999999,
+        1358.076675
+      ],
+      "load_median_ms": 1358.076675,
+      "load_rows_per_second": 7363.354502793445,
+      "server_cpu_median_ms": 1240
+    },
+    {
+      "host": "host_b",
+      "cohort": "baseline",
+      "case": "module-typed-unindexed-quiet",
+      "times_ms": [
+        738.890805,
+        747.7805960000001,
+        744.015749,
+        744.677534,
+        761.310641,
+        746.4238829999999,
+        735.895643
+      ],
+      "load_median_ms": 744.677534,
+      "load_rows_per_second": 13428.631244299093,
+      "server_cpu_median_ms": 650,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      }
+    },
+    {
+      "host": "host_b",
+      "cohort": "baseline",
+      "case": "module-typed-indexed-quiet",
+      "times_ms": [
+        2144.867561,
+        2100.647907,
+        2088.356334,
+        2106.427533,
+        2080.50914,
+        2082.11399,
+        2097.683487
+      ],
+      "load_median_ms": 2097.683487,
+      "load_rows_per_second": 4767.163426690979,
+      "server_cpu_median_ms": 1990,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      }
+    },
+    {
+      "host": "host_b",
+      "cohort": "baseline",
+      "case": "module-typed-unindexed-pressure",
+      "times_ms": [
+        728.0893510000001,
+        748.570235,
+        738.738524,
+        768.793964,
+        746.201325,
+        723.381724,
+        724.0565260000001
+      ],
+      "load_median_ms": 738.738524,
+      "load_rows_per_second": 13536.589300709056,
+      "server_cpu_median_ms": 640,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      },
+      "neighbor_idle": {
+        "scheduled": 3493,
+        "sent": 3493,
+        "succeeded": 3493,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 0,
+        "p50_ms": 0.550304,
+        "p95_ms": 1.027236,
+        "p99_ms": 1.073956,
+        "max_ms": 1.125549
+      },
+      "neighbor_during_load": {
+        "scheduled": 2587,
+        "sent": 2587,
+        "succeeded": 2587,
+        "failed_or_unsent": 0,
+        "sent_after_window": 3,
+        "completed_after_window": 182,
+        "p50_ms": 107.855467,
+        "p95_ms": 265.498872,
+        "p99_ms": 285.48712,
+        "max_ms": 302.508468
+      }
+    },
+    {
+      "host": "host_b",
+      "cohort": "baseline",
+      "case": "adbc-live-unindexed-quiet",
+      "times_ms": [
+        812.609155,
+        809.075914,
+        827.186919,
+        815.233216,
+        803.067067,
+        824.0101960000001,
+        810.582613
+      ],
+      "load_median_ms": 812.609155,
+      "load_rows_per_second": 12306.039057608206,
+      "server_cpu_median_ms": 700
+    },
+    {
+      "host": "host_b",
+      "cohort": "baseline",
+      "case": "adbc-unmanaged-unindexed-quiet",
+      "times_ms": [
+        1732.778954,
+        1768.617385,
+        1741.493698,
+        1750.98964,
+        1734.318018,
+        1731.001935,
+        1739.657209
+      ],
+      "load_median_ms": 1739.657209,
+      "load_rows_per_second": 5748.25888012056,
+      "server_cpu_median_ms": 1620
+    },
+    {
+      "host": "host_b",
+      "cohort": "candidate",
+      "case": "module-typed-unindexed-quiet",
+      "times_ms": [
+        369.872084,
+        369.795739,
+        397.286464,
+        408.353361,
+        542.55381,
+        481.371525,
+        392.860091
+      ],
+      "load_median_ms": 397.286464,
+      "load_rows_per_second": 25170.754370327602,
+      "server_cpu_median_ms": 270,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      }
+    },
+    {
+      "host": "host_b",
+      "cohort": "candidate",
+      "case": "module-typed-indexed-quiet",
+      "times_ms": [
+        1658.920262,
+        1694.047249,
+        1683.307397,
+        1685.313251,
+        1689.4396629999999,
+        1695.3453619999998,
+        1703.15723
+      ],
+      "load_median_ms": 1689.4396629999999,
+      "load_rows_per_second": 5919.122309608047,
+      "server_cpu_median_ms": 1580,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      }
+    },
+    {
+      "host": "host_b",
+      "cohort": "candidate",
+      "case": "module-typed-unindexed-pressure",
+      "times_ms": [
+        350.557187,
+        363.363068,
+        340.289505,
+        351.62795800000004,
+        353.243403,
+        347.53619000000003,
+        343.20548099999996
+      ],
+      "load_median_ms": 350.557187,
+      "load_rows_per_second": 28526.016213154973,
+      "server_cpu_median_ms": 260,
+      "memory_p50_bytes": 1939,
+      "memory_mean_bytes": 1921.14,
+      "memory_range_bytes": [
+        1767,
+        1950
+      ],
+      "hash_samples": 700,
+      "hash_encodings": {
+        "listpack": 700
+      },
+      "neighbor_idle": {
+        "scheduled": 3493,
+        "sent": 3493,
+        "succeeded": 3493,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 0,
+        "p50_ms": 0.556214,
+        "p95_ms": 1.032095,
+        "p99_ms": 1.074326,
+        "max_ms": 1.099003
+      },
+      "neighbor_during_load": {
+        "scheduled": 1221,
+        "sent": 1221,
+        "succeeded": 1221,
+        "failed_or_unsent": 0,
+        "sent_after_window": 0,
+        "completed_after_window": 52,
+        "p50_ms": 41.42501,
+        "p95_ms": 113.829808,
+        "p99_ms": 124.464634,
+        "max_ms": 133.037037
+      }
+    },
+    {
+      "host": "host_b",
+      "cohort": "candidate",
+      "case": "adbc-live-unindexed-quiet",
+      "times_ms": [
+        431.83620900000005,
+        433.453858,
+        454.167779,
+        426.052097,
+        426.13277500000004,
+        425.794956,
+        433.82078
+      ],
+      "load_median_ms": 431.83620900000005,
+      "load_rows_per_second": 23156.928000912492,
+      "server_cpu_median_ms": 320
+    },
+    {
+      "host": "host_b",
+      "cohort": "candidate",
+      "case": "adbc-unmanaged-unindexed-quiet",
+      "times_ms": [
+        1412.987418,
+        1376.835734,
+        1362.3124739999998,
+        1355.001466,
+        1358.743518,
+        1365.882851,
+        1353.420595
+      ],
+      "load_median_ms": 1362.3124739999998,
+      "load_rows_per_second": 7340.45983638259,
+      "server_cpu_median_ms": 1240
+    }
+  ],
+  "row_digest": "5e06bbae09b5532f9888738310160ad291df8b818c9bb53affed72b269bbc189"
+}
