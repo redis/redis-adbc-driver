@@ -21,6 +21,7 @@ type liveCollectionScan struct {
 	meta         *tableMeta
 	scan         *keyScan
 	query        string
+	fields       []string
 	pending      []string
 	seen         map[string]bool
 	done, closed bool
@@ -107,7 +108,16 @@ func (s *liveCollectionScan) next(ctx context.Context) (keys []string, rows []ag
 		return nil, nil, err
 	}
 	s.pending = s.pending[end:]
-	rows, err = (&unmanagedProjectionRead{store: s.store}).native(ctx, keys)
+	reader := &unmanagedProjectionRead{store: s.store, fields: s.fields}
+	if conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl); conn != nil {
+		var inputs []unmanagedProjectionInput
+		inputs, err = reader.readArrowSourceInputs(ctx, conn, keys)
+		if err == nil {
+			rows = reader.inputRows(keys, inputs)
+		}
+	} else {
+		rows, err = reader.native(ctx, keys)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

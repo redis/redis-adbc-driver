@@ -1,4 +1,4 @@
-name: Arrow dynamic source batching
+name: Arrow source batching and projection
 
 on:
   pull_request:
@@ -17,9 +17,8 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
-      # Reviewed companion module with ARROW.LIMITS and the 16,384-row ceiling.
-      # Exercise actual large typed requests, not only metadata acceptance.
-      ARROW_MODULE_COMMIT: 584b7f70bd8f2bf85abd6637e89e59c53fd646f1
+      # Companion source with ARROW.HMGET.PRESENT and the 16,384-row limit.
+      ARROW_MODULE_COMMIT: 0e76cfbdfd4b74332b26f16d827b0253195f9f0c
       SOFTWARE_SHARDS: '1'
       REDIS_ADBC_TELEMETRY_DISABLED: 'true'
     steps:
@@ -56,13 +55,13 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - name: Test batching through verified Software 4x QPF
+      - name: Test batching and projection through verified Software 4x QPF
         working-directory: go
         run: |
           bash software-setup.sh --exec bash -c '
-            export REDIS_SNAPSHOT_URI="$REDIS_URI" REDIS_ARROW_BATCH_TEST=1 REDIS_PACKED_HASH_TEST=1 REDIS_ARROW_THREE_TEST=1
+            export REDIS_SNAPSHOT_URI="$REDIS_URI" REDIS_ARROW_BATCH_TEST=1 REDIS_PACKED_HASH_TEST=1 REDIS_ARROW_THREE_TEST=1 REDIS_ARROW_PRESENCE_TEST=1
             go test -race -count=1 -p 1 -timeout=15m -v \
-              -run "^(TestArrowDynamicConversionWindow|TestArrowDynamicSourceLimits|TestArrowInsertBatch.*|TestPackedHashInsertGuardAndPartialAcknowledgments|TestArrowThreeTypedDriverOutcomes|TestArrowThreeUnmanagedTyped)$" .
+              -run "^(TestSQLArrowSourceProjection|TestArrowDynamicConversionWindow|TestArrowDynamicSourceLimits|TestArrowInsertBatch.*|TestPackedHashInsertGuardAndPartialAcknowledgments|TestArrowThreeTypedDriverOutcomes|TestArrowThreeUnmanagedTyped)$" .
           '
       - name: Stop owned Software fixture
         if: always()

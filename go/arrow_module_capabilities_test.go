@@ -16,7 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
-	insertLimits                                                                         bool
+	hashPresent, insertLimits                                                            bool
 	typedFilter, segmentProject, segmentScan                                             bool
 	wideHash, typedInsert, typedInsertIf, topK                                           bool
 	typedHash                                                                            bool
@@ -60,6 +60,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case arrowSourceProjectionCommand:
+				present = h.hashPresent
 			case arrowInsertLimitsCommand:
 				present = h.insertLimits
 			case "ARROW.HFILTER.TYPED":
@@ -592,7 +594,7 @@ func TestArrowModuleGroupedJoinAndCompositeCapabilitiesAppended(t *testing.T) {
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 48 ||
+				if len(replies.optionalCommands) != 49 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
@@ -714,7 +716,7 @@ func TestArrowModuleTypedHashIndependentAndTruncated(t *testing.T) {
 			if c.typedHash != (present && limit >= 37) {
 				t.Fatalf("typed=%t present=%t limit=%d", c.typedHash, present, limit)
 			}
-			if len(h.optionalCommands) != 48 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
+			if len(h.optionalCommands) != 49 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
 				t.Fatal("typed probe disturbed inventory")
 			}
 		}
@@ -758,7 +760,7 @@ func TestArrowTailCapabilitiesAreIndependent(t *testing.T) {
 			if c.segmentCompositeIntermediate != present(44, h.compositeIntermediate) || c.segmentJoinGroupMembership != present(43, h.groupedMembership) || c.typedHash != present(37, h.typedHash) || c.hashAggregateDistinct != present(38, h.exactDistinct) || c.hashWide != present(39, h.wideHash) || c.typedInsert != present(40, h.typedInsert) || c.typedInsertIf != present(41, h.typedInsertIf) || c.segmentTopK != present(42, h.topK) {
 				t.Fatalf("mask=%d limit=%d aliased or truncated capability", mask, limit)
 			}
-			if len(h.optionalCommands) != 48 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != arrowHashAggregateDistinctCommand || h.optionalCommands[38] != arrowWideHashCommand || h.optionalCommands[39] != arrowTypedInsertCommand || h.optionalCommands[40] != arrowTypedInsertIfCommand || h.optionalCommands[41] != arrowSegmentTopKCommand || h.optionalCommands[42] != arrowTableJoinGroupMembershipCommand || h.optionalCommands[43] != arrowCompositeIntermediateCommand {
+			if len(h.optionalCommands) != 49 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != arrowHashAggregateDistinctCommand || h.optionalCommands[38] != arrowWideHashCommand || h.optionalCommands[39] != arrowTypedInsertCommand || h.optionalCommands[40] != arrowTypedInsertIfCommand || h.optionalCommands[41] != arrowSegmentTopKCommand || h.optionalCommands[42] != arrowTableJoinGroupMembershipCommand || h.optionalCommands[43] != arrowCompositeIntermediateCommand {
 				t.Fatal("optional probe order changed")
 			}
 		}
@@ -777,8 +779,25 @@ func TestArrowModuleTypedFilterSegmentCapabilities(t *testing.T) {
 			if c.typedHash != (mask&1 != 0 && limit >= 37) || c.typedFilter != (mask&2 != 0 && limit >= 45) || c.segmentProject != (mask&4 != 0 && limit >= 46) || c.segmentScan != (mask&8 != 0 && limit >= 47) || c.insertLimits != (mask&16 != 0 && limit >= 48) {
 				t.Fatalf("capability overlap mask=%d limit=%d", mask, limit)
 			}
-			if len(h.optionalCommands) != 48 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[43] != arrowCompositeIntermediateCommand || h.optionalCommands[44] != "ARROW.HFILTER.TYPED" || h.optionalCommands[45] != "ARROW.SEGMENT.PROJECT" || h.optionalCommands[46] != "ARROW.SEGMENT.SET.V3" || h.optionalCommands[47] != arrowInsertLimitsCommand {
+			if len(h.optionalCommands) != 49 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[43] != arrowCompositeIntermediateCommand || h.optionalCommands[44] != "ARROW.HFILTER.TYPED" || h.optionalCommands[45] != "ARROW.SEGMENT.PROJECT" || h.optionalCommands[46] != "ARROW.SEGMENT.SET.V3" || h.optionalCommands[47] != arrowInsertLimitsCommand {
 				t.Fatal("probe inventory moved")
+			}
+		}
+	}
+}
+
+func TestArrowModuleSourceProjectionCapability(t *testing.T) {
+	for _, advertised := range []bool{false, true} {
+		for _, limit := range []int{47, 48, 49} {
+			c := newDirectRedisClient(nil, timeouts{})
+			h := &arrowModuleCapabilityReplies{hashPresent: advertised, insertLimits: true, optionalLimit: limit}
+			c.AddHook(h)
+			if err := checkArrowModule(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
+			if c.hashPresent != (advertised && limit == 49) || c.insertLimits != (limit >= 48) ||
+				h.optionalCommands[48] != arrowSourceProjectionCommand {
+				t.Fatalf("wrong source projection capabilities: advertised=%v, limit=%d", advertised, limit)
 			}
 		}
 	}
