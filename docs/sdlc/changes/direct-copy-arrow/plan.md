@@ -51,3 +51,10 @@ same two-instance, direct-loopback, durable benchmark design. All 392
 measured trials, 56 warmups and 48 request-shape probes validated. The
 MONITOR parser now recognizes `ARROW.HMGET.PRESENT` in untimed probes.
 [Full rerun results](../../../../benchmarks/direct-copy-arrow/results/2026-12-17-merged-main/README.md)
+
+
+The [patched Redis core rerun](../../../../benchmarks/direct-copy-arrow/results/2026-12-17-patched-core/README.md)
+measured the same workload with driver `8b5a7ca0`, module `130d2dd` and the
+Redis Open Source 8.8.0 prototype `1579c1a`. The run verified 392 measured
+trials, 56 warmups and 48 separate shape probes on two task-exclusive
+instances with direct loopback and durable settings.

@@ -1,0 +1,36 @@
+{
+  "distribution": "Redis Open Source",
+  "version": "8.8.0",
+  "native_port": 6379,
+  "native_config": {
+    "port": "6379",
+    "appendonly": "yes",
+    "appendfsync": "always",
+    "auto-aof-rewrite-percentage": "0",
+    "hash-max-listpack-entries": "512",
+    "hash-max-listpack-value": "64",
+    "maxmemory-policy": "noeviction",
+    "io-threads": "1"
+  },
+  "physical_shards": 1,
+  "limits": {
+    "bulk-max-array-values": 1048576,
+    "bulk-reply-max-bytes": 16777216,
+    "bulk-request-max-bytes": 8388608,
+    "hash-batch-max-rows": 4096,
+    "hash-cursor-slice-micros": 1000,
+    "hash-cursor-window-max-rows": 4096,
+    "hash-insert-max-rows": 4096,
+    "hash-max-fields": 512,
+    "ipc-insert-max-rows": 4096,
+    "ipc-max-fields": 128,
+    "ipc-prepare-max-bytes": 16777216,
+    "search-max-rows": 4096,
+    "segment-insert-max-rows": 8192,
+    "segment-memory-max-bytes": 268435456,
+    "segment-output-max-rows": 4096,
+    "segment-postings-max-memory": 25165824,
+    "version": 1,
+    "worker-queue-limit": 16
+  }
+}

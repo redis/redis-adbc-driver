@@ -1,0 +1,31 @@
+{
+  "driver_git_commit": "8b5a7ca02346cccb768a87513a86af7bbe38aac0",
+  "module_git_commit": "130d2dd2c91d91512d1074e4ef6a0a6edc861960",
+  "benchmark_binary_sha256": "14d6169be1f83102f3134ab04bcef10dd1bd13925d76b2032f82c1ec20f5da4c",
+  "redis_core_commit": "1579c1a8b3d7ea963ad2c09d9adfa3802a440a5e",
+  "redis_core_base_commit": "5a693aaed0842c4eef21c706b79fa49938ca9f6c",
+  "redis_candidate_sha256": "c2a443f063c0f675bcfbf3bac4186e8f98707b650b9310fa107b0c7def73c613",
+  "installed_module_sha256": {
+    "host_a": "a1545e5fcf8b70258c835bb7f4ccdcf334f2334a81336801fd2306ec133043be",
+    "host_b": "a1545e5fcf8b70258c835bb7f4ccdcf334f2334a81336801fd2306ec133043be"
+  },
+  "harness": "Merged main, normal load/read entry point.",
+  "instance_type": "m7g.2xlarge",
+  "task_exclusive_instances": 2,
+  "aws_tenancy": "default",
+  "root_disk": {
+    "type": "gp3",
+    "encrypted": true,
+    "size_gib": 100,
+    "iops": 3000,
+    "throughput_mib_per_second": 125
+  },
+  "durability": {
+    "redis": "AOF always",
+    "postgresql": "fsync, synchronous_commit, full_page_writes"
+  },
+  "warmups": 56,
+  "trials": 392,
+  "shape_probes": 48,
+  "network": "Both clients use direct plaintext TCP loopback in the respective server network namespace."
+}

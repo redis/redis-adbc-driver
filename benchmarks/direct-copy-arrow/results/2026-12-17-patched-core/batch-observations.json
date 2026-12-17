@@ -1,0 +1,3034 @@
+[
+  {
+    "rows": 1000,
+    "indexed": false,
+    "mode": "native-pipeline",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "native-pipeline",
+            "rows": 1000
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "HMGET pipeline",
+            "rows": 1000
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": false,
+    "mode": "native-tx",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "native-tx",
+            "rows": 1000
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "HMGET pipeline",
+            "rows": 1000
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": false,
+    "mode": "module-typed",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 1000
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET",
+            "rows": 1000
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": false,
+    "mode": "adbc-live",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED.IF",
+            "rows": 1000
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 103
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      8
+    ],
+    "measured_per_row_arrow_commands": [
+      1
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": false,
+    "mode": "adbc-unmanaged",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 1000
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      8
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": false,
+    "mode": "adbc-managed",
+    "load_batch_shapes": [
+      {
+        "requests": [],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.WIDE",
+            "rows": 256
+          },
+          {
+            "command": "ARROW.HMGET.WIDE",
+            "rows": 256
+          },
+          {
+            "command": "ARROW.HMGET.WIDE",
+            "rows": 256
+          },
+          {
+            "command": "ARROW.HMGET.WIDE",
+            "rows": 232
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": true,
+    "mode": "native-pipeline",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "native-pipeline",
+            "rows": 1000
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "HMGET pipeline",
+            "rows": 1000
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": true,
+    "mode": "native-tx",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "native-tx",
+            "rows": 1000
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "HMGET pipeline",
+            "rows": 1000
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": true,
+    "mode": "module-typed",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 1000
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET",
+            "rows": 1000
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": true,
+    "mode": "adbc-live",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED.IF",
+            "rows": 1000
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 103
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      8
+    ],
+    "measured_per_row_arrow_commands": [
+      1
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": true,
+    "mode": "adbc-unmanaged",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 1000
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      8
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 1000,
+    "indexed": true,
+    "mode": "adbc-managed",
+    "load_batch_shapes": [
+      {
+        "requests": [],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.WIDE",
+            "rows": 256
+          },
+          {
+            "command": "ARROW.HMGET.WIDE",
+            "rows": 256
+          },
+          {
+            "command": "ARROW.HMGET.WIDE",
+            "rows": 256
+          },
+          {
+            "command": "ARROW.HMGET.WIDE",
+            "rows": 232
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": false,
+    "mode": "native-pipeline",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "native-pipeline",
+            "rows": 2729
+          },
+          {
+            "command": "native-pipeline",
+            "rows": 2702
+          },
+          {
+            "command": "native-pipeline",
+            "rows": 2686
+          },
+          {
+            "command": "native-pipeline",
+            "rows": 1883
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "HMGET pipeline",
+            "rows": 4096
+          },
+          {
+            "command": "HMGET pipeline",
+            "rows": 4096
+          },
+          {
+            "command": "HMGET pipeline",
+            "rows": 1808
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": false,
+    "mode": "native-tx",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "native-tx",
+            "rows": 2729
+          },
+          {
+            "command": "native-tx",
+            "rows": 2702
+          },
+          {
+            "command": "native-tx",
+            "rows": 2685
+          },
+          {
+            "command": "native-tx",
+            "rows": 1884
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "HMGET pipeline",
+            "rows": 4096
+          },
+          {
+            "command": "HMGET pipeline",
+            "rows": 4096
+          },
+          {
+            "command": "HMGET pipeline",
+            "rows": 1808
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": false,
+    "mode": "module-typed",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 1808
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HMGET",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HMGET",
+            "rows": 1808
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": false,
+    "mode": "adbc-live",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED.IF",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED.IF",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED.IF",
+            "rows": 1808
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 105
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 103
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 103
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          }
+        ],
+        "observations": 1
+      },
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 105
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 103
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          }
+        ],
+        "observations": 1
+      }
+    ],
+    "measured_presence_commands": [
+      80
+    ],
+    "measured_per_row_arrow_commands": [
+      0,
+      1
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": false,
+    "mode": "adbc-unmanaged",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 1808
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 16
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      79
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": false,
+    "mode": "adbc-managed",
+    "load_batch_shapes": [
+      {
+        "requests": [],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 784
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": true,
+    "mode": "native-pipeline",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "native-pipeline",
+            "rows": 2729
+          },
+          {
+            "command": "native-pipeline",
+            "rows": 2702
+          },
+          {
+            "command": "native-pipeline",
+            "rows": 2686
+          },
+          {
+            "command": "native-pipeline",
+            "rows": 1883
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "HMGET pipeline",
+            "rows": 4096
+          },
+          {
+            "command": "HMGET pipeline",
+            "rows": 4096
+          },
+          {
+            "command": "HMGET pipeline",
+            "rows": 1808
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": true,
+    "mode": "native-tx",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "native-tx",
+            "rows": 2729
+          },
+          {
+            "command": "native-tx",
+            "rows": 2702
+          },
+          {
+            "command": "native-tx",
+            "rows": 2685
+          },
+          {
+            "command": "native-tx",
+            "rows": 1884
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "HMGET pipeline",
+            "rows": 4096
+          },
+          {
+            "command": "HMGET pipeline",
+            "rows": 4096
+          },
+          {
+            "command": "HMGET pipeline",
+            "rows": 1808
+          }
+        ],
+        "observations": 14
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": true,
+    "mode": "module-typed",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 1808
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HMGET",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HMGET",
+            "rows": 1808
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": true,
+    "mode": "adbc-live",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED.IF",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED.IF",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED.IF",
+            "rows": 1808
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 105
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 103
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 103
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          }
+        ],
+        "observations": 1
+      },
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 105
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 103
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 104
+          }
+        ],
+        "observations": 1
+      }
+    ],
+    "measured_presence_commands": [
+      80
+    ],
+    "measured_per_row_arrow_commands": [
+      0,
+      1
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": true,
+    "mode": "adbc-unmanaged",
+    "load_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 4096
+          },
+          {
+            "command": "ARROW.HSET.TYPED",
+            "rows": 1808
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 128
+          },
+          {
+            "command": "ARROW.HMGET.PRESENT",
+            "rows": 16
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      79
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  },
+  {
+    "rows": 10000,
+    "indexed": true,
+    "mode": "adbc-managed",
+    "load_batch_shapes": [
+      {
+        "requests": [],
+        "observations": 2
+      }
+    ],
+    "read_batch_shapes": [
+      {
+        "requests": [
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 1024
+          },
+          {
+            "command": "ARROW.HMGET.TYPED",
+            "rows": 784
+          }
+        ],
+        "observations": 2
+      }
+    ],
+    "measured_presence_commands": [
+      0
+    ],
+    "measured_per_row_arrow_commands": [
+      0
+    ]
+  }
+]

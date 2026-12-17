@@ -1,0 +1,19 @@
+{
+  "engine": "postgresql",
+  "network": "direct TCP loopback in server network namespace",
+  "tls": false,
+  "proxy_bypassed": true,
+  "listener_processes": [
+    "postgres"
+  ],
+  "target_port": 5432,
+  "server_cpus": "0-3",
+  "server_memory_bytes": 17179869184,
+  "client_cpus": "4-7",
+  "client_memory_bytes": 4294967296,
+  "image": "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+  "image_id": "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+  "architecture": "aarch64",
+  "binary_sha256": "14d6169be1f83102f3134ab04bcef10dd1bd13925d76b2032f82c1ec20f5da4c",
+  "data_bind_mounted": true
+}
