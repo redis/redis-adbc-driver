@@ -23,6 +23,9 @@ class Page(HTMLParser):
     def __init__(self, text):
         super().__init__()
         self.links = []
+        self.anchor_links = []
+        self.descriptions = []
+        self.google_verification = []
         self.canonical = None
         self.noindex = False
         self.scripts = []
@@ -40,6 +43,12 @@ class Page(HTMLParser):
             self.canonical = attrs.get("href")
         if tag == "link" and attrs.get("rel") == "stylesheet":
             self.stylesheets.append(attrs.get("href", ""))
+        if tag == "a" and attrs.get("href"):
+            self.anchor_links.append(attrs["href"])
+        if tag == "meta" and attrs.get("name") == "description":
+            self.descriptions.append(attrs.get("content", ""))
+        if tag == "meta" and attrs.get("name") == "google-site-verification":
+            self.google_verification.append(attrs.get("content", ""))
         if tag == "meta" and attrs.get("name") == "robots":
             self.noindex |= "noindex" in attrs.get("content", "").lower()
         if tag == "script" and attrs.get("src"):
@@ -83,27 +92,50 @@ def main():
     source = ROOT / config["docs_dir"]
     base = (os.environ.get("DOCS_SITE_URL") or config["site_url"]).rstrip("/") + "/"
     base_url = urlsplit(base)
+    verification = (
+        os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip()
+        or config["extra"].get("google_site_verification", "")
+    )
     expected_sources = set(pages(config["nav"]))
     actual_sources = {p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()}
     errors = []
     if actual_sources != expected_sources:
         errors.append("Staged files differ from the explicit Markdown publication list")
-    expected_urls = set()
+    descriptions = config["extra"]["page_descriptions"]
+    if set(descriptions) != expected_sources - {"README.md"}:
+        errors.append("Page descriptions must cover exactly the published guides")
+    descriptions_by_url = {}
     for name in expected_sources:
         path = Path(name)
         relative = path.with_suffix("")
         if path.stem in {"README", "index"}:
             relative = path.parent
         uri = relative.as_posix().strip(".").strip("/")
-        expected_urls.add(base + (uri + "/" if uri else ""))
+        description = config["site_description"] if name == "README.md" else descriptions.get(name)
+        descriptions_by_url[base + (uri + "/" if uri else "")] = description
+    expected_urls = set(descriptions_by_url)
     actual_urls = set()
+    seen_descriptions = set()
     for file in site.rglob("*.html"):
         page = Page(file.read_text())
         relative = file.relative_to(site).as_posix()
         if relative == "404.html":
             continue
-        if not page.canonical or page.noindex:
-            errors.append(f"{relative}: missing canonical URL or blocked indexing")
+        page_url = base + relative.removesuffix("index.html")
+        if page.canonical != page_url or page.noindex:
+            errors.append(f"{relative}: incorrect canonical URL or blocked indexing")
+        expected_verification = [verification] if page_url == base and verification else []
+        if page.google_verification != expected_verification:
+            errors.append(f"{relative}: incorrect Google ownership verification metadata")
+        description = descriptions_by_url.get(page_url)
+        if not description or not description.strip() or page.descriptions != [description]:
+            errors.append(f"{relative}: expected one nonempty meta description for this page")
+        elif description.strip() in seen_descriptions:
+            errors.append(f"{relative}: duplicate meta description")
+        else:
+            seen_descriptions.add(description.strip())
+        if not any(urljoin(page_url, link) == base + "sitemap.xml" for link in page.anchor_links):
+            errors.append(f"{relative}: missing crawlable XML sitemap link")
         if not any(href.endswith("css/redis.css") for href in page.stylesheets):
             errors.append(f"{relative}: missing the Redis site stylesheet")
         if page.unwrapped_tables:
@@ -115,7 +147,6 @@ def main():
                 + " loads before ".join(SCROLLSPY_ORDER[1:])
             )
         actual_urls.add(page.canonical)
-        page_url = base + relative.removesuffix("index.html")
         for link in page.links:
             resolved = urlsplit(urljoin(page_url, link))
             if (resolved.scheme, resolved.netloc) != (base_url.scheme, base_url.netloc):
@@ -155,7 +186,7 @@ def main():
             errors.append(f"Unexpected repository artifact: {file.relative_to(site)}")
     if errors:
         raise SystemExit("\n".join(errors))
-    print(f"Verified {len(expected_urls)} HTML pages, local links/assets, canonicals, sitemap, search, styling, table wrappers, and publication scope")
+    print(f"Verified {len(expected_urls)} HTML pages, local links/assets, canonicals, descriptions, sitemap, search, styling, table wrappers, and publication scope")
 
 
 if __name__ == "__main__":
