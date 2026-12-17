@@ -12,7 +12,6 @@ import (
 
 const arrowInsertLimitsCommand = "ARROW.LIMITS"
 const maxArrowInsertBatchRows = 16384
-const fastestArrowInsertBatchRows = 4096 // Two-host Software 4x QPF throughput/latency evidence: benchmarks/insert-batches.
 
 func parseArrowInsertBatchRows(value string) (int, error) {
 	if value == "auto" {
@@ -39,7 +38,8 @@ func (s *store) requestedArrowInsertRows() int {
 	if s.standardArrowProfile {
 		return packedHashRows
 	}
-	return fastestArrowInsertBatchRows
+	// Fastest auto follows the shard ceiling; the module default remains 4096.
+	return maxArrowInsertBatchRows
 }
 
 // Discover on the owning shard before each request, including small batches.
