@@ -71,5 +71,8 @@ func (s *store) arrowInsertLimits(ctx context.Context, meta *tableMeta, key stri
 	if rows == 0 {
 		return 0, 0, errorf(adbc.StatusInvalidArgument, "Arrow array value budget cannot fit a source row")
 	}
+	if d, _ := ctx.Value(diagnosticsContextKey{}).(*executionDiagnostics); d != nil {
+		d.recordArrowModuleLimits(reply)
+	}
 	return rows, int(limits.Bytes), nil
 }
