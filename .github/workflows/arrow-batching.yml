@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 30
     env:
       # Companion source with the full Arrow command set on RAM and Flex.
-      ARROW_MODULE_COMMIT: aa0a5491c446e09628fe1743b6d6cb18e5584dc3
+      ARROW_MODULE_COMMIT: 7bdaf28920a26073854a4b903a413f1d27c6c194
       SOFTWARE_SHARDS: '1'
       REDIS_ADBC_TELEMETRY_DISABLED: 'true'
     steps:
