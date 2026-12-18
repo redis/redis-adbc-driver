@@ -96,7 +96,7 @@ func mergeArrowSegmentPrefixKeysReply(in io.Reader, present []byte, prefixes, ro
 // operand, type coercion and duplicate rules stay in the normal executor.
 func (e *executor) segmentPrefixKeyRows(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, bool, error) {
 	if !arrowProfileOptimization(ctx, arrowSegmentPrefixKeysOption) || len(params) != 0 || e.store == nil || e.gpuRequested ||
-		e.store.flexEnabled() || !managedSegmentReadsAllowed(ctx) {
+		!e.store.arrowFeatureAvailable(arrowFeatureSegments) || !managedSegmentReadsAllowed(ctx) {
 		return nil, false, nil
 	}
 	direct, ok := e.store.client.(*directRedisClient)

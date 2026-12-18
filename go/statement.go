@@ -777,7 +777,9 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 		s.scanMetrics = &arrowHashScanMetrics{}
 		ctx = context.WithValue(ctx, arrowHashScanKey{}, s.conn)
 		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, s.scanMetrics)
-		if !s.conn.flex && (s.arrowCompute || s.conn.directArrowBackend() && !s.arrowComputeSet) {
+		compute := s.conn.store.arrowFeatureAvailable(arrowFeatureCompute)
+		segments := s.conn.store.arrowFeatureAvailable(arrowFeatureSegments)
+		if (compute || segments) && (s.arrowCompute || s.conn.directArrowBackend() && !s.arrowComputeSet) {
 			ctx = context.WithValue(ctx, arrowReadDefaultsKey{}, true)
 			ctx = withSegmentFusion(ctx)
 		}
@@ -787,11 +789,11 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 		if fastest {
 			ctx = context.WithValue(ctx, fastestArrowOptimizationsKey{}, true)
 		}
-		automatic := fastest && !s.arrowComputeSet
+		automatic := compute && fastest && !s.arrowComputeSet
 		if automatic {
 			ctx = context.WithValue(ctx, automaticArrowComputeKey{}, true)
 		}
-		if !s.conn.flex && (s.arrowCompute || automatic) {
+		if compute && (s.arrowCompute || automatic) {
 			ctx = context.WithValue(ctx, arrowComputeKey{}, true)
 			ctx = context.WithValue(ctx, arrowHashWindowKey{}, &arrowHashWindow{
 				ctx: ctx, queues: make(map[arrowWindowGroup][]arrowWindowJob),
@@ -967,8 +969,8 @@ func (s *statementImpl) executeQuery(ctx context.Context) (array.RecordReader, i
 	if err := s.checkExecution(); err != nil {
 		return nil, -1, err
 	}
-	if s.scanWithArrow && (s.arrowSearch != nil || s.substrait != nil || s.ingest.TableName != "" || s.conn.flex || s.executionBackend == "cuda") {
-		return nil, -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires managed SQL on a RAM database")
+	if s.scanWithArrow && (s.arrowSearch != nil || s.substrait != nil || s.ingest.TableName != "" || s.conn.flex && !s.conn.directArrowBackend() || s.executionBackend == "cuda") {
+		return nil, -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires managed SQL on a compatible Redis database")
 	}
 	if s.scanWithArrow && (!s.conn.arrowSearchSingleEndpoint() || s.conn.store.hasSharedReadView()) {
 		return nil, -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires a single Redis database endpoint without a shared read view")

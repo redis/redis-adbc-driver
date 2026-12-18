@@ -92,7 +92,7 @@ func (e *executor) projectedSemiKeyColumn(ctx context.Context, sq *Subquery) (co
 	if sq.Kind != SubqueryExists || sj.joined || len(sj.resid) != 0 ||
 		len(sj.outer) != 1 || !sj.types[0].Kind.isInteger() ||
 		!managedSegmentReadsAllowed(ctx) || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_KEYSET") ||
-		e.store == nil || e.store.flexEnabled() {
+		e.store == nil || !e.store.arrowFeatureAvailable(arrowFeatureSegments) {
 		return columnMeta{}, false
 	}
 	direct, directOK := e.store.client.(*directRedisClient)

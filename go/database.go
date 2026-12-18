@@ -681,7 +681,7 @@ func arrowDiscoveryUnavailable(err error) bool {
 }
 
 func probeArrowModule(ctx context.Context, baseProbe, candidate goredis.UniversalClient, auto bool) (bool, error) {
-	commands, err := baseProbe.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand, "ARROW.FLEX.INFO", arrowModuleInfoCommand).Slice()
+	commands, err := baseProbe.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand, "ARROW.FLEX.INFO", arrowModuleInfoCommand, "ARROW.SEARCH", arrowGuardedHashCommand, packedHashInsert, packedHashInsertIf).Slice()
 	if err != nil {
 		if auto && arrowDiscoveryUnavailable(err) {
 			return false, cancelled(ctx)
@@ -712,8 +712,14 @@ func probeArrowModule(ctx context.Context, baseProbe, candidate goredis.Universa
 				direct.flexHashReads = info.StorageModes[0] == "flex-v2"
 			}
 		}
-		if direct.flexHashReads {
-			// The Flex package only serves the baseline HASH reads.
+		direct.arrowSearchBridge = len(commands) >= 16 && commands[15] != nil
+		direct.guardedHashRead = len(commands) >= 17 && commands[16] != nil
+		direct.packedHashInsert = len(commands) >= 18 && commands[17] != nil
+		direct.packedHashInsertIf = len(commands) >= 19 && commands[18] != nil
+		if direct.flexHashReads && !direct.moduleInfo.supports(arrowFeatureCompute) &&
+			!direct.moduleInfo.supports(arrowFeatureSegments) && !direct.moduleInfo.supports(arrowFeatureHashWrite) &&
+			!direct.moduleInfo.supports(arrowFeatureSearchBridge) {
+			// Legacy Flex builds advertise only baseline HASH reads.
 			return true, cancelled(ctx)
 		}
 		direct.hashAggregate = len(commands) >= 3 && commands[2] != nil

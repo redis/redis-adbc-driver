@@ -115,7 +115,12 @@ func TestSQLArrowSearch(t *testing.T) {
 			if source == "JSON" {
 				args = append(args, "AS", "age")
 			}
-			args = append(args, "NUMERIC", "SORTABLE")
+			args = append(args, "NUMERIC")
+			uniqueSort := ""
+			if !h.isFlex() {
+				args = append(args, "SORTABLE")
+				uniqueSort = "age"
+			}
 			if err := raw.client.Do(ctx, args...).Err(); err != nil {
 				t.Fatal(err)
 			}
@@ -156,10 +161,10 @@ func TestSQLArrowSearch(t *testing.T) {
 			if source == "JSON" {
 				path = "$."
 			}
-			binding := fmt.Sprintf(`{"table":"items","index":%q,"storage":%q,"unique_sort":"age","columns":[
+			binding := fmt.Sprintf(`{"table":"items","index":%q,"storage":%q,"unique_sort":%q,"columns":[
 				{"name":"age","field":%q,"type":"BIGINT","numeric_attribute":"age"},
 				{"name":"id","field":%q,"type":"BIGINT"},
-				{"name":"name","field":%q,"type":"TEXT"}]}`, index, source, path+"age", path+"id", path+"name")
+				{"name":"name","field":%q,"type":"TEXT"}]}`, index, source, uniqueSort, path+"age", path+"id", path+"name")
 			if err := stmt.SetOption(ctx, OptionStringArrowSearchTable, binding); err != nil {
 				t.Fatal(err)
 			}
@@ -198,15 +203,17 @@ func TestSQLArrowSearch(t *testing.T) {
 			var names []string
 			for reader.Next() {
 				rec := reader.RecordBatch()
-				if rec.NumRows() != 1 || rec.NumCols() != 2 {
-					t.Fatalf("expected one row per page with no transport columns: %s", rec)
+				if rec.NumCols() != 2 || uniqueSort != "" && rec.NumRows() != 1 {
+					t.Fatalf("unexpected Search result batch: %s", rec)
 				}
-				ids = append(ids, rec.Column(0).(*array.Int64).Value(0))
-				col := rec.Column(1).(*array.String)
-				if col.IsNull(0) {
-					names = append(names, "<NULL>")
-				} else {
-					names = append(names, col.Value(0))
+				for row := range int(rec.NumRows()) {
+					ids = append(ids, rec.Column(0).(*array.Int64).Value(row))
+					col := rec.Column(1).(*array.String)
+					if col.IsNull(row) {
+						names = append(names, "<NULL>")
+					} else {
+						names = append(names, col.Value(row))
+					}
 				}
 			}
 			if err := reader.Err(); err != nil || !slices.Equal(ids, []int64{math.MaxInt64 - 1, math.MaxInt64 - 2}) ||

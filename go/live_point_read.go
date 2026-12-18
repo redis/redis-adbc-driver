@@ -116,7 +116,7 @@ func (e *executor) executeLivePointSelect(ctx context.Context, ps ParsedStmt, pa
 // HASH in one shard command. Ineligible routes use the ordinary identity checks.
 func (s *store) tryGuardedLivePoint(ctx context.Context, meta *tableMeta, keys []string) ([]aggRow, bool, error) {
 	conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl)
-	if conn == nil || conn.flex || !meta.Live || len(keys) != 1 || meta.liveRegistrationImage == "" ||
+	if conn == nil || !meta.Live || len(keys) != 1 || meta.liveRegistrationImage == "" ||
 		conn.arrowGuardedHashUnavailable.Load() {
 		return nil, false, nil
 	}
@@ -179,9 +179,15 @@ func (s *store) tryGuardedLivePoint(ctx context.Context, meta *tableMeta, keys [
 
 func queueGuardedLiveHash(ctx context.Context, client processor, registry, key, name, expected string) *goredis.Cmd {
 	conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl)
-	if conn == nil || conn.flex || conn.arrowGuardedHashUnavailable.Load() ||
+	if conn == nil || conn.arrowGuardedHashUnavailable.Load() ||
 		len(key)+len(registry)+len(name)+len(expected) > arrowHashScanRequestBytes {
 		return nil
+	}
+	if conn.flex {
+		direct, ok := conn.store.client.(*directRedisClient)
+		if !ok || !direct.guardedHashRead {
+			return nil
+		}
 	}
 	return once(ctx, client, arrowGuardedHashCommand, registry, key, name, expected)
 }

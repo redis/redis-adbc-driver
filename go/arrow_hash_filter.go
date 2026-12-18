@@ -57,7 +57,7 @@ func (e *executor) arrowIndexCandidatesAvailable(ctx context.Context) bool {
 }
 
 func (e *executor) arrowHashFilterSupported(ctx context.Context) bool {
-	if ctx.Value(arrowHashScanKey{}) == nil || e.store == nil || e.store.flexEnabled() || e.gpu != nil {
+	if ctx.Value(arrowHashScanKey{}) == nil || e.store == nil || !e.store.arrowFeatureAvailable(arrowFeatureCompute) || e.gpu != nil {
 		return false
 	}
 	direct, ok := e.store.client.(*directRedisClient)

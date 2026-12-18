@@ -30,6 +30,27 @@ type arrowModuleInfo struct {
 	raw string
 }
 
+const (
+	arrowFeatureCompute      = "compute"
+	arrowFeatureSegments     = "segments"
+	arrowFeatureHashWrite    = "hash-write"
+	arrowFeatureSearchBridge = "search-bridge"
+)
+
+func (i *arrowModuleInfo) supports(feature string) bool {
+	return i != nil && slices.Contains(i.Features, feature)
+}
+
+// Flex needs an affirmative module feature report in addition to the runtime
+// command checks each execution path already makes. Preserve legacy RAM behavior.
+func (s *store) arrowFeatureAvailable(feature string) bool {
+	if !s.flexEnabled() {
+		return true
+	}
+	direct, ok := s.client.(*directRedisClient)
+	return ok && direct.moduleInfo.supports(feature)
+}
+
 func readArrowModuleInfo(ctx context.Context, client goredis.UniversalClient) (*arrowModuleInfo, error) {
 	raw, err := client.Do(ctx, arrowModuleInfoCommand).Text()
 	if err != nil {

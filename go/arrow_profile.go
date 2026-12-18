@@ -20,7 +20,7 @@ func arrowProfileName(standard bool) string {
 // fastest can select automatically. Keep older modules on the earlier
 // opportunistic read defaults.
 func (s *store) fastestArrowProfile() bool {
-	if s == nil || s.standardArrowProfile || s.restrictedReader || s.flexEnabled() {
+	if s == nil || s.standardArrowProfile || s.restrictedReader || !s.arrowFeatureAvailable(arrowFeatureSegments) {
 		return false
 	}
 	direct, ok := s.client.(*directRedisClient)

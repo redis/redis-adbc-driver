@@ -113,3 +113,16 @@ func TestFlexImportJournalCallCeiling(t *testing.T) {
 		t.Fatal("default mode applied the Flex journal ceiling:", err)
 	}
 }
+
+func TestFlexArrowSourceInsertBounds(t *testing.T) {
+	const fields = 1
+	unmanagedLimit := flexInkeysHashBytes - flexHashBytes(fields, 0)
+	if !flexSourceArrowInsertFits(false, "source:1", fields, unmanagedLimit-1) ||
+		flexSourceArrowInsertFits(false, "source:1", fields, unmanagedLimit) {
+		t.Fatal("packed or typed Arrow write bypassed Flex Search membership limit")
+	}
+	if !flexSourceArrowInsertFits(true, "source:1", fields, unmanagedLimit) ||
+		flexSourceArrowInsertFits(true, "source:1", fields, flexRowCallBytes) {
+		t.Fatal("live Arrow write must preserve its Redis Function call boundary")
+	}
+}

@@ -121,7 +121,7 @@ func encodeTypedSource(columns []typedSourceColumn, first, n, budget int) ([]byt
 // typedSourceLayout checks transport and type eligibility without allocating row images.
 func (s *store) typedSourceLayout(ctx context.Context, c *connectionImpl, meta *tableMeta, rec arrow.RecordBatch, mapping []int) (*directRedisClient, *array.String, []typedSourceColumn, bool) {
 	direct, ok := c.store.client.(*directRedisClient)
-	if !ok || !direct.typedInsert || direct.typedSourceUnavailable.Load() || meta.Live && !direct.typedInsertIf || s.standardArrowProfile || s.flexEnabled() || (!meta.Live && !meta.Unmanaged) || len(mapping) != len(meta.Columns) || rec.NumRows() < 2 || !meta.KeyRows || meta.PrimaryKey != nil {
+	if !ok || !direct.typedInsert || direct.typedSourceUnavailable.Load() || meta.Live && !direct.typedInsertIf || s.standardArrowProfile || !s.arrowFeatureAvailable(arrowFeatureHashWrite) || s.flexEnabled() && !direct.insertLimits || (!meta.Live && !meta.Unmanaged) || len(mapping) != len(meta.Columns) || rec.NumRows() < 2 || !meta.KeyRows || meta.PrimaryKey != nil {
 		return nil, nil, nil, false
 	}
 	if _, replacement := ctx.Value(unmanagedReplaceKey{}).(*unmanagedReplaceProgress); replacement {
@@ -199,6 +199,7 @@ func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, met
 	}
 	keys := make([]string, int(rec.NumRows()))
 	seen := make(map[string]bool, len(keys))
+	flex := s.flexEnabled()
 	for i := range keys {
 		if err := cancelled(ctx); err != nil {
 			return 0, true, err
@@ -216,6 +217,7 @@ func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, met
 		seen[key] = true
 		keys[i] = key
 		populated := false
+		fields, bytes := 0, 0
 		for _, col := range columns {
 			if col.values.IsNull(i) {
 				if !col.meta.Nullable {
@@ -224,6 +226,19 @@ func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, met
 				continue
 			}
 			populated = true
+			if flex {
+				fields++
+				bytes += len(col.meta.field())
+				switch a := col.values.(type) {
+				case *array.String:
+					bytes += len(a.Value(i))
+				case *array.Binary:
+					bytes += len(a.Value(i))
+				default:
+					// Signed 64-bit decimal text needs at most 20 bytes.
+					bytes += 20
+				}
+			}
 			if col.meta.Type.Kind == KindTime {
 				var ticks int64
 				switch a := col.values.(type) {
@@ -239,6 +254,9 @@ func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, met
 		}
 		if !populated {
 			return 0, true, errorf(adbc.StatusIntegrity, "INSERT would leave HASH %s without fields", key)
+		}
+		if flex && !flexSourceArrowInsertFits(meta.Live, key, fields, bytes) {
+			return 0, false, nil
 		}
 	}
 	rowCtx, err := unmanagedRowContext(ctx, meta, keys)

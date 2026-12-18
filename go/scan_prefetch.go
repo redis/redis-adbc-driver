@@ -243,7 +243,7 @@ func (it *scanIter) fetchHashPageInputs(ctx context.Context, logical, physical, 
 			}()
 			baseCtx := ctx
 			fields = append([]string{rowIDField}, fields...)
-			if direct, ok := conn.store.client.(*directRedisClient); ok && direct.typedHash && len(kinds) != 0 && arrowReadOptimizationEnabled("REDIS_ARROW_TYPED_HASH") {
+			if direct, ok := conn.store.client.(*directRedisClient); ok && direct.typedHash && conn.store.arrowFeatureAvailable(arrowFeatureCompute) && len(kinds) != 0 && arrowReadOptimizationEnabled("REDIS_ARROW_TYPED_HASH") {
 				flags := make([]byte, len(fields))
 				copy(flags, kinds)
 				ctx = context.WithValue(ctx, arrowHashKindsKey{}, flags)

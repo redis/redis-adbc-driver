@@ -31,9 +31,16 @@ func (c *connectionImpl) packedHashWritesContext(ctx context.Context) context.Co
 // only the transport used to create source HASHes on one shard.
 func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows [][]Value, stopOnError bool) (int64, error) {
 	conn, _ := ctx.Value(packedHashWritesKey{}).(*connectionImpl)
-	if conn == nil || conn.packedHashWritesUnavailable.Load() || s.flexEnabled() ||
+	if conn == nil || conn.packedHashWritesUnavailable.Load() || !s.arrowFeatureAvailable(arrowFeatureHashWrite) ||
 		len(rows) < 2 || (!meta.Live && !meta.Unmanaged) || (meta.Live && !s.liveExecution) {
 		return 0, nil
+	}
+	flex := s.flexEnabled()
+	if flex {
+		direct, ok := s.client.(*directRedisClient)
+		if !ok || !direct.insertLimits || meta.Live && !direct.packedHashInsertIf || !meta.Live && !direct.packedHashInsert {
+			return 0, nil
+		}
 	}
 	ki, ok := meta.resolve(keyField)
 	if !ok || len(meta.Columns) <= 1 || len(meta.Columns)-1 > packedHashFields {
@@ -115,7 +122,9 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
 					break
 				}
 			}
-			if !complete {
+			if !complete || flex && !flexSourceArrowInsertFits(meta.Live, key, len(names), len(header)+len(payload)-before) {
+				// Hand the row to the native writer when we cannot prove that
+				// its encoded image fits Flex's existing source write bounds.
 				payload = payload[:before]
 				break
 			}
@@ -175,6 +184,14 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
 		return written, errorf(adbc.StatusIO, "invalid packed HASH insert outcome")
 	}
 	return written, s.checkKeys(ctx, meta, true)
+}
+
+// Test the same bounds as the native source writer, using an upper bound on
+// HASH field and value bytes. The native writer decides borderline cases and
+// retains its error ordering and acknowledgments.
+func flexSourceArrowInsertFits(live bool, key string, fields, bytes int) bool {
+	call := 32 + 4*32 + len("FCALL") + len(redisFunctionName(keyRowInsertLua)) + 1 + len(key) + 2*32*fields + bytes
+	return call <= flexRowCallBytes && (live || flexHashBytes(fields, bytes) < flexInkeysHashBytes)
 }
 
 func packedHashInsertRefused(conn *connectionImpl, err error) bool {

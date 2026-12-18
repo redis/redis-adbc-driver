@@ -27,7 +27,7 @@ func (e *executor) bindGroupedProjectedExists(ctx context.Context, plan *selectP
 		return nil
 	}
 	direct, ok := e.store.client.(*directRedisClient)
-	if !ok || e.store.flexEnabled() {
+	if !ok || !e.store.arrowFeatureAvailable(arrowFeatureSegments) {
 		return nil
 	}
 	compact := direct.segmentCompactKeyWitness && arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_KEY_WITNESS")
