@@ -708,11 +708,14 @@ jobs:
           PY
 
       - name: Upload macOS native partition evidence
-        if: always() && hashFiles('scripts/native_partition_redis.py') != ''
+        id: macos_partition_evidence
+        if: ${{ !cancelled() && hashFiles('scripts/native_partition_redis.py') != '' }}
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/upload-artifact@v7
         with:
           name: macos-partition-validation
-          path: |
+          path: &macos_partition_evidence_paths |
             go/validation/macos-*-validation.xml
             ${{ runner.temp }}/macos-partition-tls-*.json
             ${{ runner.temp }}/native-partition-redis/*.info
@@ -720,6 +723,18 @@ jobs:
             ${{ runner.temp }}/native-partition-redis/*.log
             ${{ runner.temp }}/native-partition-redis/homebrew.json
           if-no-files-found: warn
+
+      # A transient artifact-service failure can occur after creating the artifact.
+      # Retry the same upload once, replacing any partial result from this job.
+      - name: Retry macOS native partition evidence upload
+        if: ${{ !cancelled() && steps.macos_partition_evidence.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-partition-validation
+          path: *macos_partition_evidence_paths
+          if-no-files-found: warn
+          overwrite: true
 
       - name: Stop owned native macOS Redis
         if: always() && hashFiles('scripts/native_partition_redis.py') != ''
