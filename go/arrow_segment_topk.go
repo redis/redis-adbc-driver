@@ -147,7 +147,7 @@ func bindArrowTopFilter(meta *tableMeta, expr Expr, depth int, nodes *int) (*arr
 // visibility merge. No partial GROUP BY results are pruned by local top-K.
 func (e *executor) tryArrowSegmentTopK(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, bool, error) {
 	m := plan.meta
-	if e.store == nil || e.store.standardArrowProfile || e.store.restrictedReader || e.rbac != nil || e.store.flexEnabled() || len(plan.order) == 0 || len(plan.order) > 4 || aggregateTopLimit(plan, math.MaxInt) < 1 || aggregateTopLimit(plan, math.MaxInt) > 4096 {
+	if e.store == nil || e.store.standardArrowProfile || e.store.restrictedReader || e.rbac != nil || !e.store.arrowFeatureAvailable(arrowFeatureSegments) || len(plan.order) == 0 || len(plan.order) > 4 || aggregateTopLimit(plan, math.MaxInt) < 1 || aggregateTopLimit(plan, math.MaxInt) > 4096 {
 		return nil, false, nil
 	}
 	direct, ok := e.store.client.(*directRedisClient)

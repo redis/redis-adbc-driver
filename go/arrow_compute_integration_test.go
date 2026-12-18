@@ -6,6 +6,7 @@ package redis
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,8 +20,12 @@ func TestSQLArrowModuleCompute(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_COMPUTE_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_COMPUTE_TEST=1 for an Arrow compute module fixture")
 	}
-	h := openWith(t, os.Getenv("REDIS_URI"), map[string]string{
+	uri := os.Getenv("REDIS_URI")
+	h := openWith(t, uri, map[string]string{
 		OptionStringBackend: "arrow", OptionStringAggregatePushdown: PushdownNone,
+	})
+	baseline := openWith(t, uri, map[string]string{
+		OptionStringBackend: "native", OptionStringAggregatePushdown: PushdownNone,
 	})
 	h.exec("DROP TABLE IF EXISTS it_arrow_compute_fact")
 	h.exec("DROP TABLE IF EXISTS it_arrow_compute_dim")
@@ -45,7 +50,8 @@ func TestSQLArrowModuleCompute(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &sqlHarness{t: t, ctx: h.ctx, conn: h.conn}
-			want, _ := h.query(tc.sql)
+			native := &sqlHarness{t: t, ctx: baseline.ctx, conn: baseline.conn}
+			want, _ := native.query(tc.sql)
 			stmt, err := h.conn.NewStatement(h.ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -83,7 +89,11 @@ func TestSQLArrowModuleCompute(t *testing.T) {
 			if err := reader.Err(); err != nil {
 				t.Fatal(err)
 			}
-			if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			if tc.name == "projection" || tc.name == "filtered projection" {
+				slices.Sort(got)
+				slices.Sort(want)
+			}
+			if !slices.Equal(got, want) {
 				t.Fatalf("got %v, want %v", got, want)
 			}
 			payload, err := stmt.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringArrowScanMetrics)

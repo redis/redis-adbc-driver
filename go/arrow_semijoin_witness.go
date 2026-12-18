@@ -120,7 +120,7 @@ func (e *executor) projectedSemiWitnessValues(ctx context.Context, probes []*Sub
 	value func(int, string) Value,
 ) map[*Subquery]bool {
 	if len(probes) == 0 || count < 64 || !managedSegmentReadsAllowed(ctx) ||
-		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_KEY_WITNESS") || e.store == nil || e.store.flexEnabled() {
+		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_KEY_WITNESS") || e.store == nil || !e.store.arrowFeatureAvailable(arrowFeatureSegments) {
 		return nil
 	}
 	direct, ok := e.store.client.(*directRedisClient)

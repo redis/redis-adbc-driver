@@ -128,7 +128,7 @@ func bindSegmentStarComparisons(expr Expr, binding *arrowFixedBinding, meta *tab
 
 func (e *executor) managedSegmentStarAvailable(ctx context.Context) bool {
 	if !managedSegmentReadsAllowed(ctx) || ctx.Value(arrowHashScanKey{}) == nil ||
-		e.store == nil || e.store.flexEnabled() || e.gpu != nil {
+		e.store == nil || !e.store.arrowFeatureAvailable(arrowFeatureSegments) || e.gpu != nil {
 		return false
 	}
 	direct, ok := e.store.client.(*directRedisClient)

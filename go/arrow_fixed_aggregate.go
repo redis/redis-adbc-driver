@@ -412,7 +412,7 @@ func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp
 	// On a single immutable generation, a broad index query is more
 	// expensive than the exact directory. The same bound predicate is
 	// still evaluated by the module against every winning row.
-	if bulk && !e.store.flexEnabled() && len(meta.SnapshotSegments) == 0 &&
+	if bulk && e.store.arrowFeatureAvailable(arrowFeatureCompute) && len(meta.SnapshotSegments) == 0 &&
 		meta.SnapshotRows != nil && *meta.SnapshotRows >= aggregatePartitionRows && wp.query != "" && wp.query != "*" {
 		if n, err := e.store.countMatches(ctx, meta.index(), wp.query); err == nil && n >= *meta.SnapshotRows-*meta.SnapshotRows/8 {
 			wp.query = "*"

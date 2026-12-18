@@ -251,6 +251,20 @@ func TestArrowFlexModuleAdvertisesBaselineReads(t *testing.T) {
 	}
 }
 
+func TestArrowFlexModuleDiscoversAdditionalCommands(t *testing.T) {
+	const info = `{"protocol_version":1,"module_version":"0.0.37","storage_modes":["flex-v2"],"features":["hash-read-ipc-v1","hash-write","compute","segments","search-bridge"],"limits":{"hash_rows":4,"hash_fields":512,"request_bytes":65536,"reply_bytes":8388608}}`
+	replies := &arrowModuleCapabilityReplies{infoJSON: info, typedHash: true, typedInsert: true, optionalLimit: -1}
+	client := newDirectRedisClient(nil, timeouts{})
+	client.AddHook(replies)
+	if err := checkArrowModule(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	if !client.flexHashReads || !client.hashAggregate || !client.segmentReduce || !client.typedHash ||
+		!client.typedInsert || !client.arrowSearchBridge || replies.calls != 2 {
+		t.Fatalf("Flex module capability discovery used %d probes, want base and optional commands", replies.calls)
+	}
+}
+
 func TestArrowModuleWideProjectionRequiresAdvertisedWriter(t *testing.T) {
 	for _, wide := range []bool{false, true} {
 		client := newDirectRedisClient(nil, timeouts{})

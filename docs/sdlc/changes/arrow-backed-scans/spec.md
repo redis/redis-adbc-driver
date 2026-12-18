@@ -52,9 +52,10 @@ and Search versions when visible. The driver still verifies Search and Flex
 from the endpoint. A missing Search version in the report leaves Search
 discovery to that endpoint check.
 
-Flex uses Arrow for eligible HASH reads, with native Redis commands for writes,
-catalog operations, and rows that exceed the module's IPC reply budget.
-Managed Arrow projections and module compute are available on RAM.
+The full Flex package also advertises HASH writes, compute, segments and the
+Arrow Search bridge. Flex writes and Search retain their existing size and
+index restrictions. The driver uses native HASH commands for rows that exceed
+the module's IPC reply budget. The earlier Flex package serves HASH reads.
 The driver uses go-redis when the required package or commands are absent, when
 discovery is denied or unavailable, and for retained-result-only connections
 and connections whose storage mode could not be determined. A transport failure

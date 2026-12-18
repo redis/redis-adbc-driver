@@ -271,7 +271,7 @@ func (p *arrowProjectionBuffer) capture(rows [][]Value) {
 
 func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, error) {
 	fields, enabled := arrowProjectionColumns(os.Getenv("REDIS_ARROW_SEGMENT_PROJECTION"), meta.Schema+"."+meta.Name)
-	if !enabled || s.flexEnabled() || len(meta.SnapshotSegments) != 0 {
+	if !enabled || !s.arrowFeatureAvailable(arrowFeatureSegments) || len(meta.SnapshotSegments) != 0 {
 		return nil, nil
 	}
 	direct, ok := s.client.(*directRedisClient)
@@ -296,7 +296,7 @@ func (s *store) newIngestArrowProjection(meta *tableMeta) (*arrowProjectionBuffe
 	}
 	// Capture all supported public columns only when V3 is independently advertised.
 	// Keep the historical sorted projection for existing reducers.
-	if direct.segmentScan && direct.segmentProject && !s.flexEnabled() && len(meta.Columns) <= arrowManagedSegmentScanColumns {
+	if direct.segmentScan && direct.segmentProject && len(meta.Columns) <= arrowManagedSegmentScanColumns {
 		all := append([]string(nil), names...)
 		seen := make(map[string]bool)
 		for _, name := range all {
@@ -826,6 +826,9 @@ type arrowReadDefaultsKey struct{}
 // Managed reads may use already-published projections by default. Keep
 // publishing projections and the broader Arrow compute paths separately gated.
 func managedSegmentReadsAllowed(ctx context.Context) bool {
+	if conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl); conn != nil && !conn.store.arrowFeatureAvailable(arrowFeatureSegments) {
+		return false
+	}
 	return arrowReadOptimizationEnabled("REDIS_ARROW_MANAGED_SEGMENTS") && arrowReadDefaultsAllowed(ctx)
 }
 

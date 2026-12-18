@@ -18,7 +18,7 @@ func (e *executor) arrowWitnessGroupedOuterJoin(ctx context.Context, plan *selec
 	if jp == nil || len(jp.items) < 2 || plan.grouping != nil || len(plan.sel.GroupBy) != 1 ||
 		len(plan.outerAggs) != 0 || plan.windowed() || wp.none || wp.keys != nil ||
 		len(aggs) != 1 || !aggs[0].Star || aggs[0].Name != "COUNT" || !directScalarAggregateInputs(aggs) ||
-		e.store == nil || e.store.flexEnabled() || !managedSegmentReadsAllowed(ctx) ||
+		e.store == nil || !e.store.arrowFeatureAvailable(arrowFeatureSegments) || !managedSegmentReadsAllowed(ctx) ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_GROUP_WITNESS_OUTER") ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_KEY_WITNESS") {
 		return nil, false, nil

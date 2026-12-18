@@ -173,8 +173,14 @@ func (s *statementImpl) arrowSearchSelect() (*executor, ParsedStmt, error) {
 	if s.conn.store.hasSharedReadView() || s.conn.rbac != nil || s.conn.store != nil && s.conn.store.restrictedReader {
 		return nil, ParsedStmt{}, errorf(adbc.StatusNotImplemented, "ARROW.SEARCH is unavailable for shared snapshot or SQL RBAC reads")
 	}
-	if s.conn.flex || s.executionBackend == "cuda" || s.streamRequired {
-		return nil, ParsedStmt{}, errorf(adbc.StatusNotImplemented, "ARROW.SEARCH requires a RAM database and buffered CPU execution")
+	if s.executionBackend == "cuda" || s.streamRequired {
+		return nil, ParsedStmt{}, errorf(adbc.StatusNotImplemented, "ARROW.SEARCH requires buffered CPU execution")
+	}
+	if s.conn.flex {
+		direct, ok := s.conn.store.client.(*directRedisClient)
+		if !ok || !direct.arrowSearchBridge || !direct.moduleInfo.supports(arrowFeatureSearchBridge) {
+			return nil, ParsedStmt{}, errorf(adbc.StatusNotImplemented, "ARROW.SEARCH requires a Flex module with Search bridge support")
+		}
 	}
 	parsed, err := s.parse()
 	if err != nil {
@@ -475,6 +481,10 @@ func (s *statementImpl) finishArrowSearchLocally(ctx context.Context, e *executo
 	rows, err := e.runSelect(ctx, plan, params)
 	if err != nil {
 		return nil, -1, err
+	}
+	if len(rows) == 0 {
+		out, err := array.NewRecordReader(resultSchema(plan.columns()), nil)
+		return out, 0, err
 	}
 	out, err := recordsReader(s.conn.Alloc, plan.columns(), rows)
 	return out, int64(len(rows)), err
