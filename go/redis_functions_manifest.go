@@ -64,6 +64,7 @@ return 0
 	snapshotMetadataMergeEntry,
 	snapshotMetadataOwnValue,
 	snapshotMetadataPruneValue,
+	snapshotMetadataRestoreTable,
 	snapshotMetadataRetireRoot,
 	snapshotMutation,
 	snapshotNamespaceRead,

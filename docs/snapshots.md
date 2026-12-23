@@ -229,7 +229,7 @@ creation. Permission and missing-index errors remain terminal; denied FT.INFO
 validation reports Unauthorized. Cancelled readiness waits publish no changes.
 
 Outside a SQL block, scripts and bound parameter rows acquire a fresh snapshot
-for each executed statement. SQL `BEGIN` can [stage writes to one managed table](#same-table-begin-and-rollback).
+for each executed statement. SQL `BEGIN` can [stage writes to multiple managed tables](#managed-sql-blocks).
 ADBC autocommit=false and the ADBC connection Commit/Rollback methods remain
 unsupported.
 Bound query rows share one output schema. Computed NUMERIC results reconcile
@@ -332,29 +332,31 @@ statements.
 
 <a id="single-write-begin-and-rollback"></a>
 
-### Same-table BEGIN and ROLLBACK
+<a id="same-table-begin-and-rollback"></a>
+
+### Managed SQL blocks
 
 ```sql
 BEGIN;
 UPDATE accounts SET balance = balance - 100 WHERE id = 1;
-UPDATE accounts SET balance = balance + 100 WHERE id = 2;
+INSERT INTO ledger (account_id, amount) VALUES (1, -100);
 COMMIT;
 ```
 
 The first `INSERT`, `UPDATE`, `DELETE`, or `MERGE` pins a managed snapshot
-and stages changes in a private workspace. Later writes must target the same
-permanent managed table. The connection sees its staged changes in subsequent
-queries. Workspace queries materialize their results before returning them.
-Other connections continue reading committed versions until `COMMIT` or `END`
-publishes the whole block in one step.
+for the block. Each target must be a permanent managed table. Subsequent queries
+on the same connection see the staged changes across all targets. Workspace queries
+materialize their results before returning them. `COMMIT` or `END` publishes
+all changes through one managed snapshot. A query on another connection can
+see the previous versions or the newly committed versions together.
 
-If another connection changes that table or another managed dependency after
-the block pins its snapshot, `COMMIT` returns SQLSTATE `40001` and discards
-the staged writes. Retry the whole block from `BEGIN`. A successful commit
-retains a single undo handle
-for the entire block, available via `SHOW redis_adbc.undo_handle`.
-Ordinary `RETURNING` can return row values inside the block. The undo handle
-is available after publication.
+If another connection changes any target table or another managed dependency
+after the block pins its snapshot, `COMMIT` returns SQLSTATE `40001` and
+discards the staged writes. Retry the whole block from `BEGIN`.
+
+A commit that changes one table retains one undo handle, available via
+`SHOW redis_adbc.undo_handle`. Commits that change multiple tables produce
+no new undo handle. Ordinary `RETURNING` can return row values during the block.
 
 `ROLLBACK`, `ABORT`, and connection close discard pending writes. A failed SQL
 statement discards the workspace and leaves the block failed. Send a separate

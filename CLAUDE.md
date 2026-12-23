@@ -56,8 +56,8 @@ README performance coverage and comparison rules are recorded in [AGENTS.md](AGE
 - Metadata uses `adbc:{meta}:` to share a cluster slot. Row prefixes are never
   reused. Preserve rename/rekey recovery and external HASH ownership rules.
 - Managed writes outside SQL `BEGIN` publish per statement. SQL blocks can
-  stage ordinary DML against one permanent managed table and publish it together
-  at `COMMIT` after checking the original version. ADBC uses autocommit.
+  stage ordinary DML against multiple permanent managed tables and publish it
+  together at `COMMIT` after checking the original versions. ADBC uses autocommit.
 - Search is required. "Flex" means Flex v2 with Search on disk
   (`search_on_bigstore`). Connections detect it with a one-shot SORTABLE probe
   (`adbc.redis.flex=auto`; `true`/`false` force a mode) and use Flex mode, the

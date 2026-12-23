@@ -5,18 +5,24 @@ package redis
 
 import (
 	"context"
+	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 )
 
 type sqlBlockWorkspace struct {
-	scope  *snapshotScope
-	target *tableMeta
-	dirty  bool
+	scope   *snapshotScope
+	targets map[string]sqlBlockTarget
+	dirty   bool
+}
+
+type sqlBlockTarget struct {
+	meta    *tableMeta
+	changed bool
 }
 
 func sqlBlockWriteUnsupported() error {
-	return stateErrorf(stateFeatureNotSupported, "BEGIN blocks support ordinary SQL writes to one permanent managed table")
+	return stateErrorf(stateFeatureNotSupported, "BEGIN blocks support ordinary SQL writes to permanent managed tables")
 }
 
 func (w *sqlBlockWorkspace) discard() {
@@ -114,7 +120,7 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 	ctx, cancel := statementOperationContext(ctx, s)
 	defer cancel()
 	if w == nil {
-		w, err = e.beginSQLBlockWorkspace(ctx, target)
+		w, err = e.beginSQLBlockWorkspace(ctx)
 		if err != nil {
 			return res, true, err
 		}
@@ -123,61 +129,53 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 	if err := w.scope.pin.validLocal(wctx); err != nil {
 		return res, true, err
 	}
+	var key string
+	var staged sqlBlockTarget
 	if target != nil {
-		if _, err := e.targetCatalog(wctx, target.Catalog); err != nil {
-			return res, true, err
+		meta, err := e.snapshotWriteTarget(wctx, target)
+		if _, live := err.(liveWriteRoute); live {
+			return res, true, sqlBlockWriteUnsupported()
 		}
-		schema, table, err := e.resolveTable(*target)
 		if err != nil {
 			return res, true, err
 		}
-		if schema != w.target.Schema || table != w.target.Name {
+		if !snapshotUndoEligible(meta) {
 			return res, true, sqlBlockWriteUnsupported()
+		}
+		key = strings.TrimPrefix(metaKey(meta.Schema, meta.Name), metaPrefix)
+		staged = w.targets[key]
+		if staged.meta == nil {
+			if err := e.store.prepareSnapshotTable(wctx, meta.Schema, meta.Name); err != nil {
+				return res, true, err
+			}
+			staged.meta = meta
 		}
 	}
 	res, err = e.executeResolved(wctx, ps, params, types, nil)
 	if err == nil {
 		err = w.scope.pin.valid(wctx)
 	}
-	if err == nil && target != nil && res.affected != 0 {
-		w.dirty = true
+	if err == nil && target != nil {
+		staged.changed = staged.changed || res.affected != 0
+		w.targets[key] = staged
+		w.dirty = w.dirty || staged.changed
 	}
 	return res, true, err
 }
 
-func (e *executor) beginSQLBlockWorkspace(ctx context.Context, target *TableName) (*sqlBlockWorkspace, error) {
+func (e *executor) beginSQLBlockWorkspace(ctx context.Context) (*sqlBlockWorkspace, error) {
 	// Keep a renewable base reference without taking exclusive writer
-	// admission. Peers can publish and the commit CAS checks the dependency.
+	// admission. Peers can publish and the commit CAS checks dependencies.
 	base, pin, err := e.store.acquireSnapshotWithLifetime(ctx, context.Background(), true)
 	if err != nil {
 		return nil, err
 	}
-	keep := false
-	defer func() {
-		if !keep {
-			pin.release()
-		}
-	}()
-	meta, err := e.snapshotWriteTarget(base, target)
-	if _, live := err.(liveWriteRoute); live {
-		return nil, sqlBlockWriteUnsupported()
-	}
+	work, _, err := e.store.beginSnapshotWrite(base, pin)
 	if err != nil {
+		pin.release()
 		return nil, err
 	}
-	if !snapshotUndoEligible(meta) {
-		return nil, sqlBlockWriteUnsupported()
-	}
-	work, id, err := e.store.beginSnapshotWrite(base, pin)
-	if err != nil {
-		return nil, err
-	}
-	if err := e.store.prepareSnapshotTable(work, meta.Schema, meta.Name); err != nil {
-		e.store.abortSnapshot(pin, id)
-		return nil, err
-	}
-	keep = true
-	return &sqlBlockWorkspace{scope: snapshotOf(work), target: meta}, nil
+	return &sqlBlockWorkspace{scope: snapshotOf(work), targets: map[string]sqlBlockTarget{}}, nil
 }
 
 func (w *sqlBlockWorkspace) commit(ctx context.Context, s *session) error {
@@ -188,20 +186,61 @@ func (w *sqlBlockWorkspace) commit(ctx context.Context, s *session) error {
 	ctx, cancel := statementOperationContext(ctx, s)
 	defer cancel()
 	scope := w.scope
-	defer scope.pin.release()
+	published := false
+	defer func() {
+		if published {
+			scope.pin.release()
+		} else {
+			w.discard()
+		}
+	}()
 	ctx = context.WithValue(ctx, snapshotContextKey{}, scope)
-	markRollingUndo(ctx, w.target)
-	if scope.undoTarget == "" {
-		scope.store.abortSnapshot(scope.pin, scope.id)
-		return sqlBlockWriteUnsupported()
+	if err := w.prepareCommit(ctx); err != nil {
+		return err
 	}
 	if err := scope.store.publishSnapshot(ctx, scope.pin, scope.id); err != nil {
-		scope.store.abortSnapshot(scope.pin, scope.id)
 		if sqlState(err) == "40001" {
 			return stateErrorf("40001", "a managed snapshot dependency changed during the SQL block; retry from BEGIN")
 		}
 		return err
 	}
+	published = true
 	recordRollingUndoHandle(ctx, s)
+	return nil
+}
+
+func (w *sqlBlockWorkspace) prepareCommit(ctx context.Context) error {
+	// Ordinary DML may change the table descriptor and its internal row ID
+	// counter. Check the complete staged write set before allowing publication.
+	allowed := make(map[string]bool, 2*len(w.targets))
+	var undoTarget *tableMeta
+	changed := 0
+	for key, target := range w.targets {
+		allowed[key] = true
+		if target.changed {
+			allowed[strings.TrimPrefix(seqKey(target.meta.Schema, target.meta.Name), metaPrefix)] = true
+			undoTarget = target.meta
+			changed++
+		}
+	}
+	scope := w.scope
+	scope.metadataMu.Lock()
+	for key := range scope.metadata.changed {
+		if !allowed[key] {
+			scope.metadataMu.Unlock()
+			return sqlBlockWriteUnsupported()
+		}
+	}
+	scope.metadataMu.Unlock()
+	for key, target := range w.targets {
+		if !target.changed {
+			if err := scope.store.restoreSnapshotTableDescriptor(ctx, key); err != nil {
+				return err
+			}
+		}
+	}
+	if changed == 1 {
+		markRollingUndo(ctx, undoTarget)
+	}
 	return nil
 }
