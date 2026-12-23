@@ -10,7 +10,6 @@ import datetime
 from decimal import Decimal, InvalidOperation
 import importlib.metadata
 import json
-import math
 import os
 from pathlib import Path
 import platform
@@ -19,6 +18,14 @@ import time
 import subprocess
 import sys
 
+from ordering import (
+    ORDERING_VALIDATION_SCOPE,
+    cell,
+    equal_cells,
+    equal_rows,
+    parse_order_spec,
+    validate_rows,
+)
 
 
 def emit(path, value):
@@ -27,41 +34,25 @@ def emit(path, value):
     print(json.dumps(value, default=str), flush=True)
 
 
-def cell(value):
-    if value is None:
-        return (0, "")
-    if isinstance(value, (int, float, Decimal)):
-        return (1, Decimal(str(value)))
-    if isinstance(value, (datetime.date, datetime.datetime)):
-        return (2, value.isoformat())
-    return (3, str(value))
+def equal(actual, expected, *, sql=None, columns=None, order=None,
+          null_order="postgres", boundary_peers=None):
+    """Compare complete query results, preserving duplicates and numeric tolerance.
 
-
-def equal(actual, expected):
-    """Compare complete row multisets, retaining duplicates; tolerate FP rounding.
-
-    SQL ordering with ties need not have a deterministic row order across engines.
-    Numeric tolerance is 1e-7 relative and 1e-6 absolute, including decimal values.
+    When neither sql (with a top-level ORDER BY) nor order is given, compares
+    row multisets. When a top-level ORDER BY is present, validates order across
+    distinct sort-key groups (including direction and NULL placement) while
+    allowing arbitrary order within true peer groups. Numeric tolerance is 1e-7
+    relative and 1e-6 absolute, including decimal values.
     """
-    if len(actual) != len(expected):
-        return False
-    left = sorted(tuple(cell(v) for v in row) for row in actual)
-    right = sorted(tuple(cell(v) for v in row) for row in expected)
-    return all(equal_cells(a, b) for a, b in zip(left, right))
-
-
-def equal_cells(a, b):
-    if len(a) != len(b):
-        return False
-    for x, y in zip(a, b):
-        if x[0] != y[0]:
-            return False
-        if x[0] == 1:
-            if not math.isclose(x[1], y[1], rel_tol=1e-7, abs_tol=1e-6):
-                return False
-        elif x != y:
-            return False
-    return True
+    return equal_rows(
+        actual,
+        expected,
+        sql=sql,
+        columns=columns,
+        order=order,
+        null_order=null_order,
+        boundary_peers=boundary_peers,
+    )
 
 
 def safe_error(value):
@@ -235,7 +226,7 @@ def setup_metadata(args, threads, worker_limit, scale_check, library, info):
         "engines": ["duckdb"] if args.duckdb_only else (["duckdb", "redis", "duckdb_adbc"] if args.include_duckdb_adbc else ["duckdb", "redis"]),
         "numeric_tolerance": {"relative": 1e-7, "absolute": 1e-6},
         "reference_corrections": reference_correction_metadata(args.suite),
-        "ordering_validation": "row multiset (duplicates preserved); output ordering not validated",
+        "ordering_validation": ORDERING_VALIDATION_SCOPE,
         "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
 
