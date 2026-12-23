@@ -4465,10 +4465,11 @@ for that array element).
     [mode, …]`, `START TRANSACTION [mode, …]`, `COMMIT [WORK | TRANSACTION]
     [AND [NO] CHAIN]`, `END …`, `ROLLBACK [WORK | TRANSACTION] [AND [NO]
     CHAIN]` and `ABORT …`, and also `SET TRANSACTION mode, …` and `SET
-    SESSION CHARACTERISTICS AS TRANSACTION mode, …`. The modes
-    (`ISOLATION LEVEL …`, `READ ONLY`, `READ WRITE`, `[NOT] DEFERRABLE`) are
-    accepted and ignored. A block stages ordinary SQL writes to permanent
-    managed tables privately. `COMMIT` or `END` publishes them together. An
+    SESSION CHARACTERISTICS AS TRANSACTION mode, …`. Managed blocks honor
+    `ISOLATION LEVEL …`, `READ ONLY`, and `READ WRITE`.
+    [Transaction isolation and access modes](snapshots.md#isolation-and-access-modes).
+    A block stages ordinary SQL writes to permanent managed tables privately.
+    `COMMIT` or `END` publishes them together. An
     intervening change to any target or managed dependency causes commit to fail
     with SQLSTATE `40001`. A commit that changes multiple tables returns one
     `undo_handle` row. `CALL redis_adbc.undo(handle)` restores the changed
@@ -4740,9 +4741,10 @@ views, columns, defaults, comments, composite primary keys, indexes and CHECKs.
 (or `default`). `pg_typeof` reports the PostgreSQL type name.
 `current_setting` and `set_config` use the same settings as SET/SHOW. Read-only
 values are `server_version=18.0`, `server_version_num=180000`,
-`transaction_isolation=read committed`, `max_identifier_length=63`,
+`max_identifier_length=63`,
 `server_encoding=UTF8`, `integer_datetimes=on`, and `is_superuser=off`.
-These are client compatibility values. SQL managed blocks use the snapshot rules described above.
+These are client compatibility values. `SHOW transaction_isolation` and
+`SHOW transaction_read_only` report the active managed transaction settings.
 
 ## Options
 

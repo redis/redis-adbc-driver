@@ -171,12 +171,17 @@ func (c *connectionImpl) resolver() *executor {
 // not parse registers nothing; execution reports the syntax error.
 func (s *statementImpl) registerForeignReferences(ctx context.Context) error {
 	st := s.conn.store
-	if st == nil || st.foreignDiscovery != foreignDiscoveryReference || !st.foreignIndexes || s.substrait != nil || s.ingest.TableName != "" || s.conn.sess.adbcTransactionActive() {
+	if st == nil || st.foreignDiscovery != foreignDiscoveryReference || !st.foreignIndexes || s.substrait != nil || s.ingest.TableName != "" || s.conn.sess.adbcTransactionActive() || s.conn.sess.hasManagedTransactionModes() {
 		return nil
 	}
 	parsed, err := s.parse()
 	if err != nil {
 		return nil
+	}
+	for _, ps := range parsed {
+		if tx, ok := ps.Stmt.(*TransactionStmt); ok && tx.Modes.requiresManagedSources() {
+			return nil
+		}
 	}
 	return st.registerReferencedForeign(ctx, s.conn.resolver().foreignReferences(parsed))
 }

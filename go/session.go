@@ -66,6 +66,8 @@ const (
 	TxnRollback
 	TxnSavepoint
 	TxnRollbackTo
+	TxnSetModes
+	TxnSetDefaults
 )
 
 // TransactionStmt is SQL transaction or savepoint control.
@@ -76,12 +78,12 @@ type TransactionStmt struct {
 	// Chain is set for COMMIT / ROLLBACK AND CHAIN.
 	Chain     bool
 	Savepoint string
+	Modes     transactionModes
 }
 
 func (*TransactionStmt) stmtNode() {}
 
-// SetStmt is SET, SET LOCAL and RESET of a parameter, or RESET ALL. SET
-// TRANSACTION and SET SESSION CHARACTERISTICS AS TRANSACTION are Ignored.
+// SetStmt is SET, SET LOCAL and RESET of a parameter, or RESET ALL.
 type SetStmt struct {
 	// Name is the parameter, lower case ("" for RESET ALL).
 	Name  string
@@ -91,7 +93,6 @@ type SetStmt struct {
 	Default bool
 	Values  []SetValue
 	All     bool
-	Ignored bool
 }
 
 func (*SetStmt) stmtNode() {}
@@ -146,7 +147,7 @@ func (p *parser) parseTransaction() (Stmt, error) {
 			p.acceptKeyword("TRANSACTION")
 		}
 		st.Kind = TxnBegin
-		return st, p.parseTransactionModes()
+		return st, p.parseTransactionModes(&st.Modes)
 	case "COMMIT", "END":
 		st.Kind = TxnCommit
 	default: // ROLLBACK, ABORT
@@ -177,20 +178,32 @@ func (p *parser) parseTransaction() (Stmt, error) {
 	return st, nil
 }
 
-// parseTransactionModes parses Postgres's transaction modes, separated by
-// commas or spaces: ISOLATION LEVEL …, READ WRITE, READ ONLY, [NOT]
-// DEFERRABLE. They mean nothing here.
-func (p *parser) parseTransactionModes() error {
+// parseTransactionModes accepts PostgreSQL transaction modes and the
+// existing compatibility spellings for deferrability.
+func (p *parser) parseTransactionModes(modes *transactionModes) error {
 	for n := 0; ; n++ {
 		comma := n > 0 && p.acceptOp(",")
 		switch {
 		case p.acceptKeyword("ISOLATION", "LEVEL"):
-			if !p.acceptKeyword("SERIALIZABLE") && !p.acceptKeyword("REPEATABLE", "READ") &&
-				!p.acceptKeyword("READ", "COMMITTED") && !p.acceptKeyword("READ", "UNCOMMITTED") {
+			switch {
+			case p.acceptKeyword("SERIALIZABLE"):
+				modes.isolation = isolationSerializable
+			case p.acceptKeyword("REPEATABLE", "READ"):
+				modes.isolation = isolationRepeatableRead
+			case p.acceptKeyword("READ", "COMMITTED"), p.acceptKeyword("READ", "UNCOMMITTED"):
+				// PostgreSQL also uses read committed for READ UNCOMMITTED.
+				modes.isolation = isolationReadCommitted
+			default:
 				return syntaxErr("expected an isolation level near %q", p.peek().text)
 			}
-		case p.acceptKeyword("READ", "WRITE"), p.acceptKeyword("READ", "ONLY"),
-			p.acceptKeyword("DEFERRABLE"), p.acceptKeyword("NOT", "DEFERRABLE"):
+		case p.acceptKeyword("READ", "WRITE"):
+			modes.access = transactionReadWrite
+		case p.acceptKeyword("READ", "ONLY"):
+			modes.access = transactionReadOnly
+		case p.acceptKeyword("DEFERRABLE"):
+			modes.deferrable = 1
+		case p.acceptKeyword("NOT", "DEFERRABLE"):
+			modes.deferrable = -1
 		default:
 			if comma {
 				return syntaxErr("expected a transaction mode near %q", p.peek().text)
@@ -223,13 +236,15 @@ func (p *parser) parseSet() (Stmt, error) {
 		if err := p.expectKeyword("AS", "TRANSACTION"); err != nil {
 			return nil, err
 		}
-		return &SetStmt{Ignored: true}, p.parseTransactionModes()
+		st := &TransactionStmt{Kind: TxnSetDefaults, Word: "SET SESSION CHARACTERISTICS"}
+		return st, p.parseTransactionModes(&st.Modes)
 	}
 	if p.acceptKeyword("TRANSACTION") {
 		if p.isKeyword("SNAPSHOT") {
 			return nil, autocommitOnly("SET TRANSACTION SNAPSHOT")
 		}
-		return &SetStmt{Ignored: true}, p.parseTransactionModes()
+		st := &TransactionStmt{Kind: TxnSetModes, Word: "SET TRANSACTION"}
+		return st, p.parseTransactionModes(&st.Modes)
 	}
 	st := &SetStmt{}
 	if p.acceptKeyword("LOCAL") {
@@ -421,6 +436,9 @@ type session struct {
 	blockClosed     bool
 	blockWorkspace  *sqlBlockWorkspace
 	blockSavepoints []sqlBlockSavepoint
+	blockModes      transactionModes
+	defaultModes    transactionModes
+	blockStarted    bool
 	// user is the Redis ACL username exposed through Postgres-compatible
 	// session-user functions and keywords.
 	user string
@@ -530,10 +548,10 @@ func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (str
 		s.blockMu.Unlock()
 		return "", errorf(adbc.StatusInvalidState, "the SQL block is busy or closed")
 	}
-	if st.Kind == TxnBegin {
-		s.inBlock.Store(true)
-		s.blockMu.Unlock()
-		return "", nil
+	switch st.Kind {
+	case TxnBegin, TxnSetModes, TxnSetDefaults:
+		defer s.blockMu.Unlock()
+		return "", e.configureSQLTransaction(st)
 	}
 	if st.Chain && !s.inBlock.Load() {
 		s.blockMu.Unlock()
@@ -565,7 +583,11 @@ func (s *session) finishBlock(ctx context.Context, kind TxnKind, chain, enableAu
 	s.blockMu.Lock()
 	s.blockFailed = false
 	s.blockBusy = false
+	s.blockStarted = false
 	s.endTransaction()
+	if !chain || err != nil {
+		s.blockModes = s.defaultModes
+	}
 	if enableAutocommit && err == nil {
 		s.adbcManual.Store(false)
 	}
@@ -579,9 +601,6 @@ func unrecognizedParam(name string) error {
 }
 
 func (e *executor) runSet(st *SetStmt) error {
-	if st.Ignored {
-		return nil
-	}
 	s := e.sess
 	if st.All {
 		s.vals, s.local = map[string]paramValue{}, nil
@@ -687,7 +706,24 @@ var settings = map[string]*setting{
 		name: "server_version_num", desc: "PostgreSQL compatibility version as an integer.", initial: fixed(postgresCompatibilityVersionNum),
 	},
 	"transaction_isolation": {
-		name: "transaction_isolation", desc: "Current transaction isolation level (autocommit compatibility value).", initial: fixed("read committed"),
+		name: "transaction_isolation", desc: "Current transaction isolation level.", initial: func(s *session) paramValue {
+			return paramValue{text: s.visibleTransactionModes(false).isolationName()}
+		},
+	},
+	"default_transaction_isolation": {
+		name: "default_transaction_isolation", desc: "Isolation level for new transactions.", initial: func(s *session) paramValue {
+			return paramValue{text: s.visibleTransactionModes(true).isolationName()}
+		},
+	},
+	"transaction_read_only": {
+		name: "transaction_read_only", desc: "Whether the current transaction is read-only.", initial: func(s *session) paramValue {
+			return transactionReadOnlySetting(s.visibleTransactionModes(false))
+		},
+	},
+	"default_transaction_read_only": {
+		name: "default_transaction_read_only", desc: "Whether new transactions are read-only.", initial: func(s *session) paramValue {
+			return transactionReadOnlySetting(s.visibleTransactionModes(true))
+		},
 	},
 	"max_identifier_length": {
 		name: "max_identifier_length", desc: "Maximum identifier length in bytes.", initial: fixed("63"),

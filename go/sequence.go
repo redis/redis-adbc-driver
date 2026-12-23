@@ -442,6 +442,9 @@ func (env *evalEnv) evalSequence(f *Func) (Value, bool, error) {
 	if !sequenceFunction(f.Name) {
 		return Value{}, false, nil
 	}
+	if sqlTransactionModes(env.ctx).readOnly() && (f.Name == "NEXTVAL" || f.Name == "SETVAL") {
+		return Value{}, true, readOnlyTransactionError()
+	}
 	e := env.exec
 	if e == nil || e.store == nil {
 		return Value{}, true, stateErrorf(stateFeatureNotSupported, "sequence functions need a database connection")

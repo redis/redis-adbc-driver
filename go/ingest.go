@@ -43,6 +43,9 @@ func metaFromArrow(schemaName, table string, schema *arrow.Schema) (*tableMeta, 
 // executeIngest implements bulk ingestion: every Arrow row becomes a HASH.
 func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultErr error) {
 	if s.conn.sess.inBlock.Load() {
+		if s.conn.sess.visibleTransactionModes(false).readOnly() {
+			return -1, readOnlyTransactionError()
+		}
 		return -1, sqlBlockWriteUnsupported()
 	}
 	ctx, transport := s.conn.executionContext(ctx, &s.streams, &s.conn.streams)
