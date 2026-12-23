@@ -4458,7 +4458,7 @@ for that array element).
 
 ### Transactions, limitations, and types
 
-- Transactions and settings. SQL `BEGIN` supports a
+- Transactions and settings. SQL `BEGIN` supports
   [managed SQL blocks](snapshots.md#managed-sql-blocks).
   - **Managed block control.** `BEGIN [WORK | TRANSACTION]
     [mode, …]`, `START TRANSACTION [mode, …]`, `COMMIT [WORK | TRANSACTION]
@@ -4476,9 +4476,13 @@ for that array element).
     `COMMIT` and `ROLLBACK` are accepted as compatibility commands.
     `COMMIT AND CHAIN` outside `BEGIN` returns
     `COMMIT AND CHAIN can only be used in transaction blocks`.
-  - **Not supported:** `SAVEPOINT`, `RELEASE [SAVEPOINT]`, `ROLLBACK TO
-    [SAVEPOINT]`, `COMMIT PREPARED` / `ROLLBACK PREPARED` and `SET
-    TRANSACTION SNAPSHOT` (`SAVEPOINT is not supported (autocommit only)`, …).
+  - **Savepoints.** `SAVEPOINT name` and `ROLLBACK [WORK | TRANSACTION] TO
+    [SAVEPOINT] name` work inside managed SQL blocks. Rollback rewinds staged
+    writes across tables and removes later savepoints. Commit still checks
+    surviving dependencies against the original snapshot.
+    [Savepoint behavior](snapshots.md#savepoints).
+  - **Unsupported commands.** `RELEASE [SAVEPOINT]`, `COMMIT PREPARED`,
+    `ROLLBACK PREPARED`, and `SET TRANSACTION SNAPSHOT`.
     The error comes when the script is parsed, so none of its statements
     run.
   - **`SET [SESSION | LOCAL] name {= | TO} {value [, …] | DEFAULT}`,

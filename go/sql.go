@@ -1284,10 +1284,8 @@ func (p *parser) parseStatement() (Stmt, error) {
 	case p.isKeyword("COMMENT"):
 		return p.parseComment()
 	case p.isKeyword("BEGIN"), p.isKeyword("START"), p.isKeyword("COMMIT"), p.isKeyword("END"),
-		p.isKeyword("ROLLBACK"), p.isKeyword("ABORT"):
+		p.isKeyword("ROLLBACK"), p.isKeyword("ABORT"), p.isKeyword("SAVEPOINT"):
 		return p.parseTransaction()
-	case p.isKeyword("SAVEPOINT"):
-		return nil, autocommitOnly("SAVEPOINT")
 	case p.isKeyword("RELEASE"):
 		return nil, autocommitOnly("RELEASE SAVEPOINT")
 	case p.isKeyword("SET"):
