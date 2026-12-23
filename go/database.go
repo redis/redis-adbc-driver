@@ -98,6 +98,7 @@ type databaseImpl struct {
 // and database) and the credentials.
 type clientConfig struct {
 	direct       bool
+	identity     clientIdentity
 	arrowInfo    *arrowModuleInfo
 	writerDomain [32]byte // opaque, process-local scheduling identity only
 	diagnostics  atomic.Pointer[executionDiagnostics]
@@ -147,12 +148,34 @@ func (d *databaseImpl) clientConfig() (*clientConfig, error) {
 	// Require RESP3 for every endpoint and cluster node. go-redis can silently
 	// fall back to RESP2 when HELLO fails, so verify each new connection too.
 	opts.Protocol = 3
-	opts.OnConnect = requireModernConnection
+	version := "development"
+	if d.DriverInfo != nil {
+		value, _ := d.DriverInfo.GetInfoForInfoCode(adbc.InfoDriverVersion)
+		if v, ok := value.(string); ok && v != driverbase.UnknownVersion {
+			if formatted := strings.Join(strings.Fields(v), "-"); formatted != "" {
+				version = formatted
+			}
+		}
+	}
+	mode := schemaOwnershipValue(d.schemaOwnershipLive)
+	if d.foreignIndexesMode == "unmanaged" {
+		mode = "unmanaged"
+	}
+	identity := clientIdentity{version: version, mode: mode}
+	commands := identity.setInfo(false).commands()
+	opts.OnConnect = func(ctx context.Context, conn *goredis.Conn) error {
+		if err := requireModernConnection(ctx, conn); err != nil {
+			return err
+		}
+		return sendClientIdentity(ctx, conn, commands)
+	}
+	// Suppress go-redis's own announcement so only the ADBC identity is sent.
 	opts.DisableIdentity = true
 	// Snapshot leases, cleanup and statement lifetimes need their context
 	// deadlines enforced on socket I/O, independently of ordinary timeouts.
 	opts.ContextTimeoutEnabled = true
 	cfg := newClientConfig(opts)
+	cfg.identity = identity
 	cfg.direct = d.backend == "arrow"
 	cfg.clusterParams = params
 	if extra != nil {
@@ -182,6 +205,56 @@ func requireRESP3(ctx context.Context, conn *goredis.Conn) error {
 		return fmt.Errorf("RESP3 is required: HELLO 3 did not confirm protocol 3")
 	}
 	return nil
+}
+
+type clientIdentity struct {
+	version string
+	mode    string
+}
+
+type clientSetInfo struct {
+	LibName    string `json:"lib_name"`
+	LibVersion string `json:"lib_version"`
+}
+
+func (i clientIdentity) setInfo(direct bool) clientSetInfo {
+	transport := "go-redis"
+	if direct {
+		transport = "arrow"
+	}
+	return clientSetInfo{
+		LibName:    "adbc-redis(" + transport + "," + i.mode + ")",
+		LibVersion: i.version,
+	}
+}
+
+func (i clientSetInfo) commands() [][]string {
+	return [][]string{
+		{"CLIENT", "SETINFO", "LIB-NAME", i.LibName},
+		{"CLIENT", "SETINFO", "LIB-VER", i.LibVersion},
+	}
+}
+
+func sendClientIdentity(ctx context.Context, conn *goredis.Conn, identity [][]string) error {
+	replies, err := conn.Pipelined(ctx, func(pipe goredis.Pipeliner) error {
+		for _, args := range identity {
+			pipe.Do(ctx, args[0], args[1], args[2], args[3])
+		}
+		return nil
+	})
+	// A server refusal is harmless. Check every reply so a refusal cannot
+	// hide transport failure on a later command.
+	for _, reply := range replies {
+		if replyErr := reply.Err(); replyErr != nil {
+			if _, refused := replyErr.(goredis.Error); !refused {
+				return replyErr
+			}
+		}
+	}
+	if _, refused := err.(goredis.Error); refused {
+		return nil
+	}
+	return err
 }
 
 // parseURI parses a URI with go-redis: its single-endpoint options, and

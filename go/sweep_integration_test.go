@@ -363,7 +363,7 @@ func TestACLSweep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Protocol, opts.DisableIdentity = 3, true // match the driver's handshake
+	opts.Protocol, opts.DisableIdentity = 3, true // suppress go-redis metadata on this raw client
 	probe := newClient(newClientConfig(opts), a.cluster, timeouts{read: time.Minute, write: time.Minute})
 	defer probe.Close()
 	if a.raw.Exists(a.ctx, forbidden).Val() != 1 {

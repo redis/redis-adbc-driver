@@ -141,7 +141,7 @@ func TestTimeoutResolve(t *testing.T) {
 
 // Every URI parameter that go-redis parses reaches the cluster client, as
 // it does the single-endpoint client, under the driver's own settings
-// (credentials options, RESP3 by default, no CLIENT SETINFO, the timeouts).
+// (credentials options, RESP3 by default, and the timeouts).
 func TestClientURIOptions(t *testing.T) {
 	// URI parsing is independent of any integration fixture trust bundle.
 	t.Setenv("SSL_CERT_FILE", "")
@@ -160,7 +160,7 @@ func TestClientURIOptions(t *testing.T) {
 		"pool_fifo=true", "pool_size=7", "pool_timeout=9s", "min_idle_conns=1", "max_idle_conns=4",
 		"max_active_conns=8", "max_concurrent_dials=3",
 		"conn_max_idle_time=1m", "conn_max_lifetime=1h", "conn_max_lifetime_jitter=5m", "skip_verify=true",
-		// go-redis v9.24.0 parses these too; the driver overrides the last two.
+		// go-redis v9.24.0 parses these too. The ADBC driver supplies its own identity.
 		"conn_max_lifetime_reap_interval=10m", "pipeline_min_idle_conns=2", "auth_empty_password=true",
 		"context_timeout_enabled=false", "disable_identity=false",
 	}, "&")}

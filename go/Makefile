@@ -21,7 +21,8 @@ else
 	EXT := so
 endif
 
-VERSION ?= v0.1.0
+VERSION ?= $(shell git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || printf '%s' v0.0.0-dev)
+export VERSION
 # Full snapshot/feature race selections exceed Go's ten-minute package default.
 # Keep individual statement/cancellation deadlines in their tests unchanged.
 GO_TEST_TIMEOUT ?= 30m
@@ -34,13 +35,19 @@ export REDIS_URI SSL_CERT_FILE
 LIB := build/libadbc_driver_redis.$(EXT)
 CUDA_SOURCES := $(wildcard internal/cuda/*.go internal/cuda/*.c internal/cuda/*.h)
 ADBC_CLI := build/redis-adbc
+VERSION_STAMP := build/.driver-version
 LDFLAGS := -s -w -X github.com/adbc-drivers/driverbase-go/driverbase.infoDriverVersion=$(VERSION)
 
 .PHONY: check-test-env build adbc-cli test test-software test-flex-uri validate acceptance clean redis-up redis-down redis-oss-up pgdiff pgdiff-test
 
 build: $(LIB)
 
-$(LIB): $(wildcard *.go internal/tlstrust/*.go) $(wildcard pkg/*.go) $(wildcard pkg/*.c) $(wildcard pkg/*.h) $(CUDA_SOURCES) go.mod go.sum
+.PHONY: force-driver-version
+$(VERSION_STAMP): force-driver-version
+	@mkdir -p build
+	@printf '%s\n' "$$VERSION" | cmp -s - "$@" || printf '%s\n' "$$VERSION" > "$@"
+
+$(LIB): $(wildcard *.go internal/tlstrust/*.go) $(wildcard pkg/*.go) $(wildcard pkg/*.c) $(wildcard pkg/*.h) $(CUDA_SOURCES) go.mod go.sum $(VERSION_STAMP)
 	mkdir -p build
 	CGO_ENABLED=1 go build -buildmode=c-shared -tags driverlib -ldflags "$(LDFLAGS)" -o $@ ./pkg
 
@@ -49,7 +56,7 @@ $(LIB): $(wildcard *.go internal/tlstrust/*.go) $(wildcard pkg/*.go) $(wildcard 
 # It links the driver as a Go library, so it needs no cgo.
 adbc-cli: $(ADBC_CLI)
 
-$(ADBC_CLI): $(wildcard *.go internal/tlstrust/*.go) $(wildcard cmd/redis-adbc/*.go) $(CUDA_SOURCES) go.mod go.sum
+$(ADBC_CLI): $(wildcard *.go internal/tlstrust/*.go) $(wildcard cmd/redis-adbc/*.go) $(CUDA_SOURCES) go.mod go.sum $(VERSION_STAMP)
 	mkdir -p build
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $@ ./cmd/redis-adbc
 

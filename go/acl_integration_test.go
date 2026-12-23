@@ -47,7 +47,7 @@ import (
 // The ACL rules the driver reference documents, by feature.
 var (
 	aclBaseCommands = []string{
-		"+ping", "+info", "+command|info",
+		"+ping", "+info", "+client|setinfo", "+command|info",
 		"+ft._list", "+ft.create", "+ft.alter", "+ft.info", "+ft.dropindex", "+ft.aggregate", "+ft.cursor", "+ft.search", "+ft.profile",
 		"+get", "+set", "+del", "+exists", "+incrby",
 		"+hset", "+hget", "+hmget", "+hgetall", "+hdel", "+hincrby", "+hexists",
@@ -59,7 +59,7 @@ var (
 	}
 	aclClusterCommands = []string{"+cluster|shards", "+cluster|slots", "+command"}
 	aclReadOnly        = []string{
-		"+ping", "+info",
+		"+ping", "+info", "+client|setinfo",
 		"+ft._list", "+ft.info", "+ft.aggregate", "+ft.cursor", "+ft.search", "+ft.profile",
 		"+get", "+exists", "+hget", "+hmget", "+hgetall", "+sscan", "+sismember", "+zmscore",
 	}
@@ -637,7 +637,7 @@ func TestACLExecAbort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Protocol, opts.DisableIdentity = 3, true // the driver's default
+	opts.Protocol, opts.DisableIdentity = 3, true // suppress go-redis metadata on this raw client
 	client := newClient(newClientConfig(opts), a.cluster, timeouts{read: time.Minute, write: time.Minute})
 	defer client.Close()
 	_, inspectCtx, inspectPin := a.inspectionSnapshot(a.raw)
@@ -686,7 +686,7 @@ func TestACLSearchCommandsAndKeys(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		opts.Protocol, opts.DisableIdentity = 3, true // the driver's default
+		opts.Protocol, opts.DisableIdentity = 3, true // suppress go-redis metadata on this raw client
 		c := newClient(newClientConfig(opts), a.cluster, timeouts{read: time.Minute, write: time.Minute})
 		t.Cleanup(func() { _ = c.Close() })
 		return &store{client: c}

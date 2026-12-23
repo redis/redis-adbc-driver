@@ -16,6 +16,7 @@ package redis
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
@@ -109,6 +110,13 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 	}
 	if key == OptionStringBackend {
 		return backendName(c.directArrowBackend()), nil
+	}
+	if key == OptionStringClientSetInfo {
+		if c.clientCfg == nil || c.clientCfg.identity.version == "" {
+			return "{}", nil
+		}
+		value, err := json.Marshal(c.clientCfg.identity.setInfo(c.directArrowBackend()))
+		return string(value), err
 	}
 	if key == OptionStringArrowProfile {
 		return arrowProfileName(c.store.standardArrowProfile), nil
@@ -345,7 +353,7 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		}
 		c.sess.setDefaultZone(tz)
 		return nil
-	case OptionStringTemporaryObjects:
+	case OptionStringTemporaryObjects, OptionStringClientSetInfo:
 		return errorf(adbc.StatusInvalidArgument, "%s is read-only", key)
 	}
 	return c.ConnectionImplBase.SetOption(ctx, key, value)

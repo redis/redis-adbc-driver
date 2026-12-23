@@ -98,6 +98,9 @@ const (
 	// RESP3 with module-backed scans and eligible packed source HASH inserts).
 	OptionStringBackend = "adbc.redis.backend"
 
+	// OptionStringClientSetInfo reports the CLIENT SETINFO values for the selected transport.
+	OptionStringClientSetInfo = "adbc.redis.client_setinfo"
+
 	// OptionStringArrowInfo reports the selected module's ARROW.INFO response.
 	OptionStringArrowInfo = "adbc.redis.arrow_info"
 

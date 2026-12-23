@@ -74,7 +74,12 @@ for invalid arguments. Without a URI it runs offline. `--offline` ignores
 shell history/process arguments. Raw native errors and URI values are not printed.
 Online checks open a normal driver connection, including its metadata setup and
 recovery, then fetch and validate `SELECT 1`; they do not explicitly create tables
-or ingest sample rows. Read/write timeouts are set to five seconds per command;
+or ingest sample rows. The output reports the selected transport (Arrow or
+go-redis) and the `CLIENT SETINFO` values sent for that transport. The library
+name also carries the configured table mode (`managed`, `unmanaged`, or `live`). Redis may
+refuse this metadata, so the output reports the values sent even without
+`+client|setinfo`. Manifest checks report the transport and identity separately
+for each driver they load. Read/write timeouts are set to five seconds per command;
 connection retries and URI settings can make the total run longer. A successful
 plaintext connection does not test TLS. Use your actual `rediss://` endpoint to
 check TLS, leaving certificate verification enabled.
