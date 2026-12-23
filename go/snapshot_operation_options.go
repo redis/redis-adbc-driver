@@ -268,6 +268,9 @@ func (s *statementImpl) operationOption(ctx context.Context, key string) (string
 
 func (s *statementImpl) executeOperationAction(ctx context.Context) (int64, error) {
 	if s.conn.sess.inBlock.Load() && (s.operationAction == "resume" || s.operationAction == "undo") {
+		if s.conn.sess.visibleTransactionModes(false).readOnly() {
+			return -1, readOnlyTransactionError()
+		}
 		return -1, sqlBlockWriteUnsupported()
 	}
 	if s.conn.store.hasSharedReadView() {

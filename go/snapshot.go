@@ -1546,7 +1546,7 @@ func (s *store) publishPreparedSnapshot(ctx context.Context, pin *snapshotPin, i
 	}
 	scope := snapshotOf(ctx)
 	n, err := s.snapshotControl(ctx, operation, pin.token, id, pin.root, "", scope.tempDead, "", scope.compactionUpdates, scope.undoPublication).Int()
-	if err == nil && n == 0 {
+	if err == nil && n == 0 && sqlTransactionModes(ctx).isolation != isolationSerializable {
 		n, err = s.rebaseSnapshotPublication(ctx, pin, id, operation)
 	}
 	if err != nil {

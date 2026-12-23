@@ -131,8 +131,8 @@ func (c *connectionImpl) prepareReadSnapshotBinding(key, value string) (time.Dur
 	if s.sharedView != nil || s.sharedAcquiring {
 		return 0, errorf(adbc.StatusInvalidState, "release the bound read snapshot before acquiring or changing retention")
 	}
-	if key == OptionStringReadSnapshotAction && c.sess.adbcTransactionActive() {
-		return 0, errorf(adbc.StatusInvalidState, "shared read snapshots require ADBC autocommit")
+	if key == OptionStringReadSnapshotAction && c.sess.inBlock.Load() {
+		return 0, errorf(adbc.StatusInvalidState, "end the transaction before acquiring a shared read snapshot")
 	}
 	if key == OptionIntReadSnapshotRetention {
 		ms, err := strconv.ParseInt(value, 10, 64)

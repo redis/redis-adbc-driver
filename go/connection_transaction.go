@@ -37,9 +37,7 @@ func (c *connectionImpl) SetAutocommit(ctx context.Context, enabled bool) error 
 	}
 
 	store := c.store
-	schema := s.currentSchema()
-	if !store.snapshots || c.readerOnly || store.restrictedReader || store.schemaOwnershipLive ||
-		schema == liveSchema || schema == foreignSchema || schema == unmanagedSchema {
+	if c.readerOnly || !supportsManagedTransactionModes(store, s.currentSchema()) {
 		s.blockMu.Unlock()
 		return errorf(adbc.StatusNotImplemented, "disabling autocommit requires a managed table connection")
 	}
@@ -49,6 +47,7 @@ func (c *connectionImpl) SetAutocommit(ctx context.Context, enabled bool) error 
 	if store.sharedView != nil || store.sharedAcquiring {
 		return errorf(adbc.StatusInvalidState, "release the shared read snapshot before disabling ADBC autocommit")
 	}
+	s.blockModes = s.defaultModes
 	s.adbcManual.Store(true)
 	s.inBlock.Store(true)
 	return nil
