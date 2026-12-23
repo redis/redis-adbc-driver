@@ -57,7 +57,8 @@ README performance coverage and comparison rules are recorded in [AGENTS.md](AGE
   reused. Preserve rename/rekey recovery and external HASH ownership rules.
 - Managed writes outside SQL `BEGIN` publish per statement. SQL blocks can
   stage ordinary DML against multiple permanent managed tables and publish it
-  together at `COMMIT` after checking the original versions. ADBC uses autocommit.
+  together after checking the original versions. Managed connections can use
+  ADBC manual transactions with the same workspace and publication rules.
 - Search is required. "Flex" means Flex v2 with Search on disk
   (`search_on_bigstore`). Connections detect it with a one-shot SORTABLE probe
   (`adbc.redis.flex=auto`; `true`/`false` force a mode) and use Flex mode, the

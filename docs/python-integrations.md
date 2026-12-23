@@ -68,8 +68,10 @@ print(pl.read_database_uri("SELECT 1 AS one", "redis://localhost:6379/0", engine
 ```
 
 `adbc_driver_rediss.dbapi` is the TLS alias for URI-based clients. It preserves
-TLS certificate verification. `autocommit=True` is the default; `False` raises
-`NotSupportedError` immediately. The low-level `adbc_driver_redis.connect`
+TLS certificate verification. `autocommit=True` is the default. Pass
+`autocommit=False` with managed schema ownership to use
+[ADBC manual transactions](snapshots.md#adbc-manual-transactions).
+The low-level `adbc_driver_redis.connect`
 returns an owned `AdbcDatabase`, rather than a DB-API connection. Database and
 statement option enums are available in `adbc_driver_redis`.
 

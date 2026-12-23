@@ -4458,7 +4458,8 @@ for that array element).
 
 ### Transactions, limitations, and types
 
-- Transactions and settings. SQL `BEGIN` supports
+- Transactions and settings. Managed connections support
+  [ADBC manual transactions](snapshots.md#adbc-manual-transactions). SQL `BEGIN` supports
   [managed SQL blocks](snapshots.md#managed-sql-blocks).
   - **Managed block control.** `BEGIN [WORK | TRANSACTION]
     [mode, …]`, `START TRANSACTION [mode, …]`, `COMMIT [WORK | TRANSACTION]
@@ -5605,7 +5606,8 @@ with dbapi.connect("redis://localhost:6379/0") as conn:
         print(cur.fetch_arrow_table())
 ```
 
-Connections default to `autocommit=True`. The ADBC autocommit option must remain enabled.
+Connections default to `autocommit=True`. Managed connections can opt into
+[ADBC manual transactions](snapshots.md#adbc-manual-transactions).
 Use `adbc-driver-redis[dagster]` for the Dagster IO manager. Wheels support
 Linux x86-64/ARM64 (glibc 2.28 or later) and macOS ARM64 (15 or later).
 Release wheels are also attached to GitHub releases. Source checkout installation, Polars URI
@@ -5688,8 +5690,10 @@ locally. `redis_adbc_scan` accepts exactly one SELECT; the extension provides no
 ATTACH, writes or ingestion API. See the [native build and behavior guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md).
 
 Use Query.Farm's separate `adbc_scanner` extension, which loads this driver at
-runtime, for attached catalogs and Arrow bulk loading. Current builds support attached-table autocommit writes; explicit
-transactions remain unsupported. Use `r.public.t` for schema-qualified access.
+runtime, for attached catalogs and Arrow bulk loading. Use `r.public.t` for
+schema-qualified access. The scanner's `adbc_execute` can send managed SQL DML
+through its explicit transaction connection. Use `adbc_insert` outside an
+explicit transaction for Arrow ingestion.
 See [tested examples, telemetry opt-out, filter behavior and version caveats](../docs/duckdb.md),
 and [Choose an extension](../docs/duckdb.md#choose-an-extension) for how the two differ.
 Columnar's separate `adbc` extension remains untested.
@@ -5725,8 +5729,8 @@ strings and identifiers (`U&'...'`, `U&"..."`) support `UESCAPE`. Invalid UTF-8
 or NUL in decoded strings raises `22021`. Boolean tests accept `IS [NOT]
 TRUE/FALSE/UNKNOWN`; `ISNULL` and `NOTNULL` are postfix null tests.
 
-The ADBC autocommit option accepts `true` as a no-op. Setting `false` reports
-that transactions are not implemented. Large LIMIT/OFFSET values fall back
+The ADBC autocommit option accepts `false` on managed connections and defaults
+to `true`. Large LIMIT/OFFSET values fall back
 to cursor pagination when their arguments exceed Redis Search's caps. A
 lowered total aggregate cap uses bounded Search row-ID ranges for eligible
 managed, row-local reads in insertion/ascending internal-ID order. Other plans

@@ -33,6 +33,9 @@ type incrementalPartitions struct {
 }
 
 func (s *statementImpl) ExecutePartitions(ctx context.Context) (*arrow.Schema, adbc.Partitions, int64, error) {
+	if s.conn.sess.adbcTransactionActive() {
+		return nil, adbc.Partitions{}, -1, errorf(adbc.StatusNotImplemented, "partition execution requires ADBC autocommit")
+	}
 	if s.scanWithArrow {
 		return nil, adbc.Partitions{}, -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires ExecuteQuery")
 	}

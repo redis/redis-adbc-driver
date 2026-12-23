@@ -16,8 +16,8 @@ package redis
 
 // Transaction control and session settings.
 //
-// ADBC uses autocommit. Explicit SQL blocks can stage managed writes for
-// publication together. SQL transaction control and SET work as follows.
+// ADBC defaults to autocommit. ADBC manual transactions and explicit SQL
+// blocks can stage managed writes for publication together.
 //
 //   - BEGIN and START TRANSACTION delimit a connection-local SQL block.
 //     COMMIT publishes staged managed writes, ROLLBACK discards them, and
@@ -414,6 +414,7 @@ type session struct {
 	vals            map[string]paramValue
 	local           map[string]paramValue
 	inBlock         atomic.Bool
+	adbcManual      atomic.Bool
 	blockMu         sync.Mutex
 	blockBusy       bool
 	blockFailed     bool
@@ -427,6 +428,10 @@ type session struct {
 
 func newSession(schema string) *session {
 	return &session{defaultSchema: schema, defaultZone: utcParam, vals: map[string]paramValue{}, user: "default"}
+}
+
+func (s *session) adbcTransactionActive() bool {
+	return s != nil && s.adbcManual.Load()
 }
 
 // zone is the session time zone.
@@ -534,6 +539,13 @@ func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (str
 		s.blockMu.Unlock()
 		return "", errorf(adbc.StatusInvalidState, "%s AND CHAIN can only be used in transaction blocks", st.Word)
 	}
+	handle, err := s.finishBlock(ctx, st.Kind, st.Chain, false)
+	e.schema = catalogSchema(s.currentCatalog(), s.currentSchema())
+	return handle, err
+}
+
+// finishBlock takes ownership of the current workspace and unlocks blockMu.
+func (s *session) finishBlock(ctx context.Context, kind TxnKind, chain, enableAutocommit bool) (string, error) {
 	w, failed, checkpoints := s.blockWorkspace, s.blockFailed, s.blockSavepoints
 	s.blockBusy = true
 	s.blockWorkspace = nil
@@ -542,11 +554,11 @@ func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (str
 	defer discardSQLSavepoints(checkpoints, w, nil)
 	var handle string
 	var err error
-	if st.Kind == TxnCommit && !failed {
+	if kind == TxnCommit && !failed {
 		handle, err = w.commit(ctx, s)
 	} else {
 		w.discard()
-		if st.Kind == TxnCommit {
+		if kind == TxnCommit {
 			err = errorf(adbc.StatusInvalidState, "the SQL block failed and was discarded")
 		}
 	}
@@ -554,9 +566,11 @@ func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (str
 	s.blockFailed = false
 	s.blockBusy = false
 	s.endTransaction()
-	s.inBlock.Store(st.Chain && err == nil && !s.blockClosed)
+	if enableAutocommit && err == nil {
+		s.adbcManual.Store(false)
+	}
+	s.inBlock.Store(!s.blockClosed && (s.adbcManual.Load() || chain && err == nil))
 	s.blockMu.Unlock()
-	e.schema = catalogSchema(s.currentCatalog(), s.currentSchema())
 	return handle, err
 }
 

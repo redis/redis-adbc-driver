@@ -22,9 +22,54 @@ def test_dbapi_and_polars(uri):
     assert connect is dbapi.connect
 
 
-def test_autocommit_rejected():
-    with pytest.raises(manager.NotSupportedError, match="autocommit=True"):
-        dbapi.connect("redis://localhost:1/0", autocommit=False, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"})
+def test_manual_transactions_rejected_for_live_connections(uri):
+    with pytest.raises(manager.NotSupportedError, match="requires a managed table connection"):
+        dbapi.connect(uri, autocommit=False)
+
+
+def test_managed_manual_transaction(uri, connection):
+    from uuid import uuid4
+
+    first = "it_transaction_a_" + uuid4().hex
+    second = "it_transaction_b_" + uuid4().hex
+    managed = {
+        "adbc.redis.schema_ownership": "managed",
+        "adbc.redis.default_schema": "public",
+        "adbc.redis.live_tables": "false",
+    }
+    with connection.cursor() as peer:
+        try:
+            for table in (first, second):
+                peer.execute(f"CREATE TABLE {table} (v INTEGER)")
+                peer.execute(f"INSERT INTO {table} VALUES (1)")
+            with dbapi.connect(uri, db_kwargs=managed, autocommit=False) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(f"UPDATE {first} SET v=2")
+                    cur.execute(f"UPDATE {second} SET v=3")
+                    query = f"SELECT a.v,b.v FROM {first} a CROSS JOIN {second} b"
+                    peer.execute(query)
+                    assert peer.fetchone() == (1, 1)
+                    conn.commit()
+                    peer.execute(query)
+                    assert peer.fetchone() == (2, 3)
+
+                    cur.execute(f"UPDATE {first} SET v=4")
+                    cur.execute(f"UPDATE {second} SET v=5")
+                    peer.execute(f"UPDATE {second} SET v=6")
+                    with pytest.raises(manager.Error) as conflict:
+                        conn.commit()
+                    assert conflict.value.sqlstate == "40001"
+                    peer.execute(query)
+                    assert peer.fetchone() == (2, 6)
+
+                    cur.execute(f"UPDATE {first} SET v=7")
+                    cur.execute(f"UPDATE {second} SET v=8")
+                    conn.rollback()
+                    peer.execute(query)
+                    assert peer.fetchone() == (2, 6)
+        finally:
+            for table in (first, second):
+                peer.execute(f"DROP TABLE IF EXISTS {table}")
 
 
 def test_manifest_discovery(uri, tmp_path, monkeypatch):
