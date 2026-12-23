@@ -35,6 +35,7 @@ func asAdbc(err error, target *adbc.Error) bool { return errors.As(err, target) 
 type statementImpl struct {
 	statementTimeout                 *time.Duration
 	operationAction, operationHandle string
+	undoHandle                       string
 	operationRetention               time.Duration
 	executionBackend                 string
 	cudaDevice                       int
@@ -105,6 +106,8 @@ func (s *statementImpl) GetOption(ctx context.Context, key string) (string, erro
 	switch key {
 	case OptionStringOperationAction, OptionStringOperationHandle, OptionStringOperationStatus, OptionIntOperationRetention:
 		return s.operationOption(ctx, key)
+	case OptionStringUndoHandle:
+		return s.undoHandle, nil
 	}
 	switch key {
 	case OptionStringStatementTimeout:
@@ -365,13 +368,13 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		return nil
 	case OptionStringOperationAction:
 		switch val {
-		case "", "prepare", "status", "resume", "abort":
+		case "", "prepare", "status", "resume", "abort", "commit_with_undo", "undo":
 			s.operationAction = val
 			return nil
 		}
-		return errorf(adbc.StatusInvalidArgument, "operation_action must be prepare, status, resume, abort or empty")
+		return errorf(adbc.StatusInvalidArgument, "operation_action must be prepare, status, resume, abort, commit_with_undo, undo or empty")
 	case OptionStringOperationHandle:
-		if val != "" && !snapshotMetadataID(val) {
+		if val != "" && !snapshotMetadataID(val) && !validRollingUndoHandle(val) {
 			return errorf(adbc.StatusInvalidArgument, "invalid operation handle")
 		}
 		s.operationHandle = val
@@ -384,6 +387,8 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		return s.SetOptionInt(ctx, key, value)
 	case OptionStringOperationStatus:
 		return errorf(adbc.StatusInvalidArgument, "operation status is read-only")
+	case OptionStringUndoHandle:
+		return errorf(adbc.StatusInvalidArgument, "undo handle is read-only")
 	case OptionStringExecutionBackend, OptionIntCUDADevice:
 		return s.setGPUOption(key, val)
 	case OptionStringStreamRequired:
@@ -760,15 +765,34 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	}
 	// Preserve a Close cause on context-canceled command failures without
 	// replacing unknown-outcome errors or downgrading a successful publication.
-	defer func() { resultErr = executionCloseError(ctx, resultErr) }()
+	defer func() {
+		resultErr = executionCloseError(ctx, resultErr)
+		if resultErr != nil {
+			s.conn.sess.failSQLBlock()
+		}
+	}()
 	ctx = s.conn.packedHashWritesContext(s.statementTimeoutContext(ctx))
 	parsed, err := s.parse()
 	if err != nil {
 		return execResult{}, err
 	}
+	request := snapshotOperationRequestOf(ctx)
+	if request != nil && request.Undo {
+		if len(parsed) != 1 || dmlTarget(parsed[0].Stmt) == nil {
+			return execResult{}, snapshotUndoUnsupported()
+		}
+		for _, cte := range statementWith(parsed[0].Stmt) {
+			if cte.Statement != nil {
+				return execResult{}, snapshotUndoUnsupported()
+			}
+		}
+	}
 	var selectStatement bool
 	if len(parsed) == 1 {
 		_, selectStatement = parsed[0].Stmt.(*SelectStmt)
+	}
+	if request == nil && !selectStatement {
+		ctx = context.WithValue(ctx, rollingUndoHandleKey{}, &s.undoHandle)
 	}
 	if s.scanWithArrow && !selectStatement {
 		return execResult{}, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires one SQL SELECT")
@@ -932,6 +956,7 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 }
 
 func (s *statementImpl) ExecuteQuery(ctx context.Context) (reader array.RecordReader, count int64, resultErr error) {
+	s.undoHandle = ""
 	if s.operationAction != "" {
 		return nil, -1, errorf(adbc.StatusInvalidState, "operation actions require ExecuteUpdate")
 	}
@@ -1019,6 +1044,7 @@ func (s *statementImpl) executeQuery(ctx context.Context) (array.RecordReader, i
 }
 
 func (s *statementImpl) ExecuteUpdate(ctx context.Context) (count int64, resultErr error) {
+	s.undoHandle = ""
 	if s.scanWithArrow {
 		return -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires ExecuteQuery")
 	}
@@ -1038,15 +1064,19 @@ func (s *statementImpl) ExecuteUpdate(ctx context.Context) (count int64, resultE
 	if s.arrowSearch != nil {
 		return -1, errorf(adbc.StatusInvalidState, "ARROW.SEARCH requires ExecuteQuery")
 	}
-	if s.operationAction != "" && s.operationAction != "prepare" {
+	if s.operationAction != "" && s.operationAction != "prepare" && s.operationAction != "commit_with_undo" {
 		return s.executeOperationAction(ctx)
 	}
-	if s.operationAction == "prepare" {
+	if s.operationAction == "prepare" || s.operationAction == "commit_with_undo" {
+		undo := s.operationAction == "commit_with_undo"
+		if undo && !s.conn.store.snapshots {
+			return -1, snapshotUndoUnsupported()
+		}
 		if s.substrait != nil || s.ipc.active() {
 			return -1, errorf(adbc.StatusNotImplemented, "operation preparation requires SQL or bound Arrow ingestion")
 		}
 		s.operationHandle = ""
-		request := &snapshotOperationRequest{Retention: s.operationRetention}
+		request := &snapshotOperationRequest{Retention: s.operationRetention, Undo: undo}
 		ctx = context.WithValue(ctx, snapshotOperationRequestKey{}, request)
 		defer func() { s.operationHandle = request.Handle; resultErr = operationError(request.Handle, resultErr) }()
 	}

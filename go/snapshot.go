@@ -45,6 +45,9 @@ type snapshotScope struct {
 	partition           bool // read scope acquired for a partition; query-only optimizers may exclude it
 	operation           bool // explicit retained operation; durable control admission applies
 	compactionUpdates   string
+	undoPublication     string
+	undoTarget          string
+	undoReturning       []SelectItem
 	store               *store
 	metadataMu          sync.Mutex
 	metadata            snapshotMetadataState
@@ -78,7 +81,7 @@ func snapshotID() string                    { return strings.ReplaceAll(uuid.New
 // The bounded catalog contains at most 16 generations and 128 live pins. Redis
 // TIME governs leases. Root acquisition and pin creation, publication/outcome,
 // and reclamation claims each have one metadata-slot linearization point.
-const snapshotControl = snapshotDataEdges + snapshotReaderLua + snapshotMetadataPublicationProof + snapshotImportCaptureProof + `
+const snapshotControl = snapshotDataEdges + snapshotReaderLua + snapshotMetadataPublicationProof + snapshotImportCaptureProof + snapshotRollingUndoLua + `
 local k = KEYS[1]
 local controlN = tonumber(ARGV[8]) or #KEYS
 local graph, dataqueue = KEYS[controlN-3], KEYS[controlN-2]
@@ -498,12 +501,48 @@ elseif op == 'publish' or op == 'publish_compaction' or op == 'publish_temp' the
     if KEYS[controlN-4]~='` + snapshotPrefix + `metadata:root:'..merge.id then return redis.error_reply('invalid snapshot merge map') end
   end
   if redis.call('HGET', k, 'root') ~= expected then return 0 end
+  local undo=ARGV[10] and ARGV[10]~='' and cjson.decode(ARGV[10])
+  local undo_pin
+  if undo then
+    if op~='publish' or w.operation or (merge and merge.append) then return redis.error_reply('invalid undo publication') end
+    if undo.handle then
+      if not reader_hex(undo.handle,32) then return redis.error_reply('invalid undo handle') end
+      local saved=redis.call('HGET',k,'p:'..undo.handle)
+      if not saved then return -6 end
+      local previous=cjson.decode(saved)
+      if not previous.undo or previous.expires<=now then return -6 end
+      if not redis.acl_check_cmd('HDEL',k,'p:'..undo.handle) then return redis.error_reply('NOPERM undo requires pin retirement') end
+    else
+      local ttl=undo.ttl_ms
+      if type(ttl)~='number' or ttl<120000 or ttl>86400000 or ttl%1~=0 or type(undo.schema)~='string' or type(undo.table)~='string' or
+         not reader_hex(undo.slot,2) or type(undo.key)~='string' or string.sub(undo.key,1,6)~='table:' or
+         redis.call('HEXISTS',k,'p:'..id)~=0 then return redis.error_reply('invalid undo retention') end
+      if pins>=128 then return redis.error_reply('snapshot reader limit (128) reached') end
+      undo_pin=cjson.encode({root=base,expires=now+ttl,undo=true,schema=undo.schema,table=undo.table,key=undo.key,slot=undo.slot,version=id})
+    end
+  end
   if op == 'publish_temp' and redis.call('EXISTS',KEYS[4]) ~= 0 then return -4 end
+  local compacted_undo={}
   if op == 'publish_compaction' then
+    local compacted={}
+    for _,update in ipairs(queueupdates) do compacted[update.key]=true end
+    local function value_owner(map,pin)
+      local bucket=redis.call('HGET',map,pin.slot)
+      if bucket then return redis.call('HGET','` + snapshotPrefix + `metadata:bucket:'..bucket..':'..pin.slot,pin.key) end
+    end
     for n=1,#entries,2 do
       if string.sub(entries[n],1,2) == 'p:' then
         local pin = cjson.decode(entries[n+1])
         if pin.writing and pin.expires > now then return 0 end
+        -- A compaction changes the physical descriptor without changing data.
+        -- Advance undo fences only from the exact descriptor being compacted.
+        if pin.undo and pin.expires>now and compacted[pin.key] and
+           value_owner('` + snapshotPrefix + `metadata:root:'..expected,pin)==pin.version then
+          local next_version=value_owner(merge and KEYS[controlN-4] or KEYS[3],pin)
+          if not next_version then return redis.error_reply('missing compacted undo descriptor') end
+          pin.version=next_version
+          table.insert(compacted_undo,entries[n]);table.insert(compacted_undo,cjson.encode(pin))
+        end
       end
       if string.sub(entries[n],1,2) == 'w:' and entries[n] ~= 'w:'..id then
         local other = cjson.decode(entries[n+1])
@@ -511,6 +550,7 @@ elseif op == 'publish' or op == 'publish_compaction' or op == 'publish_temp' the
       end
     end
   end
+  local undo_updates=plan_rolling_undo(graph,op,id,expected,merge and KEYS[controlN-4] or KEYS[3],queueupdates)
   local refs = cjson.decode(redis.call('HGET',k,'r:'..id) or '[]')
   data_live(graph,refs)
   data_releasable(graph,refs)
@@ -553,7 +593,14 @@ elseif op == 'publish' or op == 'publish_compaction' or op == 'publish_temp' the
     -- that installs the new root, rather than a later best-effort job update.
     redis.call('HSET',k,'root',id,'w:'..id,committed,'r:'..id,'[]','o:'..id,terminal)
     redis.call('DEL','` + snapshotPrefix + `operation:'..id)
-  else redis.call('HSET',k,'root',published,'w:'..id,committed,'r:'..id,'[]') end
+  elseif undo_pin then
+    redis.call('HSET',k,'root',published,'w:'..id,committed,'r:'..id,'[]','p:'..id,undo_pin)
+  else
+    redis.call('HSET',k,'root',published,'w:'..id,committed,'r:'..id,'[]')
+    if undo then redis.call('HDEL',k,'p:'..undo.handle) end
+    if #compacted_undo>0 then redis.call('HSET',k,unpack(compacted_undo)) end
+  end
+  apply_rolling_undo(graph,undo_updates)
   data_release(graph,dataqueue,refs)
   for _,update in ipairs(queueupdates) do
     if update.candidate then
@@ -668,6 +715,10 @@ func (s *store) snapshotControl(ctx context.Context, op, token, id, base string,
 		return s.controlScript.run(ctx, s.client, keys, op, token, id, base, snapshotLease.Milliseconds(), arg, updates, len(keys), 0)
 	}
 	controlN := len(keys)
+	undo := ""
+	if len(extra) > 4 {
+		undo = extra[4]
+	}
 	for attempt := 0; attempt < 8; attempt++ {
 		if err := ctx.Err(); err != nil {
 			cmd := goredis.NewCmd(ctx)
@@ -681,7 +732,11 @@ func (s *store) snapshotControl(ctx context.Context, op, token, id, base string,
 			return cmd
 		}
 		allKeys := append(append([]any(nil), keys...), directory...)
-		cmd := s.controlScript.run(ctx, s.client, allKeys, op, token, id, base, snapshotLease.Milliseconds(), arg, updates, controlN, len(directory)-1)
+		args := []any{op, token, id, base, snapshotLease.Milliseconds(), arg, updates, controlN, len(directory) - 1}
+		if undo != "" {
+			args = append(args, undo)
+		}
+		cmd := s.controlScript.run(ctx, s.client, allKeys, args...)
 		if cmd.Err() == nil || !snapshotNativeRefusal(cmd.Err(), "reader namespace changed before mutation") {
 			return cmd
 		}
@@ -733,6 +788,10 @@ func (s *store) acquireSnapshot(ctx context.Context, writing ...bool) (context.C
 }
 
 func (s *store) acquireSnapshotMode(ctx context.Context, reap bool, writing ...bool) (context.Context, *snapshotPin, error) {
+	return s.acquireSnapshotWithLifetime(ctx, ctx, reap, writing...)
+}
+
+func (s *store) acquireSnapshotWithLifetime(ctx, lifetime context.Context, reap bool, writing ...bool) (context.Context, *snapshotPin, error) {
 	if s == nil || !s.snapshots || snapshotOf(ctx) != nil {
 		return ctx, nil, nil
 	}
@@ -744,7 +803,7 @@ func (s *store) acquireSnapshotMode(ctx context.Context, reap bool, writing ...b
 		// unchanged and still use the same durable ownership checks.
 		s.reapSnapshot(ctx)
 	}
-	p := &snapshotPin{ctx: ctx, store: s, token: snapshotID(), stop: make(chan struct{}), done: make(chan struct{})}
+	p := &snapshotPin{ctx: lifetime, store: s, token: snapshotID(), stop: make(chan struct{}), done: make(chan struct{})}
 	mode := ""
 	if len(writing) > 0 && writing[0] {
 		mode = "write"
@@ -1457,7 +1516,8 @@ func (s *store) publishPreparedSnapshot(ctx context.Context, pin *snapshotPin, i
 	if snapshotOf(ctx).tempDead != "" {
 		operation = "publish_temp"
 	}
-	n, err := s.snapshotControl(ctx, operation, pin.token, id, pin.root, "", snapshotOf(ctx).tempDead, "", snapshotOf(ctx).compactionUpdates).Int()
+	scope := snapshotOf(ctx)
+	n, err := s.snapshotControl(ctx, operation, pin.token, id, pin.root, "", scope.tempDead, "", scope.compactionUpdates, scope.undoPublication).Int()
 	if err == nil && n == 0 {
 		n, err = s.rebaseSnapshotPublication(ctx, pin, id, operation)
 	}
@@ -1480,6 +1540,9 @@ func (s *store) publishPreparedSnapshot(ctx context.Context, pin *snapshotPin, i
 	}
 	if n == -4 {
 		return errOwnerAlive
+	}
+	if n == -6 {
+		return undoUnavailable()
 	}
 	if n != 1 {
 		// The refusal is definite: nothing was published. A caller stop makes
@@ -2010,16 +2073,11 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 		return execResult{}, errorf(adbc.StatusNotImplemented, "operation preparation requires a write statement")
 	}
 
-	var target *TableName
-	switch stmt := ps.Stmt.(type) {
-	case *InsertStmt:
-		target = &stmt.Table
-	case *UpdateStmt:
-		target = &stmt.Table
-	case *DeleteStmt:
-		target = &stmt.Table
-	case *MergeStmt:
-		target = &stmt.Table
+	target := dmlTarget(ps.Stmt)
+	request := snapshotOperationRequestOf(ctx)
+	undoReturning := undoReturningList(ps.Stmt)
+	if len(undoReturning) > 0 && request != nil {
+		return execResult{}, undoReturningUnsupported()
 	}
 	ctx, cancel := statementOperationContext(ctx, e.sess)
 	var sctx context.Context
@@ -2052,6 +2110,12 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 	if err := e.store.refreshSnapshotTemp(sctx); err != nil {
 		return execResult{}, err
 	}
+	if request != nil && request.Undo && !snapshotUndoEligible(targetMeta) {
+		return execResult{}, snapshotUndoUnsupported()
+	}
+	if len(undoReturning) > 0 && !snapshotUndoEligible(targetMeta) {
+		return execResult{}, undoReturningUnsupported()
+	}
 	if targetMeta != nil {
 		if targetMeta.Unmanaged {
 			if snapshotOperationRequestOf(sctx) != nil {
@@ -2081,6 +2145,7 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 		if err != nil {
 			return execResult{}, err
 		}
+		snapshotOf(sctx).undoReturning = undoReturning
 		defer func(writePin *snapshotPin, workID string) {
 			// A confirmed commit already retired private ownership. Abort is a
 			// server no-op for committed work, so reserve it for unsuccessful
@@ -2104,16 +2169,46 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 	if err != nil {
 		return execResult{}, err
 	}
-	if request := snapshotOperationRequestOf(sctx); request != nil {
+	needsUndo := len(res.undoColumns) > 0 && len(res.rows) > 0
+	if request != nil && request.Undo {
+		if !snapshotNoopDML(sctx, ps) {
+			err = request.retainSnapshotUndo(sctx, targetMeta)
+			if err == nil {
+				err = e.store.publishSnapshot(sctx, pin, id)
+				published = err == nil
+			}
+		} else {
+			err = pin.valid(sctx)
+		}
+	} else if request != nil {
 		request.Noop = snapshotNoopDML(sctx, ps)
 		err = e.store.prepareSnapshotOperation(sctx, request, "sql", res.affected, nil)
 		if err == nil {
 			res.affected = 0
 		}
 	} else if write && !snapshotNoopDML(sctx, ps) {
+		markRollingUndo(sctx, targetMeta)
+		scope := snapshotOf(sctx)
+		if needsUndo && scope.undoTarget == "" {
+			return execResult{}, undoReturningUnsupported()
+		}
 		err = e.store.publishSnapshot(sctx, pin, id)
 		published = err == nil
+		if published {
+			handle := recordRollingUndoHandle(sctx, e.sess)
+			if needsUndo {
+				value := stringValue(handle)
+				for _, row := range res.rows {
+					for _, column := range res.undoColumns {
+						row[column] = value
+					}
+				}
+			}
+		}
 	} else {
+		if needsUndo {
+			return execResult{}, undoReturningUnsupported()
+		}
 		_, selectStmt := ps.Stmt.(*SelectStmt)
 		_, redisClient := e.store.client.(*goredis.Client)
 		_, streamed := res.stream.(*streamReader)

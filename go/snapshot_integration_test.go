@@ -251,9 +251,17 @@ func TestSnapshotStreamRetainsGeneration(t *testing.T) {
 	if count != 12001 {
 		t.Fatalf("read %d rows", count)
 	}
-	h2.expectRows("SELECT COUNT(*) FROM t", "12001") // reclamation after exhaustion
-	if n := raw.Exists(h.ctx, snapshotWorkspace(oldRoot)+strings.TrimPrefix(metaKey("public", "t"), metaPrefix)).Val(); n != 0 {
-		t.Fatal("released generation not reclaimed")
+	s := snapshotTestStore(t, raw)
+	snapshotReapTest(s, h.ctx)
+	oldDescriptor := snapshotWorkspace(oldRoot) + strings.TrimPrefix(metaKey("public", "t"), metaPrefix)
+	if raw.HExists(h.ctx, snapshotCatalogKey, "w:"+oldRoot).Val() || raw.Exists(h.ctx, oldDescriptor).Val() != 1 {
+		t.Fatal("undo should retain the table descriptor without retaining the exhausted catalog generation")
+	}
+	h2.exec("UPDATE t SET v=42 WHERE id=1")
+	h2.expectRows("SELECT COUNT(*) FROM t", "12001")
+	snapshotReapTest(s, h.ctx)
+	if raw.Exists(h.ctx, oldDescriptor).Val() != 0 {
+		t.Fatal("superseded undo descriptor not reclaimed")
 	}
 }
 

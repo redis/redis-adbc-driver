@@ -21,11 +21,10 @@ package redis
 // SET, so they are accepted as Postgres accepts them in autocommit mode:
 //
 //   - BEGIN [WORK | TRANSACTION] [modes], START TRANSACTION [modes], COMMIT
-//     [WORK | TRANSACTION] [AND [NO] CHAIN], END, ROLLBACK and ABORT do
-//     nothing to the data: the statements before a ROLLBACK have already
-//     committed. Postgres warns where there is nothing to commit or roll
-//     back; ADBC has no warnings, so nothing is reported. The connection
-//     only remembers whether a BEGIN is open, for SET LOCAL.
+//     [WORK | TRANSACTION] [AND [NO] CHAIN], END, ROLLBACK and ABORT delimit
+//     a connection-local block. An eligible managed write publishes
+//     immediately. ROLLBACK or ABORT can restore the table's pre-block
+//     version if its latest version still belongs to the block.
 //   - SAVEPOINT, RELEASE and ROLLBACK TO are errors when the script is
 //     parsed, so none of its statements run.
 //   - SET [SESSION | LOCAL] name {= | TO} value | DEFAULT, RESET and SHOW
@@ -42,11 +41,14 @@ package redis
 //     it.
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -395,6 +397,7 @@ type session struct {
 	lastSequenceName        TableName
 	sequenceValues          map[string]int64
 	lastSequence            string
+	lastUndoHandle          atomic.Pointer[string]
 	// defaultSchema is adbc.redis.default_schema, which RESET search_path
 	// goes back to; defaultZone adbc.redis.time_zone (UTC unless set), which
 	// RESET timezone goes back to.
@@ -403,10 +406,14 @@ type session struct {
 	// vals are the values set for the session (by SET, or the current
 	// schema by SetCurrentDbSchema); local those set by SET LOCAL, until
 	// the transaction ends. Both by lower-case name.
-	vals  map[string]paramValue
-	local map[string]paramValue
-	// inBlock is set between BEGIN and COMMIT / ROLLBACK.
-	inBlock bool
+	vals           map[string]paramValue
+	local          map[string]paramValue
+	inBlock        atomic.Bool
+	blockMu        sync.Mutex
+	blockBusy      bool
+	blockFailed    bool
+	blockClosed    bool
+	blockWorkspace *sqlBlockWorkspace
 	// user is the Redis ACL username exposed through Postgres-compatible
 	// session-user functions and keywords.
 	user string
@@ -472,7 +479,8 @@ func (s *session) value(name string) paramValue {
 	if v, ok := s.vals[name]; ok {
 		return v
 	}
-	return settings[name].initial(s)
+	def, _ := lookupSessionSetting(name)
+	return def.initial(s)
 }
 
 // currentSchema is the schema unqualified names use.
@@ -491,30 +499,52 @@ func (s *session) endTransaction() { s.local = nil }
 // endScript runs when a script has run: outside BEGIN, the script was the
 // transaction.
 func (s *session) endScript() {
-	if !s.inBlock {
+	if !s.inBlock.Load() {
 		s.endTransaction()
 	}
 }
 
 // ---- running the statements ----
 
-func (e *executor) runTransaction(st *TransactionStmt) error {
-	s := e.sess
-	switch st.Kind {
-	case TxnBegin:
-		// Postgres warns if a BEGIN is already open.
-		s.inBlock = true
-	default:
-		if st.Chain && !s.inBlock {
-			return errorf(adbc.StatusInvalidState, "%s AND CHAIN can only be used in transaction blocks", st.Word)
-		}
-		// Nothing to commit or undo: every statement has committed. Postgres
-		// warns when no BEGIN is open.
-		s.endTransaction()
-		s.inBlock = st.Chain
+func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (err error) {
+	if snapshotOf(ctx) != nil {
+		return stateErrorf(stateFeatureNotSupported, "transaction control requires a top-level statement")
 	}
+	s := e.sess
+	s.blockMu.Lock()
+	if s.blockBusy || s.blockClosed {
+		s.blockMu.Unlock()
+		return errorf(adbc.StatusInvalidState, "the SQL block is busy or closed")
+	}
+	if st.Kind == TxnBegin {
+		s.inBlock.Store(true)
+		s.blockMu.Unlock()
+		return nil
+	}
+	if st.Chain && !s.inBlock.Load() {
+		s.blockMu.Unlock()
+		return errorf(adbc.StatusInvalidState, "%s AND CHAIN can only be used in transaction blocks", st.Word)
+	}
+	w, failed := s.blockWorkspace, s.blockFailed
+	s.blockBusy = true
+	s.blockWorkspace = nil
+	s.blockMu.Unlock()
+	if st.Kind == TxnCommit && !failed {
+		err = w.commit(ctx, s)
+	} else {
+		w.discard()
+		if st.Kind == TxnCommit {
+			err = errorf(adbc.StatusInvalidState, "the SQL block failed and was discarded")
+		}
+	}
+	s.blockMu.Lock()
+	s.blockFailed = false
+	s.blockBusy = false
+	s.endTransaction()
+	s.inBlock.Store(st.Chain && err == nil && !s.blockClosed)
+	s.blockMu.Unlock()
 	e.schema = catalogSchema(s.currentCatalog(), s.currentSchema())
-	return nil
+	return err
 }
 
 func unrecognizedParam(name string) error {
@@ -531,7 +561,7 @@ func (e *executor) runSet(st *SetStmt) error {
 		e.schema = catalogSchema(s.currentCatalog(), s.currentSchema())
 		return nil
 	}
-	def, ok := settings[st.Name]
+	def, ok := lookupSessionSetting(st.Name)
 	if !ok {
 		return unrecognizedParam(st.Name)
 	}
@@ -548,7 +578,7 @@ func (e *executor) runSet(st *SetStmt) error {
 		}
 	}
 	switch {
-	case st.Local && !s.inBlock && !e.script:
+	case st.Local && !s.inBlock.Load() && !e.script:
 		// Outside a transaction, SET LOCAL has no effect (Postgres warns).
 	case st.Local:
 		if s.local == nil {
@@ -568,7 +598,7 @@ func showColumns(st *ShowStmt) ([]resultColumn, error) {
 	if st.All {
 		return []resultColumn{{Name: "name", Type: typeString}, {Name: "setting", Type: typeString}, {Name: "description", Type: typeString}}, nil
 	}
-	def, ok := settings[st.Name]
+	def, ok := lookupSessionSetting(st.Name)
 	if !ok {
 		return nil, unrecognizedParam(st.Name)
 	}
@@ -607,6 +637,14 @@ type setting struct {
 	// SET and returns the new value (cur is the current one).
 	initial func(s *session) paramValue
 	parse   func(vals []SetValue, cur paramValue) (paramValue, error)
+}
+
+func lookupSessionSetting(name string) (*setting, bool) {
+	if name == sqlUndoHandleSetting {
+		return &lastUndoHandleSetting, true
+	}
+	def, ok := settings[name]
+	return def, ok
 }
 
 func fixed(text string) func(*session) paramValue {

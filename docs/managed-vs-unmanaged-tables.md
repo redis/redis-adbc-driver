@@ -59,9 +59,11 @@ matters more than direct access to application keys.
 | Storage costs | Rows, indexes, catalog, staging, and retained versions | Source data, driver-owned indexes, and SQL registration metadata | Source data/indexes plus SQL registration metadata |
 | Removal | DROP removes the logical table; managed references govern physical reclamation | Unregister removes the registration and its driver-owned index, leaving source data | DROP removes the registration and leaves source data/indexes |
 
-All modes are autocommit-only. Multi-statement transactions and rollback are
-unsupported. Index ownership alone does not establish which mode will run a
-query faster; benchmark the actual workload and definitions.
+ADBC uses autocommit. A managed SQL `BEGIN` block supports
+[atomic commit and rollback for writes to one table](snapshots.md#same-table-begin-and-rollback).
+Multi-statement transactions are unsupported. Index ownership alone does not
+establish which mode will run a query faster. Benchmark the actual workload and
+definitions.
 
 ## Managed: driver owns the data and indexes
 

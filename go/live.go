@@ -645,7 +645,7 @@ func (e *executor) tryLiveWrite(ctx context.Context, ps ParsedStmt, params []Val
 	if !e.store.liveTables {
 		return false, execResult{}, nil
 	}
-	target := liveWriteTarget(ps.Stmt)
+	target := dmlTarget(ps.Stmt)
 	if target == nil {
 		return false, execResult{}, nil
 	}
@@ -657,7 +657,7 @@ func (e *executor) tryLiveWrite(ctx context.Context, ps ParsedStmt, params []Val
 	return true, res, err
 }
 
-func liveWriteTarget(stmt Stmt) *TableName {
+func dmlTarget(stmt Stmt) *TableName {
 	switch st := stmt.(type) {
 	case *InsertStmt:
 		return &st.Table

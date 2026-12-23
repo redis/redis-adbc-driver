@@ -49,9 +49,10 @@ import (
 
 // returning is a bound RETURNING list and the rows it has returned.
 type returning struct {
-	items []planItem
-	env   *evalEnv
-	rows  [][]Value
+	items       []planItem
+	env         *evalEnv
+	rows        [][]Value
+	undoColumns []int
 }
 
 // planReturning binds a RETURNING list over rels, the relations of the
@@ -70,6 +71,19 @@ func (e *executor) planReturning(ctx context.Context, list []SelectItem, rels []
 	types := star.types()
 	ret := &returning{env: e.newEnv(ctx, types, e.params)}
 	for _, it := range list {
+		if it.UndoHandle {
+			scope := snapshotOf(ctx)
+			if !e.planOnly && (scope == nil || len(scope.undoReturning) == 0 || &scope.undoReturning[0] != &list[0]) {
+				return nil, undoReturningUnsupported()
+			}
+			name := it.Alias
+			if name == "" {
+				name = "undo_handle"
+			}
+			ret.undoColumns = append(ret.undoColumns, len(ret.items))
+			ret.items = append(ret.items, planItem{expr: it.Expr, name: name, typ: typeString})
+			continue
+		}
 		if it.Star {
 			cols, err := e.starColumns(star, rels, joined, it.StarOf)
 			if err != nil {
@@ -172,7 +186,7 @@ func (e *executor) dmlResult(n int64, err error) (execResult, error) {
 	if err != nil || e.returning == nil {
 		return execResult{affected: n}, err
 	}
-	return execResult{isQuery: true, cols: e.returning.columns(), rows: e.returning.rows, affected: n}, nil
+	return execResult{isQuery: true, cols: e.returning.columns(), rows: e.returning.rows, affected: n, undoColumns: e.returning.undoColumns}, nil
 }
 
 // insertRows writes new rows of meta. With RETURNING, their row ids are
@@ -210,17 +224,22 @@ func (dj *dmlJoin) targetFirst() *tableMeta {
 // hasReturning reports whether st is an INSERT, UPDATE, DELETE or MERGE with
 // a RETURNING list.
 func hasReturning(st Stmt) bool {
+	list := returningList(st)
+	return list != nil && len(*list) > 0
+}
+
+func returningList(st Stmt) *[]SelectItem {
 	switch st := st.(type) {
 	case *InsertStmt:
-		return len(st.Returning) > 0
+		return &st.Returning
 	case *UpdateStmt:
-		return len(st.Returning) > 0
+		return &st.Returning
 	case *DeleteStmt:
-		return len(st.Returning) > 0
+		return &st.Returning
 	case *MergeStmt:
-		return len(st.Returning) > 0
+		return &st.Returning
 	}
-	return false
+	return nil
 }
 
 // resultColumns plans the result columns of a statement without running it:

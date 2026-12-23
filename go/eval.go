@@ -779,7 +779,7 @@ func (env *evalEnv) evalFunc(f *Func) (Value, error) {
 		return stringValue(name), nil
 	case "CURRENT_SETTING":
 		name := strings.ToLower(args[0].Text())
-		def, ok := settings[name]
+		def, ok := lookupSessionSetting(name)
 		if !ok {
 			if len(args) == 2 && args[1].T.Kind == KindBool && args[1].I != 0 {
 				return nullValue(typeString), nil
@@ -792,7 +792,7 @@ func (env *evalEnv) evalFunc(f *Func) (Value, error) {
 		return stringValue(env.exec.sess.value(name).text), nil
 	case "SET_CONFIG":
 		name := strings.ToLower(args[0].Text())
-		def, ok := settings[name]
+		def, ok := lookupSessionSetting(name)
 		if !ok {
 			return Value{}, unrecognizedParam(name)
 		}

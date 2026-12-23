@@ -425,6 +425,7 @@ func (c *connectionImpl) Close(ctx context.Context) error {
 		}
 	}
 	cancelCleanup()
+	c.sess.closeSQLBlock()
 	c.store.releaseSharedReadView()
 	// Best effort: whatever can't be dropped now is swept by a later
 	// connection (see temp.go).

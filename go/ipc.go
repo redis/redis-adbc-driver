@@ -68,6 +68,9 @@ func (s *statementImpl) executeIPC(ctx context.Context) (int64, error) {
 		return -1, errorf(adbc.StatusInvalidState, "IPC input and output cannot be enabled together")
 	}
 	if s.ipc.input != "" {
+		if s.conn.sess.inBlock.Load() {
+			return -1, sqlBlockWriteUnsupported()
+		}
 		if s.ingest.TableName == "" || s.params != nil {
 			return -1, errorf(adbc.StatusInvalidState, "IPC input requires an ingest target and no bound data")
 		}

@@ -116,7 +116,10 @@ HASHes. SQL and Redis clients operate on the same data; the application controls
 index configuration and lifecycle. See the
 [unmanaged guide](docs/unmanaged-tables.md) for registration, examples, and limits.
 
-All modes use autocommit; multi-statement transactions and rollback are unsupported.
+ADBC uses autocommit. SQL `BEGIN` can stage ordinary writes to one managed
+table for [atomic commit or rollback](docs/snapshots.md#same-table-begin-and-rollback).
+Multi-statement transactions are unsupported. Managed tables automatically
+retain [undo for eligible committed writes](docs/snapshots.md#undo-a-committed-managed-write).
 Unmanaged and live tables have no managed row snapshot: concurrent SQL and Redis
 changes can interleave, and read-modify-write updates can lose intervening changes.
 Direct Redis writes bypass SQL validation.

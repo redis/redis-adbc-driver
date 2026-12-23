@@ -73,13 +73,14 @@ func TestSnapshotContiguousMasksAvoidIDEnumeration(t *testing.T) {
 	h.exec("INSERT INTO t SELECT i,1 FROM generate_series(1,6001) AS g(i)")
 	h.exec("DELETE FROM t WHERE id<=5000")
 	s := snapshotTestStore(t, raw)
-	guard := &snapshotCandidateReads{}
-	addTestHook(s.client, guard)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pin.release()
+	// Count reads from the query and its planning, after acquisition has run GC.
+	guard := &snapshotCandidateReads{}
+	addTestHook(s.client, guard)
 	meta, err := s.getTable(ctx, defaultSchema, "t")
 	if err != nil {
 		t.Fatal(err)

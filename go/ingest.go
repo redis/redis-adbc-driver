@@ -42,6 +42,9 @@ func metaFromArrow(schemaName, table string, schema *arrow.Schema) (*tableMeta, 
 
 // executeIngest implements bulk ingestion: every Arrow row becomes a HASH.
 func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultErr error) {
+	if s.conn.sess.inBlock.Load() {
+		return -1, sqlBlockWriteUnsupported()
+	}
 	ctx, transport := s.conn.executionContext(ctx, &s.streams, &s.conn.streams)
 	if transport != nil {
 		defer transport.finish()
@@ -50,6 +53,11 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 	defer cancel()
 	if s.params == nil {
 		return -1, errorf(adbc.StatusInvalidState, "bulk ingest requires data to be bound")
+	}
+	request := snapshotOperationRequestOf(ctx)
+	if request != nil && request.Undo &&
+		(s.ingest.Mode != adbc.OptionValueIngestModeAppend || s.liveSource != nil || s.unmanagedSource != nil) {
+		return -1, snapshotUndoUnsupported()
 	}
 	if live, err := s.isLiveIngest(ctx); err != nil {
 		return -1, err
@@ -64,6 +72,9 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		}
 	}
 	if s.conn.store.snapshots && snapshotOf(ctx) == nil {
+		if request == nil {
+			ctx = context.WithValue(ctx, rollingUndoHandleKey{}, &s.undoHandle)
+		}
 		if err := s.registerIngestForeign(ctx); err != nil {
 			return -1, err
 		}
@@ -80,6 +91,9 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		defer pin.release()
 		if err := s.conn.store.refreshSnapshotTemp(sctx); err != nil {
 			return -1, err
+		}
+		if request != nil && request.Undo && !snapshotUndoEligible(target) {
+			return -1, snapshotUndoUnsupported()
 		}
 		if target != nil && target.Unmanaged {
 			if snapshotOperationRequestOf(sctx) != nil {
@@ -109,16 +123,24 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		if err != nil {
 			return -1, err
 		}
-		if request := snapshotOperationRequestOf(wctx); request != nil {
+		if request != nil && request.Undo && n > 0 {
+			if err := request.retainSnapshotUndo(wctx, target); err != nil {
+				return -1, err
+			}
+		} else if request != nil && !request.Undo {
 			if err := s.conn.store.prepareSnapshotOperation(wctx, request, "arrow", n, nil); err != nil {
 				return -1, err
 			}
 			return 0, nil
 		}
+		if request == nil && n > 0 {
+			markRollingUndo(wctx, target)
+		}
 		if err := s.conn.store.publishSnapshot(wctx, pin, id); err != nil {
 			return -1, err
 		}
 		published = true
+		recordRollingUndoHandle(wctx, s.conn.sess)
 		return n, nil
 	}
 	opts := s.ingest
