@@ -117,3 +117,16 @@ func (s *store) undoManagedWrite(ctx context.Context, handle string) error {
 	}
 	return s.undoSnapshotWrite(ctx, handle)
 }
+
+func groupUndoColumns() []resultColumn {
+	return []resultColumn{{Name: "undo_handle", Type: ColType{Kind: KindString}}}
+}
+
+func (s *session) commitReturnsGroupUndo() bool {
+	if s == nil {
+		return false
+	}
+	s.blockMu.Lock()
+	defer s.blockMu.Unlock()
+	return s.blockWorkspace != nil && s.blockWorkspace.changed > 1
+}

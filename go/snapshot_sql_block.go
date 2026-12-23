@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -13,7 +14,7 @@ import (
 type sqlBlockWorkspace struct {
 	scope   *snapshotScope
 	targets map[string]sqlBlockTarget
-	dirty   bool
+	changed int
 }
 
 type sqlBlockTarget struct {
@@ -156,9 +157,11 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 		err = w.scope.pin.valid(wctx)
 	}
 	if err == nil && target != nil {
-		staged.changed = staged.changed || res.affected != 0
+		if !staged.changed && res.affected != 0 {
+			staged.changed = true
+			w.changed++
+		}
 		w.targets[key] = staged
-		w.dirty = w.dirty || staged.changed
 	}
 	return res, true, err
 }
@@ -178,10 +181,10 @@ func (e *executor) beginSQLBlockWorkspace(ctx context.Context) (*sqlBlockWorkspa
 	return &sqlBlockWorkspace{scope: snapshotOf(work), targets: map[string]sqlBlockTarget{}}, nil
 }
 
-func (w *sqlBlockWorkspace) commit(ctx context.Context, s *session) error {
-	if w == nil || !w.dirty {
+func (w *sqlBlockWorkspace) commit(ctx context.Context, s *session) (string, error) {
+	if w == nil || w.changed == 0 {
 		w.discard()
-		return nil
+		return "", nil
 	}
 	ctx, cancel := statementOperationContext(ctx, s)
 	defer cancel()
@@ -196,17 +199,16 @@ func (w *sqlBlockWorkspace) commit(ctx context.Context, s *session) error {
 	}()
 	ctx = context.WithValue(ctx, snapshotContextKey{}, scope)
 	if err := w.prepareCommit(ctx); err != nil {
-		return err
+		return "", err
 	}
 	if err := scope.store.publishSnapshot(ctx, scope.pin, scope.id); err != nil {
 		if sqlState(err) == "40001" {
-			return stateErrorf("40001", "a managed snapshot dependency changed during the SQL block; retry from BEGIN")
+			return "", stateErrorf("40001", "a managed snapshot dependency changed during the SQL block; retry from BEGIN")
 		}
-		return err
+		return "", err
 	}
 	published = true
-	recordRollingUndoHandle(ctx, s)
-	return nil
+	return recordRollingUndoHandle(ctx, s), nil
 }
 
 func (w *sqlBlockWorkspace) prepareCommit(ctx context.Context) error {
@@ -214,13 +216,13 @@ func (w *sqlBlockWorkspace) prepareCommit(ctx context.Context) error {
 	// counter. Check the complete staged write set before allowing publication.
 	allowed := make(map[string]bool, 2*len(w.targets))
 	var undoTarget *tableMeta
-	changed := 0
+	changed := make([]string, 0, w.changed)
 	for key, target := range w.targets {
 		allowed[key] = true
 		if target.changed {
 			allowed[strings.TrimPrefix(seqKey(target.meta.Schema, target.meta.Name), metaPrefix)] = true
 			undoTarget = target.meta
-			changed++
+			changed = append(changed, key)
 		}
 	}
 	scope := w.scope
@@ -239,8 +241,11 @@ func (w *sqlBlockWorkspace) prepareCommit(ctx context.Context) error {
 			}
 		}
 	}
-	if changed == 1 {
+	if len(changed) == 1 {
 		markRollingUndo(ctx, undoTarget)
+	} else {
+		slices.Sort(changed)
+		scope.groupUndoTargets = changed
 	}
 	return nil
 }

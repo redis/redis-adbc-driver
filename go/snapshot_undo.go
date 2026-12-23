@@ -136,22 +136,41 @@ func (s *store) undoSnapshotWrite(ctx context.Context, handle string) error {
 	if err != nil {
 		return wrapRedis(err, "failed to read the previous managed table version")
 	}
-	return s.publishTableUndo(current, pin, key, image, handle)
+	return s.publishTableUndo(current, pin, []snapshotUndoImage{{key: key, image: image}}, handle)
 }
 
-func (s *store) publishTableUndo(current context.Context, pin *snapshotPin, key, image, legacyHandle string) error {
-	var previous tableMeta
-	if err := json.Unmarshal([]byte(image), &previous); err != nil || !snapshotUndoEligible(&previous) ||
-		metaKey(previous.Schema, previous.Name) != key {
-		return errorf(adbc.StatusIO, "invalid previous managed table version")
+type snapshotUndoImage struct {
+	key, image string
+	record     rollingUndoRecord
+}
+
+func (s *store) publishTableUndo(current context.Context, pin *snapshotPin, images []snapshotUndoImage, legacyHandle string) error {
+	for _, restore := range images {
+		var previous tableMeta
+		if err := json.Unmarshal([]byte(restore.image), &previous); err != nil || !snapshotUndoEligible(&previous) ||
+			metaKey(previous.Schema, previous.Name) != restore.key {
+			return errorf(adbc.StatusIO, "invalid previous managed table version")
+		}
 	}
 	work, id, err := s.beginSnapshotWrite(current, pin)
 	if err != nil {
 		return err
 	}
 	defer s.abortSnapshot(pin, id)
-	if err := s.redis(work).Set(work, key, image, 0).Err(); err != nil {
-		return wrapRedis(err, "failed to stage managed table undo")
+	for _, restore := range images {
+		if err := s.redis(work).Set(work, restore.key, restore.image, 0).Err(); err != nil {
+			// Nothing has been published. A concurrent commit can retire a
+			// captured descriptor's data before this workspace retains it.
+			for _, candidate := range images {
+				if candidate.record.Commit != "" {
+					key := strings.TrimPrefix(candidate.key, metaPrefix)
+					if _, checkErr := s.checkRollingUndo(current, key, candidate.record.Commit, candidate.record.Group); sqlState(checkErr) == "40001" {
+						return checkErr
+					}
+				}
+			}
+			return wrapRedis(err, "failed to stage managed table undo")
+		}
 	}
 	if legacyHandle != "" {
 		encoded, err := json.Marshal(snapshotUndoPublication{Handle: legacyHandle})

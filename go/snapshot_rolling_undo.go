@@ -37,7 +37,8 @@ local function plan_rolling_undo(graph,op,id,expected,nextmap,updates)
   local old=redis.call('HGET',graph,field)
   if old or update.undo then
    local saved=old and cjson.decode(old)
-   if saved and (not reader_hex(saved.source,32) or not reader_hex(saved.version,32) or not reader_hex(saved.commit,32)) then
+   if saved and (not reader_hex(saved.source,32) or not reader_hex(saved.version,32) or not reader_hex(saved.commit,32) or
+       (saved.group and (type(saved.group)~="number" or saved.group<2 or saved.group%1~=0))) then
     error('invalid managed undo metadata')
    end
    local change={field=field}
@@ -58,7 +59,7 @@ local function plan_rolling_undo(graph,op,id,expected,nextmap,updates)
      if not previous or not version then error('missing managed undo descriptor at publication') end
      change.retain=native(previous,update.key)
      require_value(change.retain)
-     change.value=cjson.encode({source=previous,version=version,commit=id})
+     change.value=cjson.encode({source=previous,version=version,commit=id,group=update.undo_group})
     end
    end
    -- Compaction moves the fence in place.
@@ -97,6 +98,7 @@ type rollingUndoRecord struct {
 	Source  string `json:"source"`
 	Version string `json:"version"`
 	Commit  string `json:"commit"`
+	Group   int    `json:"group,omitempty"`
 }
 
 func markRollingUndo(ctx context.Context, target *tableMeta) {
@@ -132,7 +134,20 @@ func recordRollingUndoHandle(ctx context.Context, sess *session) string {
 	return handle
 }
 
+const groupUndoPrefix = "undo-block:"
+
+func isGroupUndoHandle(handle string) bool {
+	return strings.HasPrefix(handle, groupUndoPrefix)
+}
+
 func rollingUndoHandle(scope *snapshotScope) string {
+	if len(scope.groupUndoTargets) > 1 {
+		keys := make([]string, 0, len(scope.groupUndoTargets))
+		for _, key := range scope.groupUndoTargets {
+			keys = append(keys, base64.RawURLEncoding.EncodeToString([]byte(key)))
+		}
+		return groupUndoPrefix + scope.id + ":" + strings.Join(keys, ".")
+	}
 	if scope.undoTarget == "" {
 		return ""
 	}
@@ -155,15 +170,53 @@ func decodeRollingUndoHandle(handle string) (commit, key string, ok bool) {
 	return commit, string(raw), true
 }
 
+// Group membership is validated against the commit and size stored for every
+// key. Requiring distinct keys prevents a handle with a subset of the tables.
+func decodeGroupUndoHandle(handle string) (string, []string, bool) {
+	payload, ok := strings.CutPrefix(handle, groupUndoPrefix)
+	commit, encoded, found := strings.Cut(payload, ":")
+	if !ok || !found || !snapshotMetadataID(commit) {
+		return "", nil, false
+	}
+	var keys []string
+	for part := range strings.SplitSeq(encoded, ".") {
+		raw, err := base64.RawURLEncoding.DecodeString(part)
+		key := string(raw)
+		if err != nil || !strings.HasPrefix(key, "table:") ||
+			len(keys) > 0 && keys[len(keys)-1] >= key {
+			return "", nil, false
+		}
+		keys = append(keys, key)
+	}
+	return commit, keys, len(keys) > 1
+}
+
 func validRollingUndoHandle(handle string) bool {
+	if isGroupUndoHandle(handle) {
+		_, _, ok := decodeGroupUndoHandle(handle)
+		return ok
+	}
 	_, _, ok := decodeRollingUndoHandle(handle)
 	return ok
 }
 
 func (s *store) undoRollingSnapshotWrite(ctx context.Context, handle string) error {
-	commit, key, ok := decodeRollingUndoHandle(handle)
-	if !ok {
-		return errorf(adbc.StatusInvalidArgument, "invalid undo handle")
+	var commit string
+	var keys []string
+	var group int
+	if isGroupUndoHandle(handle) {
+		var ok bool
+		commit, keys, ok = decodeGroupUndoHandle(handle)
+		if !ok {
+			return errorf(adbc.StatusInvalidArgument, "invalid undo handle")
+		}
+		group = len(keys)
+	} else {
+		id, key, ok := decodeRollingUndoHandle(handle)
+		if !ok {
+			return errorf(adbc.StatusInvalidArgument, "invalid undo handle")
+		}
+		commit, keys = id, []string{key}
 	}
 	if s.restrictedReader {
 		return errorf(adbc.StatusUnauthorized, "restricted snapshot readers cannot undo writes")
@@ -176,15 +229,26 @@ func (s *store) undoRollingSnapshotWrite(ctx context.Context, handle string) err
 		return err
 	}
 	defer pin.release()
-	saved, err := s.checkRollingUndo(current, key, commit)
-	if err != nil {
-		return err
+	images := make([]snapshotUndoImage, 0, len(keys))
+	for _, key := range keys {
+		saved, err := s.checkRollingUndo(current, key, commit, group)
+		if err != nil {
+			return err
+		}
+		image, err := s.client.Get(current, snapshotWorkspace(saved.Source)+key).Result()
+		if err == goredis.Nil {
+			// A later publication can release the last reference to the old
+			// image between checking its record and fetching the descriptor.
+			if _, checkErr := s.checkRollingUndo(current, key, commit, group); checkErr != nil {
+				return checkErr
+			}
+		}
+		if err != nil {
+			return wrapRedis(err, "failed to read the previous managed table version")
+		}
+		images = append(images, snapshotUndoImage{key: metaPrefix + key, image: image, record: saved})
 	}
-	image, err := s.client.Get(current, snapshotWorkspace(saved.Source)+key).Result()
-	if err != nil {
-		return wrapRedis(err, "failed to read the previous managed table version")
-	}
-	return s.publishTableUndo(current, pin, metaPrefix+key, image, "")
+	return s.publishTableUndo(current, pin, images, "")
 }
 
 func rollingUndoConflict() error {
@@ -193,7 +257,7 @@ func rollingUndoConflict() error {
 
 // checkRollingUndo also records the table descriptor dependency in ctx. A
 // concurrent publication must preserve it for this caller to rebase.
-func (s *store) checkRollingUndo(ctx context.Context, key string, commit string) (rollingUndoRecord, error) {
+func (s *store) checkRollingUndo(ctx context.Context, key string, commit string, group int) (rollingUndoRecord, error) {
 	var saved rollingUndoRecord
 	raw, err := s.client.HGet(ctx, snapshotMetadataGraph, "u:"+key).Bytes()
 	if err == goredis.Nil {
@@ -206,7 +270,7 @@ func (s *store) checkRollingUndo(ctx context.Context, key string, commit string)
 		!snapshotMetadataID(saved.Version) || !snapshotMetadataID(saved.Commit) {
 		return saved, errorf(adbc.StatusIO, "invalid managed undo record")
 	}
-	if saved.Commit != commit {
+	if saved.Commit != commit || saved.Group != group {
 		return saved, rollingUndoConflict()
 	}
 	if _, err := resolveSnapshotMetadata(ctx, key, false); err != nil {

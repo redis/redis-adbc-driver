@@ -575,7 +575,13 @@ func (e *executor) runSession(ctx context.Context, st Stmt) (execResult, error) 
 	defer e.readZone() // a SET, or the end of a transaction, may change it
 	switch st := st.(type) {
 	case *TransactionStmt:
-		return execResult{affected: -1}, e.runTransaction(ctx, st)
+		handle, err := e.runTransaction(ctx, st)
+		if isGroupUndoHandle(handle) {
+			return execResult{affected: -1, isQuery: true,
+				cols: groupUndoColumns(),
+				rows: [][]Value{{stringValue(handle)}}}, err
+		}
+		return execResult{affected: -1}, err
 	case *SetStmt:
 		return execResult{affected: -1}, e.runSet(st)
 	case *ShowStmt:
