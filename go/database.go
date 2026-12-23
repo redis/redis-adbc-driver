@@ -33,6 +33,7 @@ import (
 
 type databaseImpl struct {
 	backend                    string
+	clientIntegration          string
 	writerAdmissionQueue       bool // process-local managed writer scheduling, opt-in
 	snapshotCompactionDisabled bool // internal deterministic protocol-test fixture only
 	// flexOption is adbc.redis.flex: "" (auto, the default), "true" or
@@ -161,7 +162,7 @@ func (d *databaseImpl) clientConfig() (*clientConfig, error) {
 	if d.foreignIndexesMode == "unmanaged" {
 		mode = "unmanaged"
 	}
-	identity := clientIdentity{version: version, mode: mode}
+	identity := clientIdentity{version: version, mode: mode, integration: d.clientIntegration}
 	commands := identity.setInfo(false).commands()
 	opts.OnConnect = func(ctx context.Context, conn *goredis.Conn) error {
 		if err := requireModernConnection(ctx, conn); err != nil {
@@ -208,8 +209,9 @@ func requireRESP3(ctx context.Context, conn *goredis.Conn) error {
 }
 
 type clientIdentity struct {
-	version string
-	mode    string
+	version     string
+	mode        string
+	integration string
 }
 
 type clientSetInfo struct {
@@ -222,8 +224,12 @@ func (i clientIdentity) setInfo(direct bool) clientSetInfo {
 	if direct {
 		transport = "arrow"
 	}
+	name := "adbc-redis(" + transport + "," + i.mode
+	if i.integration != "" {
+		name += "," + i.integration
+	}
 	return clientSetInfo{
-		LibName:    "adbc-redis(" + transport + "," + i.mode + ")",
+		LibName:    name + ")",
 		LibVersion: i.version,
 	}
 }
@@ -906,6 +912,8 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 		return d.usage.get(key)
 	}
 	switch key {
+	case OptionStringClientIntegration:
+		return d.clientIntegration, nil
 	case OptionStringStatementSnapshots:
 		return "true", nil
 	case OptionStringWriterAdmissionQueue:
@@ -1041,6 +1049,14 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 		return d.usage.set(key, value)
 	}
 	switch key {
+	case OptionStringClientIntegration:
+		if strings.IndexFunc(value, func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+				r >= '0' && r <= '9' || r == '-' || r == '_')
+		}) >= 0 {
+			return errorf(adbc.StatusInvalidArgument, "%s must contain only ASCII letters, digits, hyphens or underscores", key)
+		}
+		d.clientIntegration = value
 	case OptionStringWriterAdmissionQueue:
 		if value != "true" && value != "false" {
 			return errorf(adbc.StatusInvalidArgument, "%s must be true or false", key)
