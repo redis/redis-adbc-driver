@@ -291,3 +291,95 @@ func TestSnapshotSQLBlockNoopTargetKeepsVersion(t *testing.T) {
 	peer.exec("CALL redis_adbc.undo('" + accountHandle[0] + "')")
 	peer.expectRows(accountWithLedger, "500|0")
 }
+
+func commitSQLBlockUndo(t *testing.T, h *sqlHarness) string {
+	t.Helper()
+	h.exec("BEGIN; " + transferDebit + "; " + insertLedger)
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(h.ctx)
+	if err := st.SetSqlQuery(h.ctx, "COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	planned, err := st.(adbc.StatementExecuteSchemaWithContext).ExecuteSchema(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, schema := h.query("COMMIT")
+	if !planned.Equal(schema) {
+		t.Fatalf("planned COMMIT schema %v differs from the result %v", planned, schema)
+	}
+	if len(rows) != 1 || schema.NumFields() != 1 || schema.Field(0).Name != "undo_handle" {
+		t.Fatalf("expected one undo handle from COMMIT, got %v with schema %v", rows, schema)
+	}
+	if _, keys, ok := decodeGroupUndoHandle(rows[0]); !ok || len(keys) != 2 {
+		t.Fatalf("expected handle for two tables, got %q", rows)
+	}
+	return rows[0]
+}
+
+func TestSnapshotSQLBlockUndoMultipleTables(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("CREATE TABLE unrelated(v INTEGER)")
+	handle := commitSQLBlockUndo(t, h)
+	h.expectRows("SHOW redis_adbc.undo_handle", handle)
+	peer.expectRows(accountWithLedger, "400|-100")
+	peer.exec("INSERT INTO unrelated VALUES (7)")
+	peer.exec("CALL redis_adbc.undo('" + handle + "')")
+	h.expectRows(accountWithLedger, "500|0")
+	h.expectRows("SELECT v FROM unrelated", "7")
+	if err := h.execErr("CALL redis_adbc.undo('" + handle + "')"); sqlState(err) != "40001" {
+		t.Fatalf("reused group handle: %v", err)
+	}
+}
+
+func TestSnapshotSQLBlockUndoMultipleTablesConflict(t *testing.T) {
+	for _, tc := range []struct{ name, peerWrite, want string }{
+		{"accounts", "UPDATE accounts SET balance=510 WHERE id=1", "510|-100"},
+		{"ledger", "INSERT INTO ledger VALUES (1,25)", "400|-75"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, peer := sqlBlockAccountsAndLedger(t)
+			handle := commitSQLBlockUndo(t, h)
+			peer.exec(tc.peerWrite)
+			if err := h.execErr("CALL redis_adbc.undo('" + handle + "')"); sqlState(err) != "40001" {
+				t.Fatalf("stale group handle: %v", err)
+			}
+			peer.expectRows(accountWithLedger, tc.want)
+		})
+	}
+}
+
+func TestSnapshotSQLBlockUndoDisallowsPartialHandle(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	handle := commitSQLBlockUndo(t, h)
+	commit, keys, _ := decodeGroupUndoHandle(handle)
+	partial := rollingUndoHandle(&snapshotScope{id: commit, undoTarget: keys[0]})
+	if err := peer.execErr("CALL redis_adbc.undo('" + partial + "')"); sqlState(err) != "40001" {
+		t.Fatalf("partial group handle: %v", err)
+	}
+	peer.expectRows(accountWithLedger, "400|-100")
+	peer.exec("CALL redis_adbc.undo('" + handle + "')")
+	peer.expectRows(accountWithLedger, "500|0")
+}
+
+func TestSnapshotSQLBlockUndoPublicationRace(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	handle := commitSQLBlockUndo(t, h)
+	peer.exec("BEGIN; INSERT INTO ledger VALUES (1,25)")
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(h.ctx)
+	hook := &snapshotUndoPublishHook{before: func() {
+		peer.exec("COMMIT")
+	}}
+	addTestHook(st.(*statementImpl).conn.store.client, hook)
+	if err := h.execErr("CALL redis_adbc.undo('" + handle + "')"); !hook.fired.Load() || sqlState(err) != "40001" {
+		t.Fatalf("group undo publication race: %v", err)
+	}
+	peer.expectRows(accountWithLedger, "400|-75")
+}
