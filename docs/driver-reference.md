@@ -248,10 +248,16 @@ error.
   values, including `protocol=2`, are rejected. Every cluster node must
   negotiate RESP3; failed negotiation is an error.
 - **Client identity.** After authentication, the driver sends `CLIENT SETINFO`
-  on every new socket. It reports `LIB-NAME adbc-redis(arrow)` for direct Arrow
-  sockets and `LIB-NAME adbc-redis(go-redis)` for go-redis sockets. It reports
-  the ADBC driver version as `LIB-VER` (`development` for unversioned builds). Grant
-  `+client|setinfo` to record it. A Redis refusal leaves the connection usable.
+  on every new socket. It reports `LIB-NAME adbc-redis(<transport>,<mode>)`.
+  Transport is `arrow` or `go-redis`. Mode is `unmanaged` when the database
+  selects unmanaged foreign indexes, otherwise its default schema ownership
+  (`managed` or `live`). This label reflects the connection's configuration
+  when it was opened. `LIB-VER` reports the built driver's release version.
+  Release builds use the GitHub
+  release tag. Local Make builds default to the nearest version tag, with
+  `VERSION` available to override the build stamp. Direct unversioned builds
+  report `development`. Grant `+client|setinfo` to record the metadata. A Redis
+  refusal leaves the connection usable.
   The URI parameters `disable_identity` and `identity_suffix` have no effect.
   The read-only connection option `adbc.redis.client_setinfo` returns the
   selected transport's submitted values as JSON with `lib_name` and

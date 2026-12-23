@@ -1,9 +1,12 @@
 # Client identity contract
 
 After authentication the driver sends `CLIENT SETINFO LIB-NAME` with
-`adbc-redis(arrow)` on direct Arrow sockets or `adbc-redis(go-redis)` on go-redis
-sockets, including cluster nodes. It also sends `CLIENT SETINFO LIB-VER` with
-the ADBC version. Unversioned builds report `development`.
+`adbc-redis(<transport>,<mode>)`. The transport is `arrow` or `go-redis`.
+The mode describes the opening configuration: explicitly selected unmanaged
+foreign-index mode takes precedence over the default schema ownership
+(`managed` or `live`). The driver also sends `CLIENT SETINFO LIB-VER` with
+the release tag stamped into the ADBC build. Direct unversioned builds
+report `development`.
 The URI parameters `disable_identity` and `identity_suffix` leave the ADBC
 identity unchanged.
 

@@ -68,9 +68,9 @@ def test_manifest_checks(installed, monkeypatch):
     def query(*args):
         calls.append(args)
         if len(args) == 1:
-            return "native", {"lib_name": "adbc-redis(go-redis)", "lib_version": "v1.2.3"}
+            return "native", {"lib_name": "adbc-redis(go-redis,managed)", "lib_version": "v1.2.3"}
         if args[1] == "redis":
-            return "arrow", {"lib_name": "adbc-redis(arrow)", "lib_version": "v1.2.4"}
+            return "arrow", {"lib_name": "adbc-redis(arrow,managed)", "lib_version": "v1.2.4"}
         return "native", None
 
     monkeypatch.setattr(doctor, "_query", query)
@@ -79,9 +79,9 @@ def test_manifest_checks(installed, monkeypatch):
     assert calls == [("redis://host",), ("redis://host", "redis"), ("redis://host", "rediss")]
     result = output.getvalue()
     assert "INFO: Redis transport: go-redis." in result
-    assert "INFO: CLIENT SETINFO sent: LIB-NAME adbc-redis(go-redis), LIB-VER v1.2.3." in result
+    assert "INFO: CLIENT SETINFO sent: LIB-NAME adbc-redis(go-redis,managed), LIB-VER v1.2.3." in result
     assert "driver='redis' Redis transport: Arrow." in result
-    assert "driver='redis' CLIENT SETINFO sent: LIB-NAME adbc-redis(arrow), LIB-VER v1.2.4." in result
+    assert "driver='redis' CLIENT SETINFO sent: LIB-NAME adbc-redis(arrow,managed), LIB-VER v1.2.4." in result
     assert "driver='rediss' Redis transport: go-redis." in result
     assert "driver='rediss' CLIENT SETINFO details unavailable from this driver." in result
 
@@ -130,7 +130,7 @@ def test_query_fetches_and_closes(monkeypatch, rows, has_identity):
             assert key == "adbc.redis.client_setinfo"
             if not has_identity:
                 raise NotSupportedError("Unknown option")
-            return '{"lib_name":"adbc-redis(go-redis)","lib_version":"v1.2.3"}'
+            return '{"lib_name":"adbc-redis(go-redis,managed)","lib_version":"v1.2.3"}'
 
         try:
             yield SimpleNamespace(cursor=cursor, adbc_connection=SimpleNamespace(get_option=get_option))
@@ -139,7 +139,7 @@ def test_query_fetches_and_closes(monkeypatch, rows, has_identity):
 
     monkeypatch.setattr(dbapi, "connect", connect)
     if rows == [(1,)]:
-        identity = {"lib_name": "adbc-redis(go-redis)", "lib_version": "v1.2.3"} if has_identity else None
+        identity = {"lib_name": "adbc-redis(go-redis,managed)", "lib_version": "v1.2.3"} if has_identity else None
         assert doctor._query("redis://host") == ("native", identity)
     else:
         with pytest.raises(ValueError, match="Unexpected"):
@@ -172,7 +172,9 @@ def test_live_driver_and_discovery(uri, tmp_path, monkeypatch, mode):
     assert doctor.diagnose(uri=uri, check_manifests=True, mode=mode, output=output) == 0, output.getvalue()
     assert f"({doctor.MODES[mode][0]})" in output.getvalue()
     assert output.getvalue().count("Redis transport: ") == 3
-    assert output.getvalue().count("CLIENT SETINFO sent: LIB-NAME adbc-redis(") == 3
+    result = output.getvalue()
+    assert result.count("CLIENT SETINFO sent: LIB-NAME adbc-redis(") == 3
+    assert result.count(f",{mode}), LIB-VER ") == 3
 
 
 def test_ca_bundle_reaches_all_discovery_queries(installed, monkeypatch):

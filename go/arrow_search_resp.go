@@ -43,10 +43,10 @@ func (w *arrowSearchWire) Close() error {
 }
 
 func (c *connectionImpl) dialArrowSearch(ctx context.Context, t timeouts) (*arrowSearchWire, error) {
-	return dialRedisWire(ctx, c.clientCfg.single, c.clientCfg.clientVersion, t, false)
+	return dialRedisWire(ctx, c.clientCfg.single, c.clientCfg.identity, t, false)
 }
 
-func dialRedisWire(ctx context.Context, opts *goredis.Options, clientVersion string, t timeouts, useConfiguredDialer bool) (*arrowSearchWire, error) {
+func dialRedisWire(ctx context.Context, opts *goredis.Options, identity clientIdentity, t timeouts, useConfiguredDialer bool) (*arrowSearchWire, error) {
 	network := opts.Network
 	if network == "" {
 		network = "tcp"
@@ -91,8 +91,8 @@ func dialRedisWire(ctx context.Context, opts *goredis.Options, clientVersion str
 			return nil, errorf(adbc.StatusIO, "direct Redis connection could not select the database")
 		}
 	}
-	if clientVersion != "" {
-		if err := wire.sendClientIdentity(ctx, clientVersion); err != nil {
+	if identity.version != "" {
+		if err := wire.sendClientIdentity(ctx, identity.setInfo(true)); err != nil {
 			wire.Close()
 			return nil, err
 		}
@@ -100,12 +100,12 @@ func dialRedisWire(ctx context.Context, opts *goredis.Options, clientVersion str
 	return wire, nil
 }
 
-func (w *arrowSearchWire) sendClientIdentity(ctx context.Context, version string) error {
-	identity := newClientIdentity(true, version).commands()
-	if err := w.sendDirect(ctx, identity); err != nil {
+func (w *arrowSearchWire) sendClientIdentity(ctx context.Context, identity clientSetInfo) error {
+	commands := identity.commands()
+	if err := w.sendDirect(ctx, commands); err != nil {
 		return err
 	}
-	for range identity {
+	for range commands {
 		kind, result, err := w.header()
 		if _, refused := err.(arrowSearchServerError); refused {
 			continue

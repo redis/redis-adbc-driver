@@ -24,6 +24,10 @@ A separate TLS run used Redis Software 8.8.0 with Arrow module 0.0.38.
 The management API verified active 4x QPF, six Search workers, `mnp`
 routing and 32 connections before `doctor --mode managed --check-manifests`
 exited 0. Its primary connection and both manifest connections selected Arrow
-and reported `LIB-NAME adbc-redis(arrow)` and `LIB-VER v0.1.0`.
+and reported `LIB-NAME adbc-redis(arrow,managed)` and `LIB-VER v0.0.38`.
+The source build used the tag of the latest published GitHub release.
+`doctor --mode live` and `doctor --mode unmanaged` each passed on the same
+fixture and reported their respective mode in `LIB-NAME`. All 37 doctor tests
+passed again against the Arrow fixture.
 
 [Intent](intent.md) · [Specification](spec.md)

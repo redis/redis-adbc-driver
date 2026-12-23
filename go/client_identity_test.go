@@ -26,6 +26,16 @@ func TestClientIdentityHandshake(t *testing.T) {
 			t.Run(backend+"/"+scenario, func(t *testing.T) {
 				direct := strings.HasPrefix(backend, "arrow")
 				db := &databaseImpl{uri: "redis://test:password@identity.test:6379"}
+				mode := "managed"
+				switch scenario {
+				case "default":
+					db.schemaOwnershipLive = true
+					mode = "live"
+				case "denied":
+					db.schemaOwnershipLive = true
+					db.foreignIndexesMode = "unmanaged"
+					mode = "unmanaged"
+				}
 				if direct {
 					db.backend = "arrow"
 				}
@@ -114,9 +124,9 @@ func TestClientIdentityHandshake(t *testing.T) {
 				for command := range seen {
 					sent = append(sent, command)
 				}
-				name := "adbc-redis(go-redis)"
+				name := "adbc-redis(go-redis," + mode + ")"
 				if direct {
-					name = "adbc-redis(arrow)"
+					name = "adbc-redis(arrow," + mode + ")"
 				}
 				want := []string{"CLIENT SETINFO LIB-NAME " + name, "CLIENT SETINFO LIB-VER v1.2.3"}
 				if !slices.Equal(sent, want) {

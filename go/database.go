@@ -97,11 +97,11 @@ type databaseImpl struct {
 // go-redis's options for both kinds of client, from the URI (or the address
 // and database) and the credentials.
 type clientConfig struct {
-	direct        bool
-	clientVersion string
-	arrowInfo     *arrowModuleInfo
-	writerDomain  [32]byte // opaque, process-local scheduling identity only
-	diagnostics   atomic.Pointer[executionDiagnostics]
+	direct       bool
+	identity     clientIdentity
+	arrowInfo    *arrowModuleInfo
+	writerDomain [32]byte // opaque, process-local scheduling identity only
+	diagnostics  atomic.Pointer[executionDiagnostics]
 	// single are a single-endpoint client's options.
 	single *goredis.Options
 	// cluster are an OSS Cluster API client's: the same, the URI's address
@@ -157,12 +157,17 @@ func (d *databaseImpl) clientConfig() (*clientConfig, error) {
 			}
 		}
 	}
-	identity := newClientIdentity(false, version).commands()
+	mode := schemaOwnershipValue(d.schemaOwnershipLive)
+	if d.foreignIndexesMode == "unmanaged" {
+		mode = "unmanaged"
+	}
+	identity := clientIdentity{version: version, mode: mode}
+	commands := identity.setInfo(false).commands()
 	opts.OnConnect = func(ctx context.Context, conn *goredis.Conn) error {
 		if err := requireModernConnection(ctx, conn); err != nil {
 			return err
 		}
-		return sendClientIdentity(ctx, conn, identity)
+		return sendClientIdentity(ctx, conn, commands)
 	}
 	// Suppress go-redis's own announcement so only the ADBC identity is sent.
 	opts.DisableIdentity = true
@@ -170,7 +175,7 @@ func (d *databaseImpl) clientConfig() (*clientConfig, error) {
 	// deadlines enforced on socket I/O, independently of ordinary timeouts.
 	opts.ContextTimeoutEnabled = true
 	cfg := newClientConfig(opts)
-	cfg.clientVersion = version
+	cfg.identity = identity
 	cfg.direct = d.backend == "arrow"
 	cfg.clusterParams = params
 	if extra != nil {
@@ -203,19 +208,27 @@ func requireRESP3(ctx context.Context, conn *goredis.Conn) error {
 }
 
 type clientIdentity struct {
+	version string
+	mode    string
+}
+
+type clientSetInfo struct {
 	LibName    string `json:"lib_name"`
 	LibVersion string `json:"lib_version"`
 }
 
-func newClientIdentity(direct bool, version string) clientIdentity {
-	name := "adbc-redis(go-redis)"
+func (i clientIdentity) setInfo(direct bool) clientSetInfo {
+	transport := "go-redis"
 	if direct {
-		name = "adbc-redis(arrow)"
+		transport = "arrow"
 	}
-	return clientIdentity{LibName: name, LibVersion: version}
+	return clientSetInfo{
+		LibName:    "adbc-redis(" + transport + "," + i.mode + ")",
+		LibVersion: i.version,
+	}
 }
 
-func (i clientIdentity) commands() [][]string {
+func (i clientSetInfo) commands() [][]string {
 	return [][]string{
 		{"CLIENT", "SETINFO", "LIB-NAME", i.LibName},
 		{"CLIENT", "SETINFO", "LIB-VER", i.LibVersion},

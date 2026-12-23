@@ -112,10 +112,10 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return backendName(c.directArrowBackend()), nil
 	}
 	if key == OptionStringClientSetInfo {
-		if c.clientCfg == nil || c.clientCfg.clientVersion == "" {
+		if c.clientCfg == nil || c.clientCfg.identity.version == "" {
 			return "{}", nil
 		}
-		value, err := json.Marshal(newClientIdentity(c.directArrowBackend(), c.clientCfg.clientVersion))
+		value, err := json.Marshal(c.clientCfg.identity.setInfo(c.directArrowBackend()))
 		return string(value), err
 	}
 	if key == OptionStringArrowProfile {
@@ -179,7 +179,7 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return formatTimeout(c.timeouts.write), nil
 	case OptionStringTimeZone:
 		return c.sess.value("timezone").text, nil
-	case OptionStringTemporaryObjects, OptionStringClientSetInfo:
+	case OptionStringTemporaryObjects:
 		return strconv.FormatBool(c.store != nil && c.store.hasTempObjects()), nil
 	}
 	return c.ConnectionImplBase.GetOption(ctx, key)
@@ -353,7 +353,7 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		}
 		c.sess.setDefaultZone(tz)
 		return nil
-	case OptionStringTemporaryObjects:
+	case OptionStringTemporaryObjects, OptionStringClientSetInfo:
 		return errorf(adbc.StatusInvalidArgument, "%s is read-only", key)
 	}
 	return c.ConnectionImplBase.SetOption(ctx, key, value)
