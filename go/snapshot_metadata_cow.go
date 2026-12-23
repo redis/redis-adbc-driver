@@ -50,7 +50,7 @@ type snapshotMetadataState struct {
 
 // Both maps contain only references. Copying a root touches at most 256 slots;
 // bucket/value references live independently of the original writer manifest.
-const snapshotMetadataCloneRoot = `
+const snapshotMetadataCloneRoot = snapshotMetadataPublicationProof + `
 if KEYS[2]~='` + snapshotPrefix + `metadata:root:'..ARGV[3] or KEYS[3]~='` + snapshotPrefix + `metadata:root:'..ARGV[1] or KEYS[5]~='` + snapshotPrefix + `workspace:'..ARGV[3]..':__keys' then return redis.error_reply('invalid snapshot metadata root keys') end
 local raw=redis.call('HGET',KEYS[1],'w:'..ARGV[1])
 if not raw then return redis.error_reply('snapshot writer lease lost') end
@@ -59,20 +59,33 @@ local t=redis.call('TIME');local now=tonumber(t[1])*1000+math.floor(tonumber(t[2
 local pinraw=redis.call('HGET',KEYS[1],'p:'..ARGV[2])
 if w.state~='staging' or w.token~=ARGV[2] or w.expires<=now or not pinraw then return redis.error_reply('snapshot writer lease lost') end
 local pin=cjson.decode(pinraw)
-if pin.root~=ARGV[3] or pin.expires<=now then return redis.error_reply('snapshot base pin expired') end
+if pin.root~=w.base or pin.expires<=now then return redis.error_reply('snapshot base pin expired') end
 if w.metadata_ready then return 1 end
 local baseRaw=redis.call('HGET',KEYS[1],'w:'..ARGV[3])
 if not baseRaw then return redis.error_reply('snapshot metadata manifest unavailable') end
 local baseWork=cjson.decode(baseRaw)
 -- Bound the actual root before enumeration. A corrupted map must not turn a
 -- point mutation into an unbounded HGETALL, even with a matching manifest.
-if baseWork.state~='committed' or (baseWork.metadata_builds or 0)>0 or
+local checkpoint=ARGV[4]
+local bucketCount=redis.call('HLEN',KEYS[2])
+if checkpoint and checkpoint~='' then
+ local parent=redis.call('HGET',KEYS[1],'p:'..checkpoint)
+ if not parent then return redis.error_reply('snapshot savepoint pin expired') end
+ parent=cjson.decode(parent)
+ if baseWork.state~='sealed' or baseWork.base~=pin.root or baseWork.token~=checkpoint or
+    baseWork.expires<=now or not baseWork.metadata_ready or baseWork.operation or
+    (baseWork.metadata_builds or 0)>0 or parent.root~=pin.root or parent.expires<=now then
+  return redis.error_reply('snapshot savepoint is unavailable')
+ end
+ local incomplete=snapshot_metadata_publication_error(KEYS[2],KEYS[4])
+ if incomplete then return redis.error_reply(incomplete) end
+elseif pin.root~=ARGV[3] or baseWork.state~='committed' or (baseWork.metadata_builds or 0)>0 or
  type(baseWork.metadata_buckets)~='number' or baseWork.metadata_buckets<0 or baseWork.metadata_buckets>256 or
- baseWork.metadata_buckets~=redis.call('HLEN',KEYS[2]) or baseWork.metadata_keys~=redis.call('ZCARD',KEYS[5]) then
+ baseWork.metadata_buckets~=bucketCount or baseWork.metadata_keys~=redis.call('ZCARD',KEYS[5]) then
  return redis.error_reply('snapshot metadata base is incomplete')
 end
 local entries=redis.call('HGETALL',KEYS[2])
-if #entries>512 or #entries/2~=baseWork.metadata_buckets then return redis.error_reply('invalid snapshot metadata root') end
+if #entries>512 or #entries/2~=bucketCount then return redis.error_reply('invalid snapshot metadata root') end
 for i=1,#entries,2 do
  local field='b:'..entries[i+1]..':'..entries[i]
  if tonumber(redis.call('HGET',KEYS[4],field) or '0')<=0 then return redis.error_reply('snapshot metadata bucket unavailable') end
@@ -118,12 +131,12 @@ if owner~='' and redis.call('HINCRBY',KEYS[6],'v:'..KEYS[4],-1)==0 then redis.ca
 return 1
 `
 
-func (s *store) cloneSnapshotMetadata(_ context.Context, ctx context.Context, base, id string) error {
+func (s *store) cloneSnapshotMetadata(ctx context.Context, base, id, checkpoint string) error {
 	// The clone script checks the committed base's manifest, exact map and
 	// directory cardinalities, references and live pin before its first write.
 	// Repeating the weaker client-side manifest pipeline cannot strengthen
 	// that atomic proof, and adds a round trip to every managed mutation.
-	return wrapRedis(once(ctx, s.client, "FCALL", redisFunctionName(snapshotMetadataCloneRoot), 5, snapshotCatalogKey, snapshotMetadataMap(base), snapshotMetadataMap(id), snapshotMetadataGraph, snapshotMetadataKeys(base), id, snapshotOf(ctx).pin.token, base).Err(), "failed to share snapshot metadata root")
+	return wrapRedis(once(ctx, s.client, "FCALL", redisFunctionName(snapshotMetadataCloneRoot), 5, snapshotCatalogKey, snapshotMetadataMap(base), snapshotMetadataMap(id), snapshotMetadataGraph, snapshotMetadataKeys(base), id, snapshotOf(ctx).pin.token, base, checkpoint).Err(), "failed to share snapshot metadata root")
 }
 
 // Called only from the key-position hook. Internal protocol keys bypass this

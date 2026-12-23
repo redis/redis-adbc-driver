@@ -15,6 +15,8 @@ type sqlBlockWorkspace struct {
 	scope   *snapshotScope
 	targets map[string]sqlBlockTarget
 	changed int
+	frozen  bool
+	forked  bool
 }
 
 type sqlBlockTarget struct {
@@ -45,8 +47,11 @@ func (s *session) failSQLBlock() {
 	w := s.blockWorkspace
 	s.blockWorkspace = nil
 	s.blockFailed = true
+	keep := s.hasSQLSavepoint(w)
 	s.blockMu.Unlock()
-	w.discard()
+	if !keep {
+		w.discard()
+	}
 }
 
 func (s *session) closeSQLBlock() {
@@ -54,12 +59,13 @@ func (s *session) closeSQLBlock() {
 		return
 	}
 	s.blockMu.Lock()
-	w := s.blockWorkspace
+	w, checkpoints := s.blockWorkspace, s.blockSavepoints
 	s.blockWorkspace = nil
+	s.blockSavepoints = nil
 	s.blockClosed = true
 	s.blockMu.Unlock()
-	// An active statement owns its workspace until it exits.
-	w.discard()
+	// An active statement owns its working copy until it exits.
+	discardSQLSavepoints(checkpoints, nil, w)
 }
 
 func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []Value, types []ColType, so *streamOpts) (res execResult, handled bool, err error) {
@@ -105,8 +111,11 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 		}
 		s.blockFailed = err != nil
 		s.blockBusy = false
+		keep := s.hasSQLSavepoint(w)
 		s.blockMu.Unlock()
-		w.discard()
+		if !keep {
+			w.discard()
+		}
 	}()
 	if changingCTE {
 		return res, true, sqlBlockWriteUnsupported()
@@ -122,9 +131,11 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 	defer cancel()
 	if w == nil {
 		w, err = e.beginSQLBlockWorkspace(ctx)
-		if err != nil {
-			return res, true, err
-		}
+	} else if w.frozen {
+		w, err = w.fork(ctx)
+	}
+	if err != nil {
+		return res, true, err
 	}
 	wctx := context.WithValue(ctx, snapshotContextKey{}, w.scope)
 	if err := w.scope.pin.validLocal(wctx); err != nil {
@@ -145,10 +156,12 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 		}
 		key = strings.TrimPrefix(metaKey(meta.Schema, meta.Name), metaPrefix)
 		staged = w.targets[key]
-		if staged.meta == nil {
+		if !snapshotOwns(wctx, meta.prefix()) {
 			if err := e.store.prepareSnapshotTable(wctx, meta.Schema, meta.Name); err != nil {
 				return res, true, err
 			}
+		}
+		if staged.meta == nil {
 			staged.meta = meta
 		}
 	}
@@ -198,10 +211,17 @@ func (w *sqlBlockWorkspace) commit(ctx context.Context, s *session) (string, err
 		}
 	}()
 	ctx = context.WithValue(ctx, snapshotContextKey{}, scope)
-	if err := w.prepareCommit(ctx); err != nil {
-		return "", err
+	var err error
+	if w.frozen {
+		defer scope.store.wakeSnapshotCompactor()
+		err = scope.store.publishPreparedSnapshot(ctx, scope.pin, scope.id)
+	} else {
+		if err := w.prepareCommit(ctx); err != nil {
+			return "", err
+		}
+		err = scope.store.publishSnapshot(ctx, scope.pin, scope.id)
 	}
-	if err := scope.store.publishSnapshot(ctx, scope.pin, scope.id); err != nil {
+	if err != nil {
 		if sqlState(err) == "40001" {
 			return "", stateErrorf("40001", "a managed snapshot dependency changed during the SQL block; retry from BEGIN")
 		}
@@ -237,6 +257,22 @@ func (w *sqlBlockWorkspace) prepareCommit(ctx context.Context) error {
 	for key, target := range w.targets {
 		if !target.changed {
 			if err := scope.store.restoreSnapshotTableDescriptor(ctx, key); err != nil {
+				return err
+			}
+			delete(w.targets, key)
+		}
+	}
+	if w.forked {
+		// Rebase merges values owned by the publishing workspace. Copy
+		// inherited changed entries while preserving their base dependencies.
+		scope.metadataMu.Lock()
+		keys := make([]string, 0, len(scope.metadata.changed))
+		for key := range scope.metadata.changed {
+			keys = append(keys, key)
+		}
+		scope.metadataMu.Unlock()
+		for _, key := range keys {
+			if _, err := resolveSnapshotMetadata(ctx, key, true); err != nil {
 				return err
 			}
 		}

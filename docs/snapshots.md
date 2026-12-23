@@ -343,8 +343,8 @@ INSERT INTO ledger (account_id, amount) VALUES (1, -100);
 COMMIT;
 ```
 
-The first `INSERT`, `UPDATE`, `DELETE`, or `MERGE` pins a managed snapshot
-for the block. Each target must be a permanent managed table. Subsequent queries
+The first `INSERT`, `UPDATE`, `DELETE`, `MERGE`, or `SAVEPOINT` pins a
+managed snapshot for the block. Each target must be a permanent managed table. Subsequent queries
 on the same connection see the staged changes across all targets. Workspace queries
 materialize their results before returning them. `COMMIT` or `END` publishes
 all changes through one managed snapshot. A query on another connection can
@@ -366,13 +366,39 @@ which also exposes the latest block handle when the client executes `COMMIT`
 without reading its result. Ordinary `RETURNING` can return row values during
 the block.
 
-`ROLLBACK`, `ABORT`, and connection close discard pending writes. A failed SQL
-statement discards the workspace and leaves the block failed. Send a separate
-`ROLLBACK` to end it if an error stopped a script before its closing statement.
+`ROLLBACK`, `ABORT`, and connection close discard pending writes. A SQL failure
+discards the active workspace and leaves the block failed. Send a separate
+`ROLLBACK` if the failure stopped a script before its closing statement. A
+retained savepoint also allows recovery with `ROLLBACK TO`.
 Live, unmanaged, and temporary writes, DDL, data-changing CTEs, Arrow ingestion,
 and explicit undo or retained publication are outside this block's write
 contract. SQL sequence allocation and session effects keep their existing
 behavior.
+
+#### Savepoints
+
+```sql
+BEGIN;
+UPDATE accounts SET balance = balance - 100 WHERE id = 1;
+INSERT INTO ledger (account_id, amount) VALUES (1, -100);
+SAVEPOINT before_adjustment;
+UPDATE accounts SET balance = balance - 10 WHERE id = 1;
+INSERT INTO ledger (account_id, amount) VALUES (1, -10);
+ROLLBACK TO SAVEPOINT before_adjustment;
+COMMIT;
+```
+
+`SAVEPOINT name` saves the private workspace. `ROLLBACK TO [SAVEPOINT] name`
+discards later writes and managed dependencies across all tables. It removes
+savepoints created after the named one and keeps the named savepoint available
+for another rollback. Reusing a name selects the most recently created
+savepoint with that name.
+
+The block keeps its original pinned snapshot. `COMMIT` checks the versions
+of the surviving managed dependencies and returns SQLSTATE `40001` on a
+conflict. A savepoint retains a private snapshot generation until the block
+ends or an earlier rollback drops it. These generations use the existing
+snapshot capacity and staging limits.
 
 ## Operations and deployment
 

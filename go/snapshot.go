@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -324,8 +325,8 @@ elseif op == 'release_partitions' then
     end
   end
   return 1
-elseif op == 'acquire' then
-  if ARGV[6] == 'write' then
+elseif op == 'acquire' or op == 'acquire_fork' then
+  if op == 'acquire' and ARGV[6] == 'write' then
     local jr = redis.call('HGET', k, 'compaction')
     if jr then
       local job = cjson.decode(jr)
@@ -341,8 +342,17 @@ elseif op == 'acquire' then
   local prior = redis.call('HGET', k, 'p:'..token)
   if prior then return cjson.decode(prior).root end
   if pins >= 128 then return redis.error_reply('snapshot reader limit (128) reached') end
-  local root = redis.call('HGET', k, 'root')
-  redis.call('HSET', k, 'p:'..token, cjson.encode({root=root,expires=expiry,writing=(ARGV[6] == 'write')}))
+  local root
+  if op == 'acquire_fork' then
+    local raw=redis.call('HGET',k,'p:'..ARGV[6])
+    if not raw then return redis.error_reply('snapshot base pin expired') end
+    local parent=cjson.decode(raw)
+    if parent.root~=base or parent.expires<=now then return redis.error_reply('snapshot base pin expired') end
+    root=base
+  else
+    root=redis.call('HGET',k,'root')
+  end
+  redis.call('HSET', k, 'p:'..token, cjson.encode({root=root,expires=expiry,writing=(op == 'acquire' and ARGV[6] == 'write')}))
   return root
 elseif op == 'admit_catalog' then
   if not owns_pin() then return -1 end
@@ -1414,6 +1424,10 @@ func snapshotNames(ctx context.Context, schema, table string, access ...string) 
 }
 
 func (s *store) beginSnapshotWrite(ctx context.Context, pin *snapshotPin) (context.Context, string, error) {
+	return s.beginSnapshotWriteFrom(ctx, pin, nil)
+}
+
+func (s *store) beginSnapshotWriteFrom(ctx context.Context, pin *snapshotPin, checkpoint *snapshotScope) (context.Context, string, error) {
 	id := snapshotID()
 	n, err := s.snapshotControl(ctx, "reserve", pin.token, id, pin.root).Int()
 	capacityRefusal := func(err error) bool {
@@ -1453,12 +1467,21 @@ func (s *store) beginSnapshotWrite(ctx context.Context, pin *snapshotPin) (conte
 	wctx := context.WithValue(ctx, snapshotContextKey{}, &snapshotScope{id: id, pin: pin, store: s, write: true, owned: map[string]bool{}, validated: snapshotValidationCache(snapshotOf(ctx))})
 	baseScope := snapshotOf(ctx)
 	baseScope.metadataMu.Lock()
-	snapshotOf(wctx).metadata.reads = map[string]string{}
-	for key, owner := range baseScope.metadata.reads {
-		snapshotOf(wctx).metadata.reads[key] = owner
+	ws := snapshotOf(wctx)
+	ws.metadata.reads = maps.Clone(baseScope.metadata.reads)
+	if checkpoint != nil {
+		ws.metadata.changed = maps.Clone(baseScope.metadata.changed)
+		ws.metadata.dirty = maps.Clone(baseScope.metadata.dirty)
 	}
 	baseScope.metadataMu.Unlock()
-	if err := s.copySnapshot(ctx, wctx, pin.root, id); err != nil {
+	source, token := pin.root, ""
+	if checkpoint != nil {
+		source, token = checkpoint.id, checkpoint.pin.token
+		checkpoint.mu.Lock()
+		ws.bytes, ws.writes, ws.batchedWrites = checkpoint.bytes, checkpoint.writes, checkpoint.batchedWrites
+		checkpoint.mu.Unlock()
+	}
+	if err := s.cloneSnapshotMetadata(wctx, source, id, token); err != nil {
 		s.abortSnapshot(pin, id)
 		return ctx, "", err
 	}
@@ -1474,6 +1497,13 @@ func (s *store) abortSnapshot(pin *snapshotPin, id string) {
 
 func (s *store) publishSnapshot(ctx context.Context, pin *snapshotPin, id string) error {
 	defer s.wakeSnapshotCompactor()
+	if err := s.prepareSnapshotPublication(ctx, pin); err != nil {
+		return err
+	}
+	return s.publishPreparedSnapshot(ctx, pin, id)
+}
+
+func (s *store) prepareSnapshotPublication(ctx context.Context, pin *snapshotPin) error {
 	if err := pin.valid(ctx); err != nil {
 		return err
 	}
@@ -1493,10 +1523,7 @@ func (s *store) publishSnapshot(ctx context.Context, pin *snapshotPin, id string
 	if err := s.validateSnapshotTables(ctx, tables); err != nil {
 		return err
 	}
-	if err := s.pruneSnapshotMetadata(ctx); err != nil {
-		return err
-	}
-	return s.publishPreparedSnapshot(ctx, pin, id)
+	return s.pruneSnapshotMetadata(ctx)
 }
 
 // Rows and indexes are already frozen and validated. This is the only phase a
@@ -1554,10 +1581,6 @@ func (s *store) publishPreparedSnapshot(ctx context.Context, pin *snapshotPin, i
 		return errorf(adbc.StatusIO, "snapshot write lease expired before publication")
 	}
 	return nil
-}
-
-func (s *store) copySnapshot(baseCtx, targetCtx context.Context, base, id string) error {
-	return s.cloneSnapshotMetadata(baseCtx, targetCtx, base, id)
 }
 
 // prepareSnapshotTable detaches a DML target before planning can capture row

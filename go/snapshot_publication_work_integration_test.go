@@ -223,7 +223,7 @@ func TestSnapshotCloneAtomicallyRejectsInvalidBase(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx := context.WithValue(base, snapshotContextKey{}, &snapshotScope{id: id, pin: pin, store: s, write: true})
-			if err := s.cloneSnapshotMetadata(base, ctx, root, id); err == nil || !isStatus(err, adbc.StatusIO) {
+			if err := s.cloneSnapshotMetadata(ctx, root, id, ""); err == nil || !isStatus(err, adbc.StatusIO) {
 				t.Fatal("invalid base clone not rejected with IO", err)
 			}
 			after, err := raw.HGetAll(h.ctx, snapshotMetadataGraph).Result()

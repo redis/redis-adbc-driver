@@ -33,7 +33,7 @@ func (h *sqlHarness) currentSchema() string {
 	return s
 }
 
-// Transaction control tracks at most one already-published managed write.
+// Transaction control accepts PostgreSQL spellings and checks block boundaries.
 func TestSQLTransactionStatements(t *testing.T) {
 	h := newSQLHarness(t)
 	h.dropTables("it_txn")
@@ -62,12 +62,12 @@ func TestSQLTransactionStatements(t *testing.T) {
 		{`COMMIT AND CHAIN`, `COMMIT AND CHAIN can only be used in transaction blocks`},
 		{`END AND CHAIN`, `END AND CHAIN can only be used in transaction blocks`},
 		{`ROLLBACK AND CHAIN`, `ROLLBACK AND CHAIN can only be used in transaction blocks`},
-		{`SAVEPOINT s1`, `SAVEPOINT is not supported (autocommit only)`},
+		{`SAVEPOINT s1`, `SAVEPOINT can only be used in transaction blocks`},
 		{`RELEASE SAVEPOINT s1`, `RELEASE SAVEPOINT is not supported (autocommit only)`},
 		{`RELEASE s1`, `RELEASE SAVEPOINT is not supported (autocommit only)`},
-		{`ROLLBACK TO SAVEPOINT s1`, `ROLLBACK TO SAVEPOINT is not supported (autocommit only)`},
-		{`ROLLBACK TO s1`, `ROLLBACK TO SAVEPOINT is not supported (autocommit only)`},
-		{`ROLLBACK WORK TO s1`, `ROLLBACK TO SAVEPOINT is not supported (autocommit only)`},
+		{`ROLLBACK TO SAVEPOINT s1`, `ROLLBACK can only be used in transaction blocks`},
+		{`ROLLBACK TO s1`, `ROLLBACK can only be used in transaction blocks`},
+		{`ROLLBACK WORK TO s1`, `ROLLBACK can only be used in transaction blocks`},
 		{`COMMIT PREPARED 'x'`, `COMMIT PREPARED is not supported (autocommit only)`},
 		{`ROLLBACK PREPARED 'x'`, `ROLLBACK PREPARED is not supported (autocommit only)`},
 		{`SET TRANSACTION SNAPSHOT '00000003-0000001B-1'`, `SET TRANSACTION SNAPSHOT is not supported (autocommit only)`},
@@ -79,10 +79,11 @@ func TestSQLTransactionStatements(t *testing.T) {
 	} {
 		h.expectErrorText(c.sql, c.want)
 	}
-	// A script with a savepoint fails before any of its statements runs.
+	// A savepoint outside BEGIN fails at execution, after the preceding autocommit.
 	h.expectErrorText(`INSERT INTO it_txn VALUES (1); SAVEPOINT a; INSERT INTO it_txn VALUES (2)`,
-		`SAVEPOINT is not supported (autocommit only)`)
-	h.expectRows(`SELECT COUNT(*) FROM it_txn`, "0")
+		`SAVEPOINT can only be used in transaction blocks`)
+	h.expectRows(`SELECT id FROM it_txn`, "1")
+	h.exec(`DELETE FROM it_txn`)
 
 	// dbt's run_hooks sends a literal commit; before the hooks outside the
 	// transaction, and scripts mix COMMIT with other statements.

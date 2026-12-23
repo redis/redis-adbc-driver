@@ -16,17 +16,12 @@ package redis
 
 // Transaction control and session settings.
 //
-// The driver is autocommit only: every statement commits on its own (see
-// the README). SQL written for Postgres still sends transaction control and
-// SET, so they are accepted as Postgres accepts them in autocommit mode:
+// ADBC uses autocommit. Explicit SQL blocks can stage managed writes for
+// publication together. SQL transaction control and SET work as follows.
 //
-//   - BEGIN [WORK | TRANSACTION] [modes], START TRANSACTION [modes], COMMIT
-//     [WORK | TRANSACTION] [AND [NO] CHAIN], END, ROLLBACK and ABORT delimit
-//     a connection-local block. An eligible managed write publishes
-//     immediately. ROLLBACK or ABORT can restore the table's pre-block
-//     version if its latest version still belongs to the block.
-//   - SAVEPOINT, RELEASE and ROLLBACK TO are errors when the script is
-//     parsed, so none of its statements run.
+//   - BEGIN and START TRANSACTION delimit a connection-local SQL block.
+//     COMMIT publishes staged managed writes, ROLLBACK discards them, and
+//     SAVEPOINT and ROLLBACK TO can rewind part of the private workspace.
 //   - SET [SESSION | LOCAL] name {= | TO} value | DEFAULT, RESET and SHOW
 //     work on the parameters in the settings table below; other names are
 //     errors (unrecognized configuration parameter "x"). search_path sets
@@ -69,16 +64,18 @@ const (
 	TxnBegin TxnKind = iota + 1
 	TxnCommit
 	TxnRollback
+	TxnSavepoint
+	TxnRollbackTo
 )
 
-// TransactionStmt is BEGIN / START TRANSACTION, COMMIT / END or ROLLBACK /
-// ABORT.
+// TransactionStmt is SQL transaction or savepoint control.
 type TransactionStmt struct {
 	Kind TxnKind
 	// Word is the statement's keyword, upper case, for messages.
 	Word string
 	// Chain is set for COMMIT / ROLLBACK AND CHAIN.
-	Chain bool
+	Chain     bool
+	Savepoint string
 }
 
 func (*TransactionStmt) stmtNode() {}
@@ -125,17 +122,21 @@ func (*ShowStmt) stmtNode() {}
 
 // ---- parsing ----
 
-// autocommitOnly is the error for savepoints and two-phase commit.
+// autocommitOnly is the error for unsupported transaction commands.
 func autocommitOnly(what string) error {
 	return &sqlError{msg: what + " is not supported (autocommit only)"}
 }
 
-// parseTransaction parses BEGIN, START TRANSACTION, COMMIT, END, ROLLBACK
-// and ABORT, and rejects the savepoint forms.
+// parseTransaction parses block and savepoint control.
 func (p *parser) parseTransaction() (Stmt, error) {
 	word := strings.ToUpper(p.next().text)
 	st := &TransactionStmt{Word: word}
 	switch word {
+	case "SAVEPOINT":
+		st.Kind = TxnSavepoint
+		name, err := p.parseIdent()
+		st.Savepoint = name
+		return st, err
 	case "BEGIN", "START":
 		if word == "START" {
 			if err := p.expectKeyword("TRANSACTION"); err != nil {
@@ -159,8 +160,12 @@ func (p *parser) parseTransaction() (Stmt, error) {
 	if !p.acceptKeyword("WORK") {
 		p.acceptKeyword("TRANSACTION")
 	}
-	if word == "ROLLBACK" && p.isKeyword("TO") {
-		return nil, autocommitOnly("ROLLBACK TO SAVEPOINT")
+	if word == "ROLLBACK" && p.acceptKeyword("TO") {
+		p.acceptKeyword("SAVEPOINT")
+		st.Kind = TxnRollbackTo
+		name, err := p.parseIdent()
+		st.Savepoint = name
+		return st, err
 	}
 	if p.acceptKeyword("AND") {
 		no := p.acceptKeyword("NO")
@@ -406,14 +411,15 @@ type session struct {
 	// vals are the values set for the session (by SET, or the current
 	// schema by SetCurrentDbSchema); local those set by SET LOCAL, until
 	// the transaction ends. Both by lower-case name.
-	vals           map[string]paramValue
-	local          map[string]paramValue
-	inBlock        atomic.Bool
-	blockMu        sync.Mutex
-	blockBusy      bool
-	blockFailed    bool
-	blockClosed    bool
-	blockWorkspace *sqlBlockWorkspace
+	vals            map[string]paramValue
+	local           map[string]paramValue
+	inBlock         atomic.Bool
+	blockMu         sync.Mutex
+	blockBusy       bool
+	blockFailed     bool
+	blockClosed     bool
+	blockWorkspace  *sqlBlockWorkspace
+	blockSavepoints []sqlBlockSavepoint
 	// user is the Redis ACL username exposed through Postgres-compatible
 	// session-user functions and keywords.
 	user string
@@ -510,6 +516,9 @@ func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (str
 	if snapshotOf(ctx) != nil {
 		return "", stateErrorf(stateFeatureNotSupported, "transaction control requires a top-level statement")
 	}
+	if st.Kind == TxnSavepoint || st.Kind == TxnRollbackTo {
+		return "", e.runSQLSavepoint(ctx, st)
+	}
 	s := e.sess
 	s.blockMu.Lock()
 	if s.blockBusy || s.blockClosed {
@@ -525,10 +534,12 @@ func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (str
 		s.blockMu.Unlock()
 		return "", errorf(adbc.StatusInvalidState, "%s AND CHAIN can only be used in transaction blocks", st.Word)
 	}
-	w, failed := s.blockWorkspace, s.blockFailed
+	w, failed, checkpoints := s.blockWorkspace, s.blockFailed, s.blockSavepoints
 	s.blockBusy = true
 	s.blockWorkspace = nil
+	s.blockSavepoints = nil
 	s.blockMu.Unlock()
+	defer discardSQLSavepoints(checkpoints, w, nil)
 	var handle string
 	var err error
 	if st.Kind == TxnCommit && !failed {

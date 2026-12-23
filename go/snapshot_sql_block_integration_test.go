@@ -383,3 +383,82 @@ func TestSnapshotSQLBlockUndoPublicationRace(t *testing.T) {
 	}
 	peer.expectRows(accountWithLedger, "400|-75")
 }
+
+func TestSnapshotSQLBlockRollbackToSavepoint(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("BEGIN; " + transferDebit + "; " + insertLedger + "; SAVEPOINT first")
+	h.exec("UPDATE accounts SET balance=balance-50 WHERE id=1")
+	h.exec("INSERT INTO ledger VALUES (1,-50)")
+	h.expectRows(accountWithLedger, "350|-150")
+	peer.expectRows(accountWithLedger, "500|0")
+	h.exec("ROLLBACK WORK TO SAVEPOINT first")
+	h.expectRows(accountWithLedger, "400|-100")
+
+	// The savepoint is reusable, including after a failed SQL statement.
+	h.exec("UPDATE accounts SET balance=balance-10 WHERE id=1")
+	if err := h.execErr("INSERT INTO ledger VALUES (1,0)"); sqlState(err) != stateCheck {
+		t.Fatalf("expected ledger check failure, got %v", err)
+	}
+	h.exec("ROLLBACK TO first")
+	rows, _ := h.query("COMMIT")
+	if len(rows) != 1 || !isGroupUndoHandle(rows[0]) {
+		t.Fatalf("expected undo handle for the surviving writes, got %q", rows)
+	}
+	peer.expectRows(accountWithLedger, "400|-100")
+	peer.exec("CALL redis_adbc.undo('" + rows[0] + "')")
+	peer.expectRows(accountWithLedger, "500|0")
+}
+
+func TestSnapshotSQLBlockSavepointConflicts(t *testing.T) {
+	t.Run("surviving target", func(t *testing.T) {
+		h, peer := sqlBlockAccountsAndLedger(t)
+		h.exec("BEGIN; " + transferDebit + "; " + insertLedger + "; SAVEPOINT checkpoint")
+		h.exec("UPDATE accounts SET balance=399 WHERE id=1")
+		peer.exec("INSERT INTO ledger VALUES (1,25)")
+		h.exec("ROLLBACK TO checkpoint")
+		if err := h.execErr("COMMIT"); sqlState(err) != "40001" {
+			t.Fatalf("expected stale commit, got %v", err)
+		}
+		peer.expectRows(accountWithLedger, "500|25")
+	})
+	t.Run("discarded target", func(t *testing.T) {
+		h, peer := sqlBlockAccountsAndLedger(t)
+		h.exec("BEGIN; " + transferDebit + "; SAVEPOINT checkpoint; " + insertLedger)
+		peer.exec("INSERT INTO ledger VALUES (1,25)")
+		h.exec("ROLLBACK TO checkpoint; COMMIT")
+		peer.expectRows(accountWithLedger, "400|25")
+	})
+}
+
+func TestSnapshotSQLBlockNestedSavepoints(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("BEGIN; SAVEPOINT start; " + transferDebit + "; SAVEPOINT nested; " + insertLedger)
+	h.exec("ROLLBACK TO nested")
+	h.expectRows(accountWithLedger, "400|0")
+	h.exec("ROLLBACK TO start")
+	h.expectRows(accountWithLedger, "500|0")
+	if err := h.execErr("ROLLBACK TO nested"); sqlState(err) != "3B001" {
+		t.Fatalf("expected discarded savepoint to be unknown, got %v", err)
+	}
+	h.exec("ROLLBACK TO start; " + transferDebit + "; " + insertLedger + "; COMMIT")
+	peer.expectRows(accountWithLedger, "400|-100")
+}
+
+func TestSnapshotSQLBlockSavepointCommitWorkingCopy(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("CREATE TABLE unrelated(v INTEGER)")
+	h.exec("BEGIN; " + transferDebit + "; " + insertLedger + "; SAVEPOINT checkpoint")
+	h.exec("UPDATE accounts SET balance=399 WHERE id=1")
+	peer.exec("INSERT INTO unrelated VALUES (7)")
+	h.exec("COMMIT")
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(h.ctx)
+	maintenance := st.(*statementImpl).conn.store
+	snapshotReapTest(maintenance, h.ctx)
+	assertSnapshotDataReferences(t, h, maintenance)
+	peer.expectRows(accountWithLedger, "399|-100")
+	peer.expectRows("SELECT v FROM unrelated", "7")
+}
