@@ -99,6 +99,7 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 		s.blockMu.Unlock()
 		return res, false, nil
 	}
+	checkpointed := w != nil && w.frozen && s.hasSQLSavepoint(w)
 	s.blockBusy = true
 	s.blockWorkspace = nil
 	s.blockMu.Unlock()
@@ -132,7 +133,13 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 	if w == nil {
 		w, err = e.beginSQLBlockWorkspace(ctx)
 	} else if w.frozen {
-		w, err = w.fork(ctx)
+		parent := w
+		w, err = parent.fork(ctx)
+		// RELEASE can leave a sealed workspace active after dropping its
+		// last name. The fork holds its own references once it succeeds.
+		if !checkpointed {
+			parent.discard()
+		}
 	}
 	if err != nil {
 		return res, true, err

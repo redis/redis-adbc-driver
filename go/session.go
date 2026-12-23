@@ -22,6 +22,7 @@ package redis
 //   - BEGIN and START TRANSACTION delimit a connection-local SQL block.
 //     COMMIT publishes staged managed writes, ROLLBACK discards them, and
 //     SAVEPOINT and ROLLBACK TO can rewind part of the private workspace.
+//     RELEASE removes checkpoints while keeping the staged work.
 //   - SET [SESSION | LOCAL] name {= | TO} value | DEFAULT, RESET and SHOW
 //     work on the parameters in the settings table below; other names are
 //     errors (unrecognized configuration parameter "x"). search_path sets
@@ -66,6 +67,7 @@ const (
 	TxnRollback
 	TxnSavepoint
 	TxnRollbackTo
+	TxnRelease
 )
 
 // TransactionStmt is SQL transaction or savepoint control.
@@ -132,8 +134,12 @@ func (p *parser) parseTransaction() (Stmt, error) {
 	word := strings.ToUpper(p.next().text)
 	st := &TransactionStmt{Word: word}
 	switch word {
-	case "SAVEPOINT":
+	case "SAVEPOINT", "RELEASE":
 		st.Kind = TxnSavepoint
+		if word == "RELEASE" {
+			st.Kind = TxnRelease
+			p.acceptKeyword("SAVEPOINT")
+		}
 		name, err := p.parseIdent()
 		st.Savepoint = name
 		return st, err
@@ -516,7 +522,7 @@ func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (str
 	if snapshotOf(ctx) != nil {
 		return "", stateErrorf(stateFeatureNotSupported, "transaction control requires a top-level statement")
 	}
-	if st.Kind == TxnSavepoint || st.Kind == TxnRollbackTo {
+	if st.Kind == TxnSavepoint || st.Kind == TxnRollbackTo || st.Kind == TxnRelease {
 		return "", e.runSQLSavepoint(ctx, st)
 	}
 	s := e.sess
