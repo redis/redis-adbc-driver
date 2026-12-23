@@ -59,8 +59,10 @@ matters more than direct access to application keys.
 | Storage costs | Rows, indexes, catalog, staging, and retained versions | Source data, driver-owned indexes, and SQL registration metadata | Source data/indexes plus SQL registration metadata |
 | Removal | DROP removes the logical table; managed references govern physical reclamation | Unregister removes the registration and its driver-owned index, leaving source data | DROP removes the registration and leaves source data/indexes |
 
-ADBC uses autocommit. A managed SQL `BEGIN` block supports
-[atomic commit and rollback for writes across tables](snapshots.md#managed-sql-blocks).
+ADBC defaults to autocommit. Use a [managed SQL block](snapshots.md#managed-sql-blocks)
+or [ADBC manual transactions](snapshots.md#adbc-manual-transactions) for atomic
+commit and rollback across managed tables. Live and unmanaged writes use
+autocommit.
 Benchmark the actual workload and index definitions when comparing performance
 across modes.
 

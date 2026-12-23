@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/adbc-drivers/driverbase-go/driverbase"
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
 )
@@ -144,7 +145,8 @@ func TestBugIssueInMemoryQueries(t *testing.T) {
 }
 
 func TestBugIssueAutocommit(t *testing.T) {
-	c := &connectionImpl{}
+	impl := &connectionImpl{store: &store{snapshots: true, schemaOwnershipLive: true}, sess: newSession(liveSchema)}
+	c := driverbase.NewConnectionBuilder(impl).WithAutocommitSetter(impl).Connection()
 	for _, v := range []string{"true", "false", "invalid"} {
 		err := c.SetOption(context.Background(), adbc.OptionKeyAutoCommit, v)
 		if v == "true" {

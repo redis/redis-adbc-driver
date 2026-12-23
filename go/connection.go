@@ -286,15 +286,6 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		}
 		c.store.foreignIndexes = v
 		return nil
-	case adbc.OptionKeyAutoCommit:
-		switch value {
-		case adbc.OptionValueEnabled:
-			return nil
-		case adbc.OptionValueDisabled:
-			return errorf(adbc.StatusNotImplemented, "transactions are not supported (autocommit only)")
-		default:
-			return errorf(adbc.StatusInvalidArgument, "invalid autocommit value %q: expected true or false", value)
-		}
 	case OptionStringRenameRekey:
 		rekey, err := parseRenameRekey(value)
 		if err != nil {
@@ -458,14 +449,6 @@ func (c *connectionImpl) PrepareDriverInfo(ctx context.Context, infoCodes []adbc
 		return err
 	}
 	return c.DriverInfo.RegisterInfoCode(adbc.InfoVendorVersion, c.version)
-}
-
-func (c *connectionImpl) Commit(ctx context.Context) error {
-	return errorf(adbc.StatusInvalidState, "transactions are not supported (autocommit only)")
-}
-
-func (c *connectionImpl) Rollback(ctx context.Context) error {
-	return errorf(adbc.StatusInvalidState, "transactions are not supported (autocommit only)")
 }
 
 func (c *connectionImpl) NewStatement(ctx context.Context) (adbc.StatementWithContext, error) {

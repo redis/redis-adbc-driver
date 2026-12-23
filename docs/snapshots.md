@@ -230,8 +230,8 @@ validation reports Unauthorized. Cancelled readiness waits publish no changes.
 
 Outside a SQL block, scripts and bound parameter rows acquire a fresh snapshot
 for each executed statement. SQL `BEGIN` can [stage writes to multiple managed tables](#managed-sql-blocks).
-ADBC autocommit=false and the ADBC connection Commit/Rollback methods remain
-unsupported.
+Connections can also use [ADBC manual transactions](#adbc-manual-transactions)
+with the same managed workspace.
 Bound query rows share one output schema. Computed NUMERIC results reconcile
 their value-dependent precision/scale across rows without losing exact values;
 an incompatible declared result schema change between executions returns an error.
@@ -399,6 +399,39 @@ of the surviving managed dependencies and returns SQLSTATE `40001` on a
 conflict. A savepoint retains a private snapshot generation until the block
 ends or an earlier rollback drops it. These generations use the existing
 snapshot capacity and staging limits.
+
+### ADBC manual transactions
+
+Configure the connection with `adbc.redis.schema_ownership=managed` and set
+`adbc.connection.autocommit=false`. Issue ordinary SQL against existing
+permanent managed tables and use the connection's ADBC `Commit` and `Rollback`
+methods. Live and unmanaged connections use autocommit.
+
+```python
+from adbc_driver_redis import dbapi
+
+with dbapi.connect(
+    uri,
+    db_kwargs={"adbc.redis.schema_ownership": "managed"},
+    autocommit=False,
+) as conn, conn.cursor() as cur:
+    cur.execute("UPDATE accounts SET balance = balance - 100 WHERE id = 1")
+    cur.execute("INSERT INTO ledger (account_id, amount) VALUES (1, -100)")
+    conn.commit()
+```
+
+The first write or savepoint pins the base snapshot. Subsequent queries in
+the transaction see its staged rows. Commit publishes all writes together.
+If a managed dependency changed since the snapshot was pinned, commit returns
+SQLSTATE `40001` and discards the transaction. Retry all its writes in a new
+transaction. Commit and rollback leave manual mode enabled for the next
+transaction. Setting autocommit back to `true` commits pending work and changes
+the mode only on success. Closing the connection discards pending work.
+
+Manual mode has the same write scope as a managed SQL block. Use autocommit
+for DDL, bulk ingestion, or live and unmanaged writes. Committing through
+ADBC returns a status. Retrieve a retained undo handle on the same connection
+with `SHOW redis_adbc.undo_handle`.
 
 ## Operations and deployment
 

@@ -417,6 +417,7 @@ func (d *databaseImpl) Open(ctx context.Context) (_ adbc.ConnectionWithContext, 
 		return nil, err
 	}
 	return driverbase.NewConnectionBuilder(conn).
+		WithAutocommitSetter(conn).
 		WithCurrentNamespacer(conn).
 		WithDriverInfoPreparer(conn).
 		WithTableTypeLister(conn).

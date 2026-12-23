@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_duckdb_read_join_ingest_execute_and_transaction_rejection(
+def test_duckdb_read_join_ingest_execute_and_managed_transactions(
     uri, connection, tmp_path, monkeypatch
 ):
     import duckdb
@@ -79,32 +79,49 @@ def test_duckdb_read_join_ingest_execute_and_transaction_rejection(
             assert db.execute(
                 "SELECT count(*) FROM r.public.it_python_duckdb"
             ).fetchall() == [(3,)]
-            # Current adbc_scanner supports implicit autocommit catalog writes
-            # for this driver. Explicit transactions must still be rejected.
+            # The pinned scanner requests manual ADBC transactions for catalog
+            # INSERT and CTAS, even with an implicit DuckDB transaction. Its
+            # catalog writes use bulk ingestion, outside the managed SQL block.
+            for statement in (
+                "INSERT INTO r.public.it_python_duckdb VALUES (4,'FR')",
+                "CREATE TABLE r.public.it_python_duckdb_ctas AS SELECT 9 AS id",
+            ):
+                with pytest.raises(duckdb.Error, match="permanent managed tables"):
+                    db.execute(statement).fetchall()
             db.execute(
-                "INSERT INTO r.public.it_python_duckdb VALUES (4,'FR')"
+                "SELECT * FROM adbc_insert('r', 'it_python_duckdb', (SELECT 4 AS id, 'FR' AS country), mode := 'append')"
             ).fetchall()
             assert db.execute(
                 "SELECT count(*) FROM r.public.it_python_duckdb"
             ).fetchall() == [(4,)]
+
+            # adbc_execute uses the writer connection for explicit SQL DML.
+            db.execute("BEGIN")
             db.execute(
-                "CREATE TABLE r.public.it_python_duckdb_ctas AS SELECT 9 AS id"
+                "CALL adbc_execute('r', 'INSERT INTO it_python_duckdb VALUES (5, ''DE'')')"
             ).fetchall()
+            db.execute("ROLLBACK")
             assert db.execute(
-                "SELECT * FROM r.public.it_python_duckdb_ctas"
-            ).fetchall() == [(9,)]
-            for statement in (
-                "INSERT INTO r.public.it_python_duckdb VALUES (5,'DE')",
-                "CALL adbc_execute('r', 'INSERT INTO it_python_duckdb VALUES (5, ''DE'')')",
-                "SELECT * FROM adbc_insert('r', 'it_python_duckdb', (SELECT 5 AS id, 'DE' AS country), mode := 'append')",
-            ):
-                db.execute("BEGIN")
-                with pytest.raises(duckdb.Error, match="(?i)autocommit|transaction"):
-                    db.execute(statement).fetchall()
-                db.execute("ROLLBACK")
-                assert db.execute(
-                    "SELECT count(*) FROM r.public.it_python_duckdb"
-                ).fetchall() == [(4,)]
+                "SELECT count(*) FROM r.public.it_python_duckdb"
+            ).fetchall() == [(4,)]
+            db.execute("BEGIN")
+            db.execute(
+                "CALL adbc_execute('r', 'INSERT INTO it_python_duckdb VALUES (5, ''DE'')')"
+            ).fetchall()
+            db.execute("COMMIT")
+            assert db.execute(
+                "SELECT count(*) FROM r.public.it_python_duckdb"
+            ).fetchall() == [(5,)]
+
+            db.execute("BEGIN")
+            with pytest.raises(duckdb.Error, match="permanent managed tables"):
+                db.execute(
+                    "SELECT * FROM adbc_insert('r', 'it_python_duckdb', (SELECT 6 AS id, 'AU' AS country), mode := 'append')"
+                ).fetchall()
+            db.execute("ROLLBACK")
+            assert db.execute(
+                "SELECT count(*) FROM r.public.it_python_duckdb"
+            ).fetchall() == [(5,)]
             plan = db.execute(
                 "EXPLAIN SELECT country FROM r.public.it_python_duckdb WHERE id=1"
             ).fetchall()
@@ -123,7 +140,7 @@ def test_duckdb_read_join_ingest_execute_and_transaction_rejection(
             )
             assert db.execute(
                 "SELECT count(*) FROM r.public.it_python_duckdb"
-            ).fetchall() == [(4,)]
+            ).fetchall() == [(5,)]
             # Scanner ec1f2c2c06 and later read READ_ONLY tables in autocommit
             # through ExecutePartitions/ReadPartition on separate connections.
             # Older builds stream serially; the results must be identical.

@@ -25,7 +25,7 @@ type sqlBlockTarget struct {
 }
 
 func sqlBlockWriteUnsupported() error {
-	return stateErrorf(stateFeatureNotSupported, "BEGIN blocks support ordinary SQL writes to permanent managed tables")
+	return stateErrorf(stateFeatureNotSupported, "managed transactions support ordinary SQL writes to permanent managed tables")
 }
 
 func (w *sqlBlockWorkspace) discard() {
@@ -223,6 +223,9 @@ func (w *sqlBlockWorkspace) commit(ctx context.Context, s *session) (string, err
 	}
 	if err != nil {
 		if sqlState(err) == "40001" {
+			if s.adbcManual.Load() {
+				return "", stateErrorf("40001", "a managed snapshot dependency changed during the transaction; retry the transaction")
+			}
 			return "", stateErrorf("40001", "a managed snapshot dependency changed during the SQL block; retry from BEGIN")
 		}
 		return "", err

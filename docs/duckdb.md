@@ -14,9 +14,9 @@ different SQL: functions and options from one don't work in the other.
 | Reads | One SELECT per scan, streamed | Attached tables, read in parallel from `READ_ONLY` attachments, or SQL through `adbc_scan` |
 | Writes | None | DDL, DML, `INSERT INTO`, `CREATE TABLE AS` and Arrow ingestion |
 
-Use `redis_adbc` to query Redis from DuckDB with nothing else to install. Use
-`adbc_scanner` to attach Redis as a DuckDB catalog or to write to it. Neither
-has multi-statement transactions, because the driver commits each statement.
+Use `redis_adbc` to query Redis from DuckDB with nothing else to install.
+Use `adbc_scanner` to attach Redis as a DuckDB catalog or to write to it.
+Managed SQL DML can use the driver's [ADBC manual transaction mode](snapshots.md#adbc-manual-transactions).
 [Columnar's separate adbc extension](https://github.com/columnar-tech/duckdb-adbc-client)
 (`read_adbc`) has not been tested here; it is a third extension, with its own
 commands.
@@ -118,19 +118,16 @@ JOIN (VALUES ('US', 'United States'), ('CA', 'Canada')) c(code, label)
 DETACH r;
 ```
 
-Current community builds also support `INSERT INTO r.public.t` and
-`CREATE TABLE r.public.t AS SELECT ...` in autocommit. This was verified with
-DuckDB 1.5.6 and the current v1.5 community extension. Older extension builds
-reject those writes; upgrade the extension or use `adbc_insert` / `adbc_execute`.
-The upstream changes are tracked by
-[adbc_scanner #20](https://github.com/Query-farm/adbc_scanner/issues/20) and
-[#19](https://github.com/Query-farm/adbc_scanner/issues/19).
+Use `CALL adbc_execute('r', '<SQL>')` for ordinary SQL writes. Scanner
+revision `ec1f2c2c06` sends explicit DuckDB transaction writes to an ADBC
+connection with autocommit disabled. This supports SQL DML on existing
+permanent managed tables. The scanner also requests manual ADBC mode for
+catalog `INSERT INTO` and `CREATE TABLE AS`, which it implements through
+bulk ingestion. Use `adbc_insert` outside an explicit DuckDB transaction
+for Arrow ingestion and `adbc_execute` outside it for DDL.
 
-The driver still cannot provide multi-statement transactions. A write inside
-`BEGIN` fails before changing rows; `ROLLBACK` does not become a no-op successful
-transaction. Autocommit statements can partially apply on failure. `READ_ONLY`
-rejects writes through the attachment, including the write functions; it is not
-a substitute for Redis ACL permissions.
+`READ_ONLY` rejects writes through the attachment, including the write
+functions. Redis ACLs control access to the backing data.
 
 `adbc_scan` sends its SQL to the driver, which uses Redis Search pushdown when
 safe. SQL over `r.public.t`, including local joins/aggregates, is planned by
