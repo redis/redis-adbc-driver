@@ -462,3 +462,82 @@ func TestSnapshotSQLBlockSavepointCommitWorkingCopy(t *testing.T) {
 	peer.expectRows(accountWithLedger, "399|-100")
 	peer.expectRows("SELECT v FROM unrelated", "7")
 }
+
+func TestSnapshotSQLBlockReleaseSavepointKeepsWrites(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("BEGIN; " + transferDebit + "; SAVEPOINT before_ledger; " + insertLedger)
+	h.exec("SAVEPOINT after_ledger; UPDATE accounts SET balance=399 WHERE id=1")
+	h.exec("RELEASE SAVEPOINT before_ledger")
+	h.expectRows(accountWithLedger, "399|-100")
+	peer.expectRows(accountWithLedger, "500|0")
+	h.exec("COMMIT")
+	peer.expectRows(accountWithLedger, "399|-100")
+}
+
+func TestSnapshotSQLBlockReleaseSavepointKeepsConflictChecks(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("BEGIN; " + transferDebit + "; SAVEPOINT before_ledger; " + insertLedger)
+	h.exec("RELEASE before_ledger")
+	peer.exec("INSERT INTO ledger VALUES (1,25)")
+	if err := h.execErr("COMMIT"); sqlState(err) != "40001" {
+		t.Fatalf("commit after competing ledger write: %v", err)
+	}
+	peer.expectRows(accountWithLedger, "500|25")
+}
+
+func TestSnapshotSQLBlockReleaseSavepointPreservesOlderNames(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("BEGIN; " + transferDebit + "; SAVEPOINT outer_point; SAVEPOINT same_name")
+	h.exec("SAVEPOINT same_name; " + insertLedger + "; SAVEPOINT nested_point")
+	h.exec("RELEASE same_name") // Drops the most recent same_name and nested_point.
+	h.expectRows(accountWithLedger, "400|-100")
+	if err := h.execErr("ROLLBACK TO nested_point"); sqlState(err) != "3B001" {
+		t.Fatalf("expected nested savepoint to be unknown, got %v", err)
+	}
+	h.exec("ROLLBACK TO same_name") // Older same_name is still available.
+	h.exec("RELEASE same_name; ROLLBACK TO outer_point; COMMIT")
+	peer.expectRows(accountWithLedger, "400|0")
+}
+
+func TestSnapshotSQLBlockReleaseSavepointRetainsActiveCheckpoint(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("BEGIN; " + transferDebit + "; SAVEPOINT checkpoint; RELEASE checkpoint")
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(h.ctx)
+	conn := st.(*statementImpl).conn
+	pin := conn.sess.blockWorkspace.scope.pin.token
+	h.exec(insertLedger) // Continues from the sealed checkpoint after its last name was released.
+	exists, err := conn.store.client.HExists(h.ctx, snapshotCatalogKey, "p:"+pin).Result()
+	if err != nil || exists {
+		t.Fatalf("released checkpoint lease still held: exists=%v, err=%v", exists, err)
+	}
+	h.exec("COMMIT")
+	peer.expectRows(accountWithLedger, "400|-100")
+}
+
+func TestSnapshotSQLBlockReleaseSavepointInFailedBlock(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("BEGIN; " + transferDebit + "; SAVEPOINT checkpoint")
+	if err := h.execErr("INSERT INTO ledger VALUES (1,0)"); sqlState(err) != stateCheck {
+		t.Fatalf("expected ledger constraint failure, got %v", err)
+	}
+	if err := h.execErr("RELEASE checkpoint"); sqlState(err) != "25P02" {
+		t.Fatalf("expected failed transaction state, got %v", err)
+	}
+	h.exec("ROLLBACK TO checkpoint; RELEASE checkpoint; COMMIT")
+	peer.expectRows(accountWithLedger, "400|0")
+}
+
+func TestSnapshotSQLBlockReleaseSavepointReadCommittedRefresh(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("BEGIN ISOLATION LEVEL READ COMMITTED; " + transferDebit + "; SAVEPOINT checkpoint; RELEASE checkpoint")
+	peer.exec("INSERT INTO ledger VALUES (1,25)")
+	h.expectRows(accountWithLedger, "400|25")
+	h.exec(insertLedger)
+	peer.expectRows(accountWithLedger, "500|25")
+	h.exec("COMMIT")
+	peer.expectRows(accountWithLedger, "400|-75")
+}

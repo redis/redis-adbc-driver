@@ -4478,13 +4478,15 @@ for that array element).
     `COMMIT` and `ROLLBACK` are accepted as compatibility commands.
     `COMMIT AND CHAIN` outside `BEGIN` returns
     `COMMIT AND CHAIN can only be used in transaction blocks`.
-  - **Savepoints.** `SAVEPOINT name` and `ROLLBACK [WORK | TRANSACTION] TO
-    [SAVEPOINT] name` work inside managed SQL blocks. Rollback rewinds staged
-    writes across tables and removes later savepoints. Commit still checks
-    surviving dependencies against the original snapshot.
+  - **Savepoints.** `SAVEPOINT name`, `ROLLBACK [WORK | TRANSACTION] TO
+    [SAVEPOINT] name`, and `RELEASE [SAVEPOINT] name` work inside managed SQL
+    blocks. Rollback rewinds staged writes across tables and removes later
+    savepoints. Release removes the named and later savepoints and keeps the
+    staged writes. Commit still applies the conflict checks for the active
+    isolation level.
     [Savepoint behavior](snapshots.md#savepoints).
-  - **Unsupported commands.** `RELEASE [SAVEPOINT]`, `COMMIT PREPARED`,
-    `ROLLBACK PREPARED`, and `SET TRANSACTION SNAPSHOT`.
+  - **Unsupported commands.** `COMMIT PREPARED`, `ROLLBACK PREPARED`, and
+    `SET TRANSACTION SNAPSHOT`.
     The error comes when the script is parsed, so none of its statements
     run.
   - **`SET [SESSION | LOCAL] name {= | TO} {value [, …] | DEFAULT}`,

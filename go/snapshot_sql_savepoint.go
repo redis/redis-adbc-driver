@@ -25,16 +25,19 @@ func (s *session) hasSQLSavepoint(w *sqlBlockWorkspace) bool {
 	return false
 }
 
-func discardSQLSavepoints(checkpoints []sqlBlockSavepoint, keep, active *sqlBlockWorkspace) {
-	discarded := map[*sqlBlockWorkspace]bool{keep: true}
-	if active != keep {
+func discardSQLSavepoints(checkpoints []sqlBlockSavepoint, keep, active *sqlBlockWorkspace, retained ...sqlBlockSavepoint) {
+	protected := map[*sqlBlockWorkspace]bool{keep: true}
+	for _, checkpoint := range retained {
+		protected[checkpoint.workspace] = true
+	}
+	if !protected[active] {
 		active.discard()
-		discarded[active] = true
+		protected[active] = true
 	}
 	for _, checkpoint := range checkpoints {
 		w := checkpoint.workspace
-		if !discarded[w] {
-			discarded[w] = true
+		if !protected[w] {
+			protected[w] = true
 			w.discard()
 		}
 	}
@@ -51,10 +54,24 @@ func (e *executor) runSQLSavepoint(ctx context.Context, st *TransactionStmt) err
 		s.blockMu.Unlock()
 		return errorf(adbc.StatusInvalidState, "the SQL block is busy or closed")
 	}
-	if st.Kind == TxnRollbackTo {
+	if s.blockFailed && st.Kind != TxnRollbackTo {
+		s.blockMu.Unlock()
+		return stateErrorf("25P02", "the SQL block failed; run ROLLBACK or ROLLBACK TO SAVEPOINT")
+	}
+	if st.Kind == TxnRollbackTo || st.Kind == TxnRelease {
 		for i := len(s.blockSavepoints) - 1; i >= 0; i-- {
 			if s.blockSavepoints[i].name != st.Savepoint {
 				continue
+			}
+			if st.Kind == TxnRelease {
+				// Keep the active workspace and any checkpoint still named
+				// by an older entry. Several names can share a workspace.
+				released, keep := s.blockSavepoints[i:], s.blockWorkspace
+				s.blockSavepoints = s.blockSavepoints[:i:i]
+				retained := s.blockSavepoints
+				s.blockMu.Unlock()
+				discardSQLSavepoints(released, keep, nil, retained...)
+				return nil
 			}
 			keep := s.blockSavepoints[i].workspace
 			old, newer := s.blockWorkspace, s.blockSavepoints[i+1:]
@@ -68,10 +85,6 @@ func (e *executor) runSQLSavepoint(ctx context.Context, st *TransactionStmt) err
 		}
 		s.blockMu.Unlock()
 		return stateErrorf("3B001", "savepoint %q does not exist", st.Savepoint)
-	}
-	if s.blockFailed {
-		s.blockMu.Unlock()
-		return stateErrorf("25P02", "the SQL block failed; run ROLLBACK or ROLLBACK TO SAVEPOINT")
 	}
 	if e.store == nil || !e.store.snapshots || e.store.restrictedReader {
 		s.blockMu.Unlock()

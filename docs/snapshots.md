@@ -391,15 +391,18 @@ COMMIT;
 `SAVEPOINT name` saves the private workspace. `ROLLBACK TO [SAVEPOINT] name`
 discards later writes and managed dependencies across all tables. It removes
 savepoints created after the named one and keeps the named savepoint available
-for another rollback. Reusing a name selects the most recently created
-savepoint with that name.
+for another rollback. `RELEASE [SAVEPOINT] name` removes the named savepoint
+and any newer savepoints while keeping all staged writes and their conflict
+checks. Both commands select the most recent savepoint with that name.
 
 By default the block keeps its original pinned snapshot. An explicitly
 configured `READ COMMITTED` block refreshes its snapshot on the next statement.
 `COMMIT` checks the versions of the surviving managed dependencies and returns
 SQLSTATE `40001` on a conflict. A savepoint retains a private snapshot
-generation until the block ends or an earlier rollback drops it. These
-generations use the existing snapshot capacity and staging limits.
+generation until the block ends, an earlier rollback drops it, or it is
+released. The active workspace and any other names that share the checkpoint
+keep their references. These generations use the existing snapshot capacity
+and staging limits.
 
 #### Isolation and access modes
 
