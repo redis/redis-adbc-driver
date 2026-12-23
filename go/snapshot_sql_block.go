@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -25,7 +26,7 @@ type sqlBlockTarget struct {
 }
 
 func sqlBlockWriteUnsupported() error {
-	return stateErrorf(stateFeatureNotSupported, "BEGIN blocks support ordinary SQL writes to permanent managed tables")
+	return stateErrorf(stateFeatureNotSupported, "managed transactions support ordinary SQL writes to permanent managed tables")
 }
 
 func (w *sqlBlockWorkspace) discard() {
@@ -84,18 +85,25 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 		return res, true, errorf(adbc.StatusInvalidState, "the SQL block failed; run ROLLBACK")
 	}
 	w := s.blockWorkspace
+	modes := s.blockModes
 	target := dmlTarget(ps.Stmt)
 	_, read := ps.Stmt.(*SelectStmt)
 	switch ps.Stmt.(type) {
-	case *SetStmt, *ShowStmt, *DropPartitionResultStmt:
+	case *SetStmt, *ShowStmt:
 		s.blockMu.Unlock()
 		return res, false, nil
+	case *DropPartitionResultStmt:
+		if !modes.requiresManagedSources() {
+			s.blockMu.Unlock()
+			return res, false, nil
+		}
 	}
 	changingCTE := false
 	for _, cte := range statementWith(ps.Stmt) {
 		changingCTE = changingCTE || cte.Statement != nil
 	}
-	if read && w == nil && !changingCTE {
+	s.blockStarted = true
+	if read && w == nil && !changingCTE && !modes.requiresManagedSources() {
 		s.blockMu.Unlock()
 		return res, false, nil
 	}
@@ -118,6 +126,9 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 			w.discard()
 		}
 	}()
+	if modes.readOnly() && (!read || changingCTE) {
+		return res, true, readOnlyTransactionError()
+	}
 	if changingCTE {
 		return res, true, sqlBlockWriteUnsupported()
 	}
@@ -128,8 +139,24 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 	if so != nil && so.required {
 		return res, true, errorf(adbc.StatusNotImplemented, "stream_required is unavailable in a private SQL workspace")
 	}
+	ctx = context.WithValue(ctx, transactionModesContextKey{}, modes)
+	if read && w == nil && !modes.pinnedReads() {
+		res, err = e.executeSnapshot(ctx, ps, params, types, nil)
+		return res, true, err
+	}
 	ctx, cancel := statementOperationContext(ctx, s)
 	defer cancel()
+	if w != nil && modes.isolation == isolationReadCommitted {
+		current := w
+		w, err = w.refreshReadCommitted(ctx)
+		if err != nil {
+			w = current
+			return res, true, err
+		}
+		if w != current && !checkpointed {
+			current.discard()
+		}
+	}
 	if w == nil {
 		w, err = e.beginSQLBlockWorkspace(ctx)
 	} else if w.frozen {
@@ -172,7 +199,20 @@ func (e *executor) executeSQLBlock(ctx context.Context, ps ParsedStmt, params []
 			staged.meta = meta
 		}
 	}
-	res, err = e.executeResolved(wctx, ps, params, types, nil)
+	if read && modes.isolation == isolationReadCommitted {
+		// A standalone read does not constrain subsequent read-committed
+		// statements. Retain the dependencies collected by earlier writes.
+		w.scope.metadataMu.Lock()
+		dependencies := make(map[string]string, len(w.scope.metadata.reads))
+		maps.Copy(dependencies, w.scope.metadata.reads)
+		w.scope.metadataMu.Unlock()
+		res, err = e.executeResolved(wctx, ps, params, types, nil)
+		w.scope.metadataMu.Lock()
+		w.scope.metadata.reads = dependencies
+		w.scope.metadataMu.Unlock()
+	} else {
+		res, err = e.executeResolved(wctx, ps, params, types, nil)
+	}
 	if err == nil {
 		err = w.scope.pin.valid(wctx)
 	}
@@ -218,6 +258,7 @@ func (w *sqlBlockWorkspace) commit(ctx context.Context, s *session) (string, err
 		}
 	}()
 	ctx = context.WithValue(ctx, snapshotContextKey{}, scope)
+	ctx = context.WithValue(ctx, transactionModesContextKey{}, s.visibleTransactionModes(false))
 	var err error
 	if w.frozen {
 		defer scope.store.wakeSnapshotCompactor()
@@ -230,6 +271,9 @@ func (w *sqlBlockWorkspace) commit(ctx context.Context, s *session) (string, err
 	}
 	if err != nil {
 		if sqlState(err) == "40001" {
+			if s.adbcManual.Load() {
+				return "", stateErrorf("40001", "a managed snapshot dependency changed during the transaction; retry the transaction")
+			}
 			return "", stateErrorf("40001", "a managed snapshot dependency changed during the SQL block; retry from BEGIN")
 		}
 		return "", err

@@ -66,6 +66,9 @@ func (s *statementImpl) checkExecution() error {
 	if s.conn.store.hasSharedReadView() && (s.substrait != nil || s.ipc.active() || s.operationAction != "" || s.executionBackend == "cuda") {
 		return sharedSnapshotUnsupported()
 	}
+	if (s.conn.sess.adbcTransactionActive() || s.conn.sess.hasManagedTransactionModes()) && (s.substrait != nil || s.ipc.active() || s.arrowSearch != nil || s.executionBackend == "cuda") {
+		return errorf(adbc.StatusNotImplemented, "managed transactions require ordinary SQL execution")
+	}
 	if s.conn.readerOnly {
 		return errorf(adbc.StatusInvalidState, "retained reader-only connections do not execute SQL or ingestion")
 	}

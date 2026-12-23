@@ -4458,16 +4458,18 @@ for that array element).
 
 ### Transactions, limitations, and types
 
-- Transactions and settings. SQL `BEGIN` supports
+- Transactions and settings. Managed connections support
+  [ADBC manual transactions](snapshots.md#adbc-manual-transactions). SQL `BEGIN` supports
   [managed SQL blocks](snapshots.md#managed-sql-blocks).
   - **Managed block control.** `BEGIN [WORK | TRANSACTION]
     [mode, …]`, `START TRANSACTION [mode, …]`, `COMMIT [WORK | TRANSACTION]
     [AND [NO] CHAIN]`, `END …`, `ROLLBACK [WORK | TRANSACTION] [AND [NO]
     CHAIN]` and `ABORT …`, and also `SET TRANSACTION mode, …` and `SET
-    SESSION CHARACTERISTICS AS TRANSACTION mode, …`. The modes
-    (`ISOLATION LEVEL …`, `READ ONLY`, `READ WRITE`, `[NOT] DEFERRABLE`) are
-    accepted and ignored. A block stages ordinary SQL writes to permanent
-    managed tables privately. `COMMIT` or `END` publishes them together. An
+    SESSION CHARACTERISTICS AS TRANSACTION mode, …`. Managed blocks honor
+    `ISOLATION LEVEL …`, `READ ONLY`, and `READ WRITE`.
+    [Transaction isolation and access modes](snapshots.md#isolation-and-access-modes).
+    A block stages ordinary SQL writes to permanent managed tables privately.
+    `COMMIT` or `END` publishes them together. An
     intervening change to any target or managed dependency causes commit to fail
     with SQLSTATE `40001`. A commit that changes multiple tables returns one
     `undo_handle` row. `CALL redis_adbc.undo(handle)` restores the changed
@@ -4480,8 +4482,8 @@ for that array element).
     [SAVEPOINT] name`, and `RELEASE [SAVEPOINT] name` work inside managed SQL
     blocks. Rollback rewinds staged writes across tables and removes later
     savepoints. Release removes the named and later savepoints and keeps the
-    staged writes. Commit still checks surviving dependencies against the
-    original snapshot.
+    staged writes. Commit still applies the conflict checks for the active
+    isolation level.
     [Savepoint behavior](snapshots.md#savepoints).
   - **Unsupported commands.** `COMMIT PREPARED`, `ROLLBACK PREPARED`, and
     `SET TRANSACTION SNAPSHOT`.
@@ -4741,9 +4743,10 @@ views, columns, defaults, comments, composite primary keys, indexes and CHECKs.
 (or `default`). `pg_typeof` reports the PostgreSQL type name.
 `current_setting` and `set_config` use the same settings as SET/SHOW. Read-only
 values are `server_version=18.0`, `server_version_num=180000`,
-`transaction_isolation=read committed`, `max_identifier_length=63`,
+`max_identifier_length=63`,
 `server_encoding=UTF8`, `integer_datetimes=on`, and `is_superuser=off`.
-These are client compatibility values. SQL managed blocks use the snapshot rules described above.
+These are client compatibility values. `SHOW transaction_isolation` and
+`SHOW transaction_read_only` report the active managed transaction settings.
 
 ## Options
 
@@ -5607,7 +5610,8 @@ with dbapi.connect("redis://localhost:6379/0") as conn:
         print(cur.fetch_arrow_table())
 ```
 
-Connections default to `autocommit=True`. The ADBC autocommit option must remain enabled.
+Connections default to `autocommit=True`. Managed connections can opt into
+[ADBC manual transactions](snapshots.md#adbc-manual-transactions).
 Use `adbc-driver-redis[dagster]` for the Dagster IO manager. Wheels support
 Linux x86-64/ARM64 (glibc 2.28 or later) and macOS ARM64 (15 or later).
 Release wheels are also attached to GitHub releases. Source checkout installation, Polars URI
@@ -5690,8 +5694,10 @@ locally. `redis_adbc_scan` accepts exactly one SELECT; the extension provides no
 ATTACH, writes or ingestion API. See the [native build and behavior guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md).
 
 Use Query.Farm's separate `adbc_scanner` extension, which loads this driver at
-runtime, for attached catalogs and Arrow bulk loading. Current builds support attached-table autocommit writes; explicit
-transactions remain unsupported. Use `r.public.t` for schema-qualified access.
+runtime, for attached catalogs and Arrow bulk loading. Use `r.public.t` for
+schema-qualified access. The scanner's `adbc_execute` can send managed SQL DML
+through its explicit transaction connection. Use `adbc_insert` outside an
+explicit transaction for Arrow ingestion.
 See [tested examples, telemetry opt-out, filter behavior and version caveats](../docs/duckdb.md),
 and [Choose an extension](../docs/duckdb.md#choose-an-extension) for how the two differ.
 Columnar's separate `adbc` extension remains untested.
@@ -5727,8 +5733,8 @@ strings and identifiers (`U&'...'`, `U&"..."`) support `UESCAPE`. Invalid UTF-8
 or NUL in decoded strings raises `22021`. Boolean tests accept `IS [NOT]
 TRUE/FALSE/UNKNOWN`; `ISNULL` and `NOTNULL` are postfix null tests.
 
-The ADBC autocommit option accepts `true` as a no-op. Setting `false` reports
-that transactions are not implemented. Large LIMIT/OFFSET values fall back
+The ADBC autocommit option accepts `false` on managed connections and defaults
+to `true`. Large LIMIT/OFFSET values fall back
 to cursor pagination when their arguments exceed Redis Search's caps. A
 lowered total aggregate cap uses bounded Search row-ID ranges for eligible
 managed, row-local reads in insertion/ascending internal-ID order. Other plans

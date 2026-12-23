@@ -1,4 +1,4 @@
-"""ADBC DB-API facade, defaulting to the driver's only supported commit mode."""
+"""ADBC DB-API facade, defaulting to autocommit."""
 
 import adbc_driver_manager.dbapi as _manager
 from adbc_driver_manager.dbapi import *
@@ -12,14 +12,14 @@ Binary = bytes
 
 
 def connect(uri, db_kwargs=None, conn_kwargs=None, *, autocommit=True, **kwargs):
-    if not autocommit:
-        raise _manager.NotSupportedError(
-            "Redis ADBC supports autocommit=True only; transactions are not implemented"
-        )
+    options = dict(conn_kwargs or {})
+    # Apply the requested mode at connection initialization so an unsupported
+    # manual transaction mode surfaces as an error from the native driver.
+    options["adbc.connection.autocommit"] = "true" if autocommit else "false"
     return _manager.connect(
         driver=_driver_path(),
         db_kwargs={**(db_kwargs or {}), "uri": uri},
-        conn_kwargs=conn_kwargs,
-        autocommit=True,
+        conn_kwargs=options,
+        autocommit=autocommit,
         **kwargs,
     )

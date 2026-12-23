@@ -33,8 +33,8 @@ class RedisQuirks(model.DriverQuirks):
         # Catalogs have independent managed schemas and table identities.
         connection_set_current_catalog=True,
         connection_set_current_schema=True,
-        # Autocommit only
-        connection_transactions=False,
+        # The standalone connection transaction toggle applies to managed SQL.
+        connection_transactions=True,
         get_objects=True,
         get_objects_tabletypes_filter=True,
         # GetObjects reports declarations; UNIQUE/FK integrity is not enforced.

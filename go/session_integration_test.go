@@ -296,7 +296,7 @@ func TestSQLSetParameters(t *testing.T) {
 		`standard_conforming_strings|on|'...' strings treat backslashes literally. Only on is supported.`,
 		`statement_timeout|15min|Maximum allowed duration of a SQL statement or Arrow ingestion.`,
 		`TimeZone|UTC|Time zone for displaying and interpreting time stamps (adbc.redis.time_zone, UTC by default).`,
-		`transaction_isolation|read committed|Current transaction isolation level (autocommit compatibility value).`)
+		`transaction_isolation|read committed|Current transaction isolation level.`)
 	h.expectRows(`SHOW server_version`, "18.0")
 	h.expectRows(`SHOW server_version_num`, "180000")
 	h.expectRows(`SHOW transaction_isolation`, "read committed")

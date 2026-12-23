@@ -243,6 +243,9 @@ func (e *executor) loadTable(ctx context.Context, t TableName) (*tableMeta, erro
 		// read snapshot by the parent executor (see liveManagedSources).
 		return e.liveSources.load(ctx, t)
 	}
+	if err == nil && sqlTransactionModes(ctx).requiresManagedSources() && (meta.Live || meta.Unmanaged || meta.Foreign || meta.Adopted) {
+		return nil, stateErrorf(stateFeatureNotSupported, "transaction isolation and read-only mode require managed table sources")
+	}
 	if err == nil {
 		meta, err = e.store.pinMatview(ctx, meta)
 	}

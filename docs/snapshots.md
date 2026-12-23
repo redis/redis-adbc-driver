@@ -230,8 +230,8 @@ validation reports Unauthorized. Cancelled readiness waits publish no changes.
 
 Outside a SQL block, scripts and bound parameter rows acquire a fresh snapshot
 for each executed statement. SQL `BEGIN` can [stage writes to multiple managed tables](#managed-sql-blocks).
-ADBC autocommit=false and the ADBC connection Commit/Rollback methods remain
-unsupported.
+Connections can also use [ADBC manual transactions](#adbc-manual-transactions)
+with the same managed workspace.
 Bound query rows share one output schema. Computed NUMERIC results reconcile
 their value-dependent precision/scale across rows without losing exact values;
 an incompatible declared result schema change between executions returns an error.
@@ -343,8 +343,8 @@ INSERT INTO ledger (account_id, amount) VALUES (1, -100);
 COMMIT;
 ```
 
-The first `INSERT`, `UPDATE`, `DELETE`, `MERGE`, or `SAVEPOINT` pins a
-managed snapshot for the block. Each target must be a permanent managed table. Subsequent queries
+By default, the first `INSERT`, `UPDATE`, `DELETE`, `MERGE`, or
+`SAVEPOINT` pins a managed snapshot for the block. Each target must be a permanent managed table. Subsequent queries
 on the same connection see the staged changes across all targets. Workspace queries
 materialize their results before returning them. `COMMIT` or `END` publishes
 all changes through one managed snapshot. A query on another connection can
@@ -395,12 +395,76 @@ for another rollback. `RELEASE [SAVEPOINT] name` removes the named savepoint
 and any newer savepoints while keeping all staged writes and their conflict
 checks. Both commands select the most recent savepoint with that name.
 
-The block keeps its original pinned snapshot. `COMMIT` checks the versions
-of the surviving managed dependencies and returns SQLSTATE `40001` on a
-conflict. A savepoint retains a private snapshot generation until the block
-ends, an earlier rollback drops it, or it is released. The active workspace
-and any other names that share the checkpoint keep their references. These
-generations use the existing snapshot capacity and staging limits.
+By default the block keeps its original pinned snapshot. An explicitly
+configured `READ COMMITTED` block refreshes its snapshot on the next statement.
+`COMMIT` checks the versions of the surviving managed dependencies and returns
+SQLSTATE `40001` on a conflict. A savepoint retains a private snapshot
+generation until the block ends, an earlier rollback drops it, or it is
+released. The active workspace and any other names that share the checkpoint
+keep their references. These generations use the existing snapshot capacity
+and staging limits.
+
+#### Isolation and access modes
+
+Set the mode in `BEGIN` or `START TRANSACTION`, or use `SET TRANSACTION`
+before the first query, write, or savepoint in a block. Use `SET TRANSACTION`
+to configure the current ADBC manual transaction. `SET SESSION CHARACTERISTICS
+AS TRANSACTION` sets defaults for later managed transactions.
+
+- `READ COMMITTED` takes a fresh committed snapshot for each statement and
+  includes its own preceding writes. `READ UNCOMMITTED` uses the same behavior.
+  An intervening change to a dependency of an earlier write can fail the next
+  statement or `COMMIT` with SQLSTATE `40001`.
+- `REPEATABLE READ` keeps the snapshot selected by the first query, write,
+  or savepoint. Commit checks the original versions of the managed dependencies.
+- `SERIALIZABLE` keeps that same snapshot and uses a stricter commit fence.
+  A write transaction fails with `40001` if the committed catalog root changes,
+  including a commit to an unrelated managed table.
+
+With no isolation level configured, the block uses the existing first-write
+snapshot behavior. `SHOW transaction_isolation` reports `read committed` for
+this default compatibility mode. Explicit modes require a managed connection
+and managed table sources.
+
+`READ ONLY` rejects writes and sequence mutations with SQLSTATE `25006`.
+`READ WRITE` allows ordinary managed DML in the block. The access mode is
+reported by `SHOW transaction_read_only`. The driver rejects
+`SERIALIZABLE READ ONLY DEFERRABLE`; other deferrability clauses have no effect.
+Live and unmanaged tables use their existing autocommit paths.
+
+### ADBC manual transactions
+
+Configure the connection with `adbc.redis.schema_ownership=managed` and set
+`adbc.connection.autocommit=false`. Issue ordinary SQL against existing
+permanent managed tables and use the connection's ADBC `Commit` and `Rollback`
+methods. Live and unmanaged connections use autocommit.
+
+```python
+from adbc_driver_redis import dbapi
+
+with dbapi.connect(
+    uri,
+    db_kwargs={"adbc.redis.schema_ownership": "managed"},
+    autocommit=False,
+) as conn, conn.cursor() as cur:
+    cur.execute("UPDATE accounts SET balance = balance - 100 WHERE id = 1")
+    cur.execute("INSERT INTO ledger (account_id, amount) VALUES (1, -100)")
+    conn.commit()
+```
+
+With the default isolation behavior, the first write or savepoint pins the
+base snapshot. Subsequent queries in the transaction see its staged rows.
+Commit publishes all writes together.
+If a managed dependency changed since the snapshot was pinned, commit returns
+SQLSTATE `40001` and discards the transaction. Retry all its writes in a new
+transaction. Commit and rollback leave manual mode enabled for the next
+transaction. Setting autocommit back to `true` commits pending work and changes
+the mode only on success. Closing the connection discards pending work.
+
+Manual mode has the same write scope as a managed SQL block. Use autocommit
+for DDL, bulk ingestion, or live and unmanaged writes. Committing through
+ADBC returns a status. Retrieve a retained undo handle on the same connection
+with `SHOW redis_adbc.undo_handle`.
 
 ## Operations and deployment
 

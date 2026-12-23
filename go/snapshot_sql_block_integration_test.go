@@ -530,3 +530,14 @@ func TestSnapshotSQLBlockReleaseSavepointInFailedBlock(t *testing.T) {
 	h.exec("ROLLBACK TO checkpoint; RELEASE checkpoint; COMMIT")
 	peer.expectRows(accountWithLedger, "400|0")
 }
+
+func TestSnapshotSQLBlockReleaseSavepointReadCommittedRefresh(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("BEGIN ISOLATION LEVEL READ COMMITTED; " + transferDebit + "; SAVEPOINT checkpoint; RELEASE checkpoint")
+	peer.exec("INSERT INTO ledger VALUES (1,25)")
+	h.expectRows(accountWithLedger, "400|25")
+	h.exec(insertLedger)
+	peer.expectRows(accountWithLedger, "500|25")
+	h.exec("COMMIT")
+	peer.expectRows(accountWithLedger, "400|-75")
+}

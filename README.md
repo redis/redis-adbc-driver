@@ -116,8 +116,10 @@ HASHes. SQL and Redis clients operate on the same data; the application controls
 index configuration and lifecycle. See the
 [unmanaged guide](docs/unmanaged-tables.md) for registration, examples, and limits.
 
-ADBC uses autocommit. SQL `BEGIN` can stage ordinary writes to multiple managed
-tables for [atomic commit or rollback](docs/snapshots.md#managed-sql-blocks).
+ADBC defaults to autocommit. Managed connections can use
+[ADBC manual transactions](docs/snapshots.md#adbc-manual-transactions) or
+[SQL blocks](docs/snapshots.md#managed-sql-blocks) to stage writes across
+permanent managed tables for atomic commit or rollback.
 Managed tables automatically
 retain [undo for eligible committed writes](docs/snapshots.md#undo-a-committed-managed-write).
 Unmanaged and live tables have no managed row snapshot: concurrent SQL and Redis
