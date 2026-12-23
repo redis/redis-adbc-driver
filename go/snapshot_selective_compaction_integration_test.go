@@ -177,6 +177,11 @@ func TestSnapshotSelectiveCompactionGraftsNewerTail(t *testing.T) {
 	}
 	oldPin.release()
 	snapshotReapTest(s, h.ctx)
+	if raw.Exists(h.ctx, oldSource+"1").Val() != 1 {
+		t.Fatal("selected source retained for undo was reclaimed")
+	}
+	h.exec("UPDATE t SET v=v WHERE id=2")
+	snapshotReapTest(s, h.ctx)
 	if raw.Exists(h.ctx, oldSource+"1").Val() != 0 {
 		t.Fatal("unreferenced selected source retained")
 	}

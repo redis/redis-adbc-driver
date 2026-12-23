@@ -24,6 +24,7 @@ const (
 type snapshotOperationRequestKey struct{}
 type snapshotOperationRequest struct {
 	Retention time.Duration
+	Undo      bool
 	Handle    string
 	Status    *SnapshotOperationStatus
 	Noop      bool
@@ -247,6 +248,9 @@ func (s *statementImpl) operationOption(ctx context.Context, key string) (string
 	case OptionStringOperationAction:
 		return s.operationAction, nil
 	case OptionStringOperationHandle:
+		if s.operationHandle == "" {
+			return s.undoHandle, nil
+		}
 		return s.operationHandle, nil
 	case OptionStringOperationStatus:
 		status, err := s.conn.store.snapshotOperationStatus(ctx, s.operationHandle)
@@ -263,6 +267,9 @@ func (s *statementImpl) operationOption(ctx context.Context, key string) (string
 }
 
 func (s *statementImpl) executeOperationAction(ctx context.Context) (int64, error) {
+	if s.conn.sess.inBlock.Load() && (s.operationAction == "resume" || s.operationAction == "undo") {
+		return -1, sqlBlockWriteUnsupported()
+	}
 	if s.conn.store.hasSharedReadView() {
 		return -1, sharedSnapshotUnsupported()
 	}
@@ -281,6 +288,11 @@ func (s *statementImpl) executeOperationAction(ctx context.Context) (int64, erro
 		status, err = s.conn.store.resumeSnapshotOperation(ctx, s.operationHandle)
 	case "abort":
 		status, err = s.conn.store.abortSnapshotOperation(ctx, s.operationHandle)
+	case "undo":
+		if err := s.conn.store.undoManagedWrite(ctx, s.operationHandle); err != nil {
+			return -1, operationError(s.operationHandle, err)
+		}
+		return 0, nil
 	default:
 		return -1, errorf(adbc.StatusInvalidArgument, "invalid operation action")
 	}

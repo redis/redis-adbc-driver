@@ -122,6 +122,7 @@ type execResult struct {
 	declaredCols []resultColumn
 	rows         [][]Value
 	affected     int64
+	undoColumns  []int // their values are populated only after managed publication
 	// stream, if set, holds the rows instead (see stream.go).
 	stream array.RecordReader
 }
@@ -286,6 +287,39 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 				return execResult{}, sharedSnapshotUnsupported()
 			}
 		}
+	}
+	if snapshotOf(ctx) == nil {
+		if tx, ok := ps.Stmt.(*TransactionStmt); ok && e.retained == nil {
+			if snapshotOperationRequestOf(ctx) != nil {
+				return execResult{}, errorf(adbc.StatusNotImplemented, "operation preparation requires a write statement")
+			}
+			if err := cancelled(ctx); err != nil {
+				return execResult{}, err
+			}
+			if tx.Kind == TxnBegin && e.currentCatalog() != catalogName {
+				checkCtx, pin, err := e.store.acquireSnapshot(ctx)
+				if err != nil {
+					return execResult{}, err
+				}
+				err = e.validateCurrentCatalog(checkCtx)
+				pin.release()
+				if err != nil {
+					return execResult{}, err
+				}
+			}
+			return e.runSession(ctx, ps.Stmt)
+		}
+		if e.sess != nil && e.sess.inBlock.Load() {
+			if res, handled, err := e.executeSQLBlock(ctx, ps, params, paramTypes, so); handled {
+				return res, err
+			}
+		}
+	}
+	if call, ok := ps.Stmt.(*ManagedUndoStmt); ok {
+		if so != nil && so.required {
+			return execResult{}, errorf(adbc.StatusNotImplemented, "stream_required requires an incremental SELECT")
+		}
+		return execResult{affected: 0}, e.runManagedUndoCall(ctx, call, params, paramTypes)
 	}
 
 	if e.store != nil && e.store.snapshots && snapshotOf(ctx) == nil {
@@ -480,7 +514,7 @@ func (e *executor) executeResolved(ctx context.Context, ps ParsedStmt, params []
 	case *PrivilegeStmt:
 		return execResult{affected: -1}, e.runPrivilege(ctx, st)
 	case *TransactionStmt, *SetStmt, *ShowStmt:
-		return e.runSession(ps.Stmt)
+		return e.runSession(ctx, ps.Stmt)
 	}
 	return execResult{}, errorf(adbc.StatusNotImplemented, "unsupported statement %T", ps.Stmt)
 }
@@ -533,7 +567,7 @@ func fitRow(row []Value, cols []resultColumn, z tzZone) error {
 }
 
 // runSession runs transaction control, SET and SHOW (session.go).
-func (e *executor) runSession(st Stmt) (execResult, error) {
+func (e *executor) runSession(ctx context.Context, st Stmt) (execResult, error) {
 	if e.sess == nil {
 		// An executor made without a connection (tests).
 		e.sess = newSession(e.schema)
@@ -541,7 +575,7 @@ func (e *executor) runSession(st Stmt) (execResult, error) {
 	defer e.readZone() // a SET, or the end of a transaction, may change it
 	switch st := st.(type) {
 	case *TransactionStmt:
-		return execResult{affected: -1}, e.runTransaction(st)
+		return execResult{affected: -1}, e.runTransaction(ctx, st)
 	case *SetStmt:
 		return execResult{affected: -1}, e.runSet(st)
 	case *ShowStmt:

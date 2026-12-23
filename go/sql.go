@@ -336,6 +336,8 @@ type SelectItem struct {
 	Expr  Expr
 	Alias string
 	Star  bool
+	// UndoHandle is the deferred redis_adbc.undo_handle() RETURNING item.
+	UndoHandle bool
 	// StarOf is the qualifier of `rel.*` (or `schema.rel.*`, …); nil for a
 	// plain `*`.
 	StarOf []string
@@ -1271,6 +1273,8 @@ func (p *parser) parseStatement() (Stmt, error) {
 		return p.parseDelete()
 	case p.isKeyword("MERGE"):
 		return p.parseMerge()
+	case p.isKeyword("CALL"):
+		return p.parseManagedUndoCall()
 	case p.isKeyword("ALTER"):
 		return p.parseAlter()
 	case p.isKeyword("TRUNCATE"):
@@ -3274,17 +3278,7 @@ func (p *parser) parseRowAssignment() ([]SetClause, error) {
 // DELETE or MERGE, written like a select list (`*`, `t.*`, `expr [[AS]
 // alias]`), into the statement.
 func (p *parser) parseReturning(st Stmt) error {
-	var list *[]SelectItem
-	switch st := st.(type) {
-	case *InsertStmt:
-		list = &st.Returning
-	case *UpdateStmt:
-		list = &st.Returning
-	case *DeleteStmt:
-		list = &st.Returning
-	case *MergeStmt:
-		list = &st.Returning
-	}
+	list := returningList(st)
 	if list == nil || !p.acceptKeyword("RETURNING") {
 		return nil
 	}
@@ -3295,11 +3289,11 @@ func (p *parser) parseReturning(st Stmt) error {
 		} else if q, ok := p.parseQualifiedStar(); ok {
 			*list = append(*list, SelectItem{Star: true, StarOf: q, Text: strings.TrimSpace(p.src[start:p.toks[p.pos-1].end])})
 		} else {
-			e, err := p.parseExpr()
+			item, err := p.parseReturningItem()
 			if err != nil {
 				return err
 			}
-			item := SelectItem{Expr: e, Text: strings.TrimSpace(p.src[start:p.toks[p.pos-1].end])}
+			item.Text = strings.TrimSpace(p.src[start:p.toks[p.pos-1].end])
 			if item.Alias, err = p.parseAlias(); err != nil {
 				return err
 			}
@@ -3309,6 +3303,19 @@ func (p *parser) parseReturning(st Stmt) error {
 			return nil
 		}
 	}
+}
+
+func (p *parser) parseReturningItem() (SelectItem, error) {
+	schema, name := p.peek(), p.peekAt(2)
+	if (schema.kind == tokIdent || schema.kind == tokQuotedIdent) && schema.text == "redis_adbc" &&
+		p.peekAt(1).kind == tokOp && p.peekAt(1).text == "." &&
+		(name.kind == tokIdent || name.kind == tokQuotedIdent) && name.text == "undo_handle" &&
+		p.peekAt(3).kind == tokOp && p.peekAt(3).text == "(" {
+		p.pos += 4
+		return SelectItem{Expr: &Literal{V: nullValue(typeString)}, UndoHandle: true}, p.expectOp(")")
+	}
+	expr, err := p.parseExpr()
+	return SelectItem{Expr: expr}, err
 }
 
 // parseDelete parses DELETE FROM t [[AS] alias] [USING …] [WHERE …].

@@ -4454,22 +4454,20 @@ for that array element).
 
 ### Transactions, limitations, and types
 
-- Transactions and settings. The driver is autocommit only: every statement
-  commits on its own. SQL written for Postgres still sends transaction
-  control and `SET` (dbt sends a literal `commit;` before hooks that run
-  outside the transaction, and `sql_header` often holds `SET`s), so they are
-  accepted as Postgres accepts them in autocommit mode:
-  - **Transaction control does nothing:** `BEGIN [WORK | TRANSACTION]
+- Transactions and settings. SQL `BEGIN` supports a
+  [same-table managed block](snapshots.md#same-table-begin-and-rollback).
+  - **Managed block control.** `BEGIN [WORK | TRANSACTION]
     [mode, …]`, `START TRANSACTION [mode, …]`, `COMMIT [WORK | TRANSACTION]
     [AND [NO] CHAIN]`, `END …`, `ROLLBACK [WORK | TRANSACTION] [AND [NO]
     CHAIN]` and `ABORT …`, and also `SET TRANSACTION mode, …` and `SET
     SESSION CHARACTERISTICS AS TRANSACTION mode, …`. The modes
     (`ISOLATION LEVEL …`, `READ ONLY`, `READ WRITE`, `[NOT] DEFERRABLE`) are
-    accepted and ignored, so `READ ONLY` doesn't stop writes. **`ROLLBACK`
-    undoes nothing**: in `BEGIN; INSERT …; ROLLBACK` the row stays, because
-    the `INSERT` committed. Postgres warns when there is no transaction to
-    commit or roll back; ADBC has no way to return warnings, so nothing is
-    reported. `COMMIT AND CHAIN` outside `BEGIN` is Postgres's error
+    accepted and ignored. A block stages ordinary SQL writes to one permanent
+    managed table privately. `COMMIT` or `END` publishes them together. An
+    intervening write to that table causes commit to fail with SQLSTATE `40001`.
+    `ROLLBACK` and `ABORT` discard the staged writes. Outside a block, plain
+    `COMMIT` and `ROLLBACK` are accepted as compatibility commands.
+    `COMMIT AND CHAIN` outside `BEGIN` returns
     `COMMIT AND CHAIN can only be used in transaction blocks`.
   - **Not supported:** `SAVEPOINT`, `RELEASE [SAVEPOINT]`, `ROLLBACK TO
     [SAVEPOINT]`, `COMMIT PREPARED` / `ROLLBACK PREPARED` and `SET
@@ -4480,15 +4478,15 @@ for that array element).
     `RESET name`, `RESET ALL`, `SHOW name` and `SHOW ALL`**, also `SET TIME
     ZONE …`, `RESET TIME ZONE`, `SHOW TIME ZONE`, `SET SCHEMA 'name'`
     (`search_path`) and `SET NAMES 'name'` (`client_encoding`), for the
-    parameters below. Names are case-insensitive. Other names, Postgres's
-    custom `a.b` ones included, give `unrecognized configuration parameter
-    "x"`. `SHOW` returns one `VARCHAR` column named as in Postgres
+    parameters below. Names are case-insensitive. `SHOW redis_adbc.undo_handle`
+    reads the last eligible write's handle. Unrecognized names give
+    `unrecognized configuration parameter "x"`. `SHOW` returns one
+    `VARCHAR` column named as in Postgres
     (`DateStyle`, `TimeZone`, …); `SHOW ALL` returns `name`, `setting` and
     `description`. Settings belong to the connection and last until it
     closes; `ROLLBACK` doesn't undo them either.
   - **`SET LOCAL`** lasts until the transaction ends, as in Postgres: until
-    `COMMIT`, `END`, `ROLLBACK` or `ABORT` after a `BEGIN` (the connection
-    remembers that a `BEGIN` is open, for this only), or else until the end
+    `COMMIT`, `END`, `ROLLBACK` or `ABORT` after a `BEGIN`, or else until the end
     of the script it is in (Postgres runs a script of several statements as
     one transaction). A `SET LOCAL` statement on its own, outside `BEGIN`,
     is checked and has no effect, as in Postgres.
@@ -4661,13 +4659,14 @@ namespaces (default `redis_live`, `redis_managed` with managed ownership, or `re
 connection). String comparison uses byte order, matching a Postgres database
 created with the `C` or `POSIX` collation. `COLLATE "C"`, `COLLATE "POSIX"`
 and `COLLATE "default"` are accepted on expressions and column types; other
-collation names are rejected. There are no transactions (autocommit only; `BEGIN`, `COMMIT`
-and `ROLLBACK` are accepted and do nothing, see "Transactions and settings"
-above). `UPDATE`, `DELETE` and `MERGE` find their rows and compute and check
+collation names are rejected. Writes outside an explicit SQL block use
+autocommit. SQL blocks can [commit or discard writes to one managed table](snapshots.md#same-table-begin-and-rollback).
+`UPDATE`, `DELETE` and `MERGE` find their rows and compute and check
 every change first (new values and casts, string lengths, `NOT NULL`, `CHECK`, MERGE's
 one-change-per-row rule, `RETURNING`), so such an error leaves the table untouched. Then
 they write, in pipelined batches of up to 1,000 rows (`MERGE`: updates, then
-deletes, then inserts). If a write fails part-way, for example because the
+deletes, then inserts). Managed tables publish those changes atomically. If
+a live or unmanaged write fails part-way, for example because the
 connection drops, the batches already written stay written, and other
 clients can see a partly applied statement.
 
@@ -4731,7 +4730,7 @@ views, columns, defaults, comments, composite primary keys, indexes and CHECKs.
 values are `server_version=18.0`, `server_version_num=180000`,
 `transaction_isolation=read committed`, `max_identifier_length=63`,
 `server_encoding=UTF8`, `integer_datetimes=on`, and `is_superuser=off`.
-These are client compatibility values; the driver remains autocommit-only.
+These are client compatibility values. SQL managed blocks use the snapshot rules described above.
 
 ## Options
 
@@ -5595,7 +5594,7 @@ with dbapi.connect("redis://localhost:6379/0") as conn:
         print(cur.fetch_arrow_table())
 ```
 
-Connections default to `autocommit=True`; transactions remain unsupported.
+Connections default to `autocommit=True`. The ADBC autocommit option must remain enabled.
 Use `adbc-driver-redis[dagster]` for the Dagster IO manager. Wheels support
 Linux x86-64/ARM64 (glibc 2.28 or later) and macOS ARM64 (15 or later).
 Release wheels are also attached to GitHub releases. Source checkout installation, Polars URI

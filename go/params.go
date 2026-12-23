@@ -229,6 +229,10 @@ func (e *executor) describeParams(ctx context.Context, st Stmt) error {
 	defer e.planningOnly(true)()
 	c := e.cache
 	switch st := st.(type) {
+	case *ManagedUndoStmt:
+		c.noteParamOf(st.Handle, typeString)
+		_, err := e.planSelect(ctx, st.argumentQuery(), nil)
+		return err
 	case *SelectStmt:
 		_, err := e.planSelect(ctx, st, nil)
 		return err

@@ -228,13 +228,141 @@ convergence replies repeat readiness checks without replaying SQL or index
 creation. Permission and missing-index errors remain terminal; denied FT.INFO
 validation reports Unauthorized. Cancelled readiness waits publish no changes.
 
-Scripts and bound parameter rows acquire a fresh snapshot for each executed
-statement. Statement snapshots do not enable multi-statement transactions: ADBC
-autocommit=false and Commit/Rollback remain unsupported; SQL transaction controls
-retain their existing compatibility behavior, including no-op ROLLBACK.
+Outside a SQL block, scripts and bound parameter rows acquire a fresh snapshot
+for each executed statement. SQL `BEGIN` can [stage writes to one managed table](#same-table-begin-and-rollback).
+ADBC autocommit=false and the ADBC connection Commit/Rollback methods remain
+unsupported.
 Bound query rows share one output schema. Computed NUMERIC results reconcile
 their value-dependent precision/scale across rows without losing exact values;
 an incompatible declared result schema change between executions returns an error.
+
+## Undo a committed managed write
+
+Ordinary `INSERT`, `UPDATE`, `DELETE`, `MERGE`, and Arrow append statements
+retain an undo version by default when they write to one existing permanent
+managed table. Execute the write normally and read
+`adbc.redis.undo_handle` from the statement before reusing it.
+`adbc.redis.operation_handle` also returns that handle when unset. A no-op
+UPDATE or DELETE returns an empty handle. The statement keeps the handle for
+its last undoable commit if a script or parameter batch publishes several writes.
+DDL, prepared retained operations, temporary tables, materialized views,
+and writes to live or unmanaged tables are outside automatic retention.
+
+On a new statement connected to the same Redis database, set
+`adbc.redis.operation_action=undo` and `adbc.redis.operation_handle` to the
+saved handle, then call `ExecuteUpdate` without SQL or input. Success returns
+zero affected rows and consumes the handle. Undo publishes the previous table
+version as a new commit. If a later write or DDL change superseded the handle
+for that table, including drop and recreation, undo returns SQLSTATE `40001`.
+Writes to other tables can proceed independently. Compaction preserves the
+guard, and readers already pinned keep their original view. Row-ID allocation
+and SQL sequence values keep their high-water marks.
+
+Automatic retention holds one prior table descriptor and its row/index
+references until that table changes or the handle is used. It uses no reader
+pin or retained catalog generation. Undo can run on a different connection or
+process with managed write access. Use drivers with automatic undo support for
+all managed writers so table changes and compaction maintain the undo record.
+
+With an open ADBC connection and an existing managed table, the Python calls
+are
+
+```python
+with conn.cursor() as cur:
+    st = cur.adbc_statement
+    st.set_sql_query("UPDATE measurements SET value = 42 WHERE id = 1")
+    st.execute_update()
+    handle = st.get_option("adbc.redis.undo_handle")
+
+if handle:
+    with conn.cursor() as cur:
+        st = cur.adbc_statement
+        st.set_options(**{
+            "adbc.redis.operation_action": "undo",
+            "adbc.redis.operation_handle": handle,
+        })
+        st.execute_update()
+```
+
+The explicit `commit_with_undo` action also remains available. It returns its
+handle through `adbc.redis.operation_handle` and pins the prior catalog
+generation for `adbc.redis.operation_retention_ms` (120000–86400000 ms,
+default 3600000). That form counts against the snapshot pin and generation
+limits, and expired or consumed handles return `NOT_FOUND`.
+
+### SQL procedure
+
+Return the handle directly from an eligible SQL write with a standalone
+`redis_adbc.undo_handle()` item in its `RETURNING` list.
+
+```sql
+UPDATE measurements SET value = 42 WHERE id = 1
+RETURNING id, redis_adbc.undo_handle() AS undo_handle;
+```
+
+The handle identifies the committed write and is the same on every row the
+statement returns. A write that affects no rows returns an empty result.
+Use this item on an ordinary `INSERT`, `UPDATE`, `DELETE`, or `MERGE` to one
+permanent managed table. The item requires a top-level `RETURNING` list and
+cannot be used inside a data-changing CTE or another expression.
+
+For a write issued without `RETURNING`, read its handle on the same connection.
+
+```sql
+UPDATE measurements SET value = 42 WHERE id = 1;
+SHOW redis_adbc.undo_handle;
+```
+
+Save that result and pass it to the driver-provided procedure from any write
+connection to the same Redis database.
+
+```sql
+CALL redis_adbc.undo('saved-handle');
+-- Or bind the saved text value in a prepared ADBC statement.
+CALL redis_adbc.undo($1);
+```
+
+The procedure uses PostgreSQL `CALL` syntax and the same version check as
+the ADBC action. Passing a handle whose table changed after the commit returns
+SQLSTATE `40001`. `SHOW redis_adbc.undo_handle` and
+`current_setting('redis_adbc.undo_handle')` read the connection's most recent
+eligible write handle, or an empty string before its first eligible write.
+Save the value when you need to identify a particular write across later
+statements.
+
+<a id="single-write-begin-and-rollback"></a>
+
+### Same-table BEGIN and ROLLBACK
+
+```sql
+BEGIN;
+UPDATE accounts SET balance = balance - 100 WHERE id = 1;
+UPDATE accounts SET balance = balance + 100 WHERE id = 2;
+COMMIT;
+```
+
+The first `INSERT`, `UPDATE`, `DELETE`, or `MERGE` pins a managed snapshot
+and stages changes in a private workspace. Later writes must target the same
+permanent managed table. The connection sees its staged changes in subsequent
+queries. Workspace queries materialize their results before returning them.
+Other connections continue reading committed versions until `COMMIT` or `END`
+publishes the whole block in one step.
+
+If another connection changes that table or another managed dependency after
+the block pins its snapshot, `COMMIT` returns SQLSTATE `40001` and discards
+the staged writes. Retry the whole block from `BEGIN`. A successful commit
+retains a single undo handle
+for the entire block, available via `SHOW redis_adbc.undo_handle`.
+Ordinary `RETURNING` can return row values inside the block. The undo handle
+is available after publication.
+
+`ROLLBACK`, `ABORT`, and connection close discard pending writes. A failed SQL
+statement discards the workspace and leaves the block failed. Send a separate
+`ROLLBACK` to end it if an error stopped a script before its closing statement.
+Live, unmanaged, and temporary writes, DDL, data-changing CTEs, Arrow ingestion,
+and explicit undo or retained publication are outside this block's write
+contract. SQL sequence allocation and session effects keep their existing
+behavior.
 
 ## Operations and deployment
 

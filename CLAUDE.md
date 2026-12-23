@@ -55,10 +55,10 @@ README performance coverage and comparison rules are recorded in [AGENTS.md](AGE
   NULLs, ordering, precision and residual predicates; fall back when unsafe.
 - Metadata uses `adbc:{meta}:` to share a cluster slot. Row prefixes are never
   reused. Preserve rename/rekey recovery and external HASH ownership rules.
-- The 2026-11-02 user request authorizes managed-table statement snapshots and
-  supersedes the earlier consistency-feature scope restriction. Multi-statement
-  transactions remain outside this change.
-- Autocommit only; Search is required. "Flex" means Flex v2 with Search on disk
+- Managed writes outside SQL `BEGIN` publish per statement. SQL blocks can
+  stage ordinary DML against one permanent managed table and publish it together
+  at `COMMIT` after checking the original version. ADBC uses autocommit.
+- Search is required. "Flex" means Flex v2 with Search on disk
   (`search_on_bigstore`). Connections detect it with a one-shot SORTABLE probe
   (`adbc.redis.flex=auto`; `true`/`false` force a mode) and use Flex mode, the
   supported mode there, with exact-directory managed reads or SCAN/INKEYS

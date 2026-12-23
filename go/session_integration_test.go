@@ -33,8 +33,7 @@ func (h *sqlHarness) currentSchema() string {
 	return s
 }
 
-// Transaction control is accepted and does nothing: every statement has
-// committed on its own.
+// Transaction control tracks at most one already-published managed write.
 func TestSQLTransactionStatements(t *testing.T) {
 	h := newSQLHarness(t)
 	h.dropTables("it_txn")
@@ -93,11 +92,10 @@ func TestSQLTransactionStatements(t *testing.T) {
 	h.expectRows(`begin; insert into it_txn values (3); commit; select id from it_txn order by id`, "1", "2", "3")
 	h.expectRows(`COMMIT; SELECT COUNT(*) FROM it_txn`, "3")
 
-	// ROLLBACK undoes nothing: the statements before it have committed.
 	h.exec(`BEGIN; INSERT INTO it_txn VALUES (4); ROLLBACK`)
-	h.expectRows(`SELECT COUNT(*) FROM it_txn`, "4")
+	h.expectRows(`SELECT COUNT(*) FROM it_txn`, "3")
 	h.exec(`BEGIN`)
-	h.exec(`DELETE FROM it_txn WHERE id = 4`)
+	h.exec(`DELETE FROM it_txn WHERE id = 3`)
 	h.exec(`ABORT`)
 	h.expectRows(`SELECT id FROM it_txn ORDER BY id`, "1", "2", "3")
 }
