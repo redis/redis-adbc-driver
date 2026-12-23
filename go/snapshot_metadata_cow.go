@@ -496,3 +496,72 @@ func (s *store) pruneSnapshotMetadata(ctx context.Context) error {
 	clear(scope.metadata.prune)
 	return nil
 }
+
+// Discard an unused private descriptor while preserving the original table
+// version and its read dependency. The pinned root owns the original alias.
+const snapshotMetadataRestoreTable = `
+local id,token,slot,key,base=ARGV[1],ARGV[2],ARGV[3],ARGV[4],ARGV[5]
+if string.sub(key,1,6)~='table:' or KEYS[2]~='` + snapshotPrefix + `metadata:root:'..id or
+   KEYS[3]~='` + snapshotPrefix + `metadata:bucket:'..id..':'..slot or
+   KEYS[6]~='` + snapshotPrefix + `metadata:root:'..base or KEYS[7]~='` + snapshotPrefix + `workspace:'..id..':__keys' then
+ return redis.error_reply('invalid private snapshot descriptor restore keys')
+end
+local raw=redis.call('HGET',KEYS[1],'w:'..id)
+local lease=redis.call('HGET',KEYS[1],'p:'..token)
+if not raw or not lease then return redis.error_reply('snapshot writer lease lost') end
+local w,p=cjson.decode(raw),cjson.decode(lease)
+local t=redis.call('TIME');local now=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000)
+if w.state~='staging' or w.token~=token or w.base~=base or w.expires<=now or
+   p.root~=base or p.expires<=now or (w.metadata_builds or 0)>0 then
+ return redis.error_reply('snapshot writer lease lost')
+end
+if redis.call('HGET',KEYS[2],slot)~=id or redis.call('HGET',KEYS[3],key)~=id then
+ return redis.error_reply('snapshot table descriptor is not private')
+end
+local bucket=redis.call('HGET',KEYS[6],slot)
+local owner=bucket and redis.call('HGET','` + snapshotPrefix + `metadata:bucket:'..bucket..':'..slot,key)
+if not owner or #owner~=32 or string.find(owner,'[^0-9a-f]') or owner==id or owner~=ARGV[6] then
+ return redis.error_reply('snapshot table descriptor base changed')
+end
+local prefix='` + snapshotPrefix + `workspace:'
+local prior,current=prefix..owner..':'..key,prefix..id..':'..key
+if tonumber(redis.call('HGET',KEYS[4],'v:'..prior) or '0')<=0 or
+   redis.call('HGET',KEYS[4],'e:'..prior)~='1' or redis.call('HGET',KEYS[4],'v:'..current)~='1' then
+ return redis.error_reply('snapshot descriptor reference missing')
+end
+if not redis.acl_check_cmd('HINCRBY',KEYS[4],'v:'..prior,1) or
+   not redis.acl_check_cmd('HSET',KEYS[3],key,owner) or
+   not redis.acl_check_cmd('HSET',KEYS[4],'v:'..current,0) or
+   not redis.acl_check_cmd('ZADD',KEYS[5],0,current) or
+   not redis.acl_check_cmd('ZREM',KEYS[7],current) then
+ return redis.error_reply('NOPERM snapshot descriptor restore')
+end
+redis.call('HINCRBY',KEYS[4],'v:'..prior,1)
+redis.call('HSET',KEYS[3],key,owner)
+redis.call('HSET',KEYS[4],'v:'..current,0)
+redis.call('ZADD',KEYS[5],0,current)
+redis.call('ZREM',KEYS[7],current)
+return 1
+`
+
+func (s *store) restoreSnapshotTableDescriptor(ctx context.Context, key string) error {
+	scope := snapshotOf(ctx)
+	scope.metadataMu.Lock()
+	defer scope.metadataMu.Unlock()
+	m := &scope.metadata
+	slot := snapshotMetadataSlot(key)
+	base := scope.pin.root
+	owner := m.reads[key]
+	err := once(ctx, s.client, "FCALL", redisFunctionName(snapshotMetadataRestoreTable), 7,
+		snapshotCatalogKey, snapshotMetadataMap(scope.id), snapshotMetadataBucket(scope.id, slot),
+		snapshotMetadataGraph, snapshotMetadataValueQueue, snapshotMetadataMap(base), snapshotMetadataKeys(scope.id),
+		scope.id, scope.pin.token, slot, key, base, owner).Err()
+	if err != nil {
+		return wrapRedis(err, "failed to discard unused private table descriptor")
+	}
+	m.buckets[slot][key] = owner
+	delete(m.changed, key)
+	delete(m.dirty, key)
+	delete(m.prune, key)
+	return nil
+}

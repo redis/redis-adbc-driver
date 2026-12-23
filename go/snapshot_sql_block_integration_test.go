@@ -134,12 +134,11 @@ func TestSnapshotSQLBlockFailedWriteDiscardsWorkspace(t *testing.T) {
 	peer.expectRows(accountBalances, "500", "300")
 }
 
-func TestSnapshotSQLBlockRejectsOtherTablesAndUnsupportedWrites(t *testing.T) {
+func TestSnapshotSQLBlockRejectsUnsupportedWrites(t *testing.T) {
 	h, peer := sqlBlockAccounts(t)
-	h.exec("CREATE TABLE other(v INTEGER)")
 	h.exec("CREATE TEMP TABLE scratch(v INTEGER)")
 	for _, sql := range []string{
-		"INSERT INTO scratch VALUES (1)", "TRUNCATE accounts", "INSERT INTO other VALUES (1)",
+		"INSERT INTO scratch VALUES (1)", "TRUNCATE accounts",
 	} {
 		h.exec("BEGIN; " + transferDebit)
 		if err := h.execErr(sql); !isStatus(err, adbc.StatusNotImplemented) {
@@ -149,7 +148,6 @@ func TestSnapshotSQLBlockRejectsOtherTablesAndUnsupportedWrites(t *testing.T) {
 		peer.expectRows(accountBalances, "500", "300")
 	}
 	h.expectRows("SELECT COUNT(*) FROM scratch", "0")
-	h.expectRows("SELECT COUNT(*) FROM other", "0")
 }
 
 func TestSnapshotSQLBlockInNamedCatalog(t *testing.T) {
@@ -175,4 +173,121 @@ func TestSnapshotSQLBlockCloseDiscardsWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	peer.expectRows(accountBalances, "500", "300")
+}
+
+const (
+	insertLedger      = "INSERT INTO ledger SELECT id,balance-500 FROM accounts WHERE id=1"
+	accountWithLedger = "SELECT balance,(SELECT COALESCE(SUM(amount),0) FROM ledger) FROM accounts WHERE id=1"
+)
+
+func sqlBlockAccountsAndLedger(t *testing.T) (*sqlHarness, *sqlHarness) {
+	t.Helper()
+	h, peer := sqlBlockAccounts(t)
+	h.exec("CREATE TABLE ledger(account_id INTEGER, amount INTEGER CHECK(amount<>0))")
+	return h, peer
+}
+
+func TestSnapshotSQLBlockCommitMultipleTables(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("CREATE TABLE unrelated(v INTEGER)")
+	h.exec("BEGIN; " + transferDebit)
+	peer.expectRows(accountWithLedger, "500|0")
+	h.exec(insertLedger)
+	h.expectRows(accountWithLedger, "400|-100")
+	peer.expectRows(accountWithLedger, "500|0")
+	peer.exec("INSERT INTO unrelated VALUES (7)")
+	st, err := peer.conn.NewStatement(peer.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(peer.ctx)
+	reader := st.(*statementImpl).conn.store
+	old, pin, err := reader.acquireSnapshot(peer.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pin.release()
+
+	h.exec("COMMIT")
+	peer.expectRows(accountWithLedger, "400|-100")
+	res := snapshotExecuteTest(t, reader, old, accountWithLedger)
+	if len(res.rows) != 1 || res.rows[0][0].I != 500 || res.rows[0][1].I != 0 {
+		t.Fatalf("reader pinned before commit saw %v", res.rows)
+	}
+	peer.expectRows("SELECT v FROM unrelated", "7")
+}
+
+func TestSnapshotSQLBlockMultipleTableConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name, peerWrite, want string
+		beforeLedger          bool
+	}{
+		{"accounts", "UPDATE accounts SET balance=510 WHERE id=1", "510|0", false},
+		{"ledger", "INSERT INTO ledger VALUES (1,25)", "500|25", false},
+		{"ledger before first write to it", "INSERT INTO ledger VALUES (1,25)", "500|25", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, peer := sqlBlockAccountsAndLedger(t)
+			h.exec("BEGIN; " + transferDebit)
+			if tc.beforeLedger {
+				peer.exec(tc.peerWrite)
+			}
+			h.exec(insertLedger)
+			if !tc.beforeLedger {
+				peer.exec(tc.peerWrite)
+			}
+			h.expectRows(accountWithLedger, "400|-100")
+			if err := h.execErr("COMMIT"); sqlState(err) != "40001" {
+				t.Fatalf("commit after peer write: SQLSTATE %s, %v", sqlState(err), err)
+			}
+			h.expectRows(accountWithLedger, tc.want)
+			peer.expectRows(accountWithLedger, tc.want)
+		})
+	}
+}
+
+func TestSnapshotSQLBlockDiscardsMultipleTables(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	block := "BEGIN; " + transferDebit + "; " + insertLedger
+	h.exec(block + "; ROLLBACK")
+	peer.expectRows(accountWithLedger, "500|0")
+	if err := h.execErr(block + "; INSERT INTO ledger VALUES (1,0); COMMIT"); sqlState(err) != stateCheck {
+		t.Fatalf("invalid ledger write: %v", err)
+	}
+	if err := h.execErr("COMMIT"); !isStatus(err, adbc.StatusInvalidState) {
+		t.Fatalf("commit after failed write: %v", err)
+	}
+	peer.expectRows(accountWithLedger, "500|0")
+	h.exec(block)
+	if err := h.conn.Close(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	peer.expectRows(accountWithLedger, "500|0")
+}
+
+func TestSnapshotSQLBlockNoopTargetKeepsVersion(t *testing.T) {
+	h, peer := sqlBlockAccountsAndLedger(t)
+	h.exec("INSERT INTO ledger VALUES (1,25)")
+	ledgerHandle, _ := h.query("SHOW redis_adbc.undo_handle")
+	if len(ledgerHandle) != 1 || !validRollingUndoHandle(ledgerHandle[0]) {
+		t.Fatalf("expected a ledger undo handle, got %q", ledgerHandle)
+	}
+	h.exec("BEGIN; " + transferDebit + "; DELETE FROM ledger WHERE account_id=99; COMMIT")
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(h.ctx)
+	maintenance := st.(*statementImpl).conn.store
+	snapshotReapTest(maintenance, h.ctx)
+	assertSnapshotDataReferences(t, h, maintenance)
+	peer.expectRows(accountWithLedger, "400|25")
+	peer.exec("CALL redis_adbc.undo('" + ledgerHandle[0] + "')")
+	peer.expectRows(accountWithLedger, "400|0")
+	accountHandle, _ := h.query("SHOW redis_adbc.undo_handle")
+	if len(accountHandle) != 1 || !validRollingUndoHandle(accountHandle[0]) || accountHandle[0] == ledgerHandle[0] {
+		t.Fatalf("expected a new accounts undo handle, got %q", accountHandle)
+	}
+	peer.exec("CALL redis_adbc.undo('" + accountHandle[0] + "')")
+	peer.expectRows(accountWithLedger, "500|0")
 }

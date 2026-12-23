@@ -4459,16 +4459,17 @@ for that array element).
 ### Transactions, limitations, and types
 
 - Transactions and settings. SQL `BEGIN` supports a
-  [same-table managed block](snapshots.md#same-table-begin-and-rollback).
+  [managed SQL blocks](snapshots.md#managed-sql-blocks).
   - **Managed block control.** `BEGIN [WORK | TRANSACTION]
     [mode, …]`, `START TRANSACTION [mode, …]`, `COMMIT [WORK | TRANSACTION]
     [AND [NO] CHAIN]`, `END …`, `ROLLBACK [WORK | TRANSACTION] [AND [NO]
     CHAIN]` and `ABORT …`, and also `SET TRANSACTION mode, …` and `SET
     SESSION CHARACTERISTICS AS TRANSACTION mode, …`. The modes
     (`ISOLATION LEVEL …`, `READ ONLY`, `READ WRITE`, `[NOT] DEFERRABLE`) are
-    accepted and ignored. A block stages ordinary SQL writes to one permanent
-    managed table privately. `COMMIT` or `END` publishes them together. An
-    intervening write to that table causes commit to fail with SQLSTATE `40001`.
+    accepted and ignored. A block stages ordinary SQL writes to permanent
+    managed tables privately. `COMMIT` or `END` publishes them together. An
+    intervening change to any target or managed dependency causes commit to fail
+    with SQLSTATE `40001`.
     `ROLLBACK` and `ABORT` discard the staged writes. Outside a block, plain
     `COMMIT` and `ROLLBACK` are accepted as compatibility commands.
     `COMMIT AND CHAIN` outside `BEGIN` returns
@@ -4664,7 +4665,7 @@ connection). String comparison uses byte order, matching a Postgres database
 created with the `C` or `POSIX` collation. `COLLATE "C"`, `COLLATE "POSIX"`
 and `COLLATE "default"` are accepted on expressions and column types; other
 collation names are rejected. Writes outside an explicit SQL block use
-autocommit. SQL blocks can [commit or discard writes to one managed table](snapshots.md#same-table-begin-and-rollback).
+autocommit. SQL blocks can [commit or discard writes across managed tables](snapshots.md#managed-sql-blocks).
 `UPDATE`, `DELETE` and `MERGE` find their rows and compute and check
 every change first (new values and casts, string lengths, `NOT NULL`, `CHECK`, MERGE's
 one-change-per-row rule, `RETURNING`), so such an error leaves the table untouched. Then

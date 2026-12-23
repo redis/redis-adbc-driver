@@ -60,10 +60,9 @@ matters more than direct access to application keys.
 | Removal | DROP removes the logical table; managed references govern physical reclamation | Unregister removes the registration and its driver-owned index, leaving source data | DROP removes the registration and leaves source data/indexes |
 
 ADBC uses autocommit. A managed SQL `BEGIN` block supports
-[atomic commit and rollback for writes to one table](snapshots.md#same-table-begin-and-rollback).
-Multi-statement transactions are unsupported. Index ownership alone does not
-establish which mode will run a query faster. Benchmark the actual workload and
-definitions.
+[atomic commit and rollback for writes across tables](snapshots.md#managed-sql-blocks).
+Benchmark the actual workload and index definitions when comparing performance
+across modes.
 
 ## Managed: driver owns the data and indexes
 
