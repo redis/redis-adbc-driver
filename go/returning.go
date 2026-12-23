@@ -266,6 +266,9 @@ func (e *executor) resultShape(ctx context.Context, st Stmt, paramTypes []ColTyp
 		cols, err := showColumns(show)
 		return cols, err == nil, false, err
 	}
+	if tx, isTransaction := st.(*TransactionStmt); isTransaction && tx.Kind == TxnCommit && e.sess.commitReturnsGroupUndo() {
+		return groupUndoColumns(), true, false, nil
+	}
 	if paramTypes != nil {
 		e.paramTypes = paramTypes
 	}

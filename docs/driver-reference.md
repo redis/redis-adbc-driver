@@ -4469,7 +4469,9 @@ for that array element).
     accepted and ignored. A block stages ordinary SQL writes to permanent
     managed tables privately. `COMMIT` or `END` publishes them together. An
     intervening change to any target or managed dependency causes commit to fail
-    with SQLSTATE `40001`.
+    with SQLSTATE `40001`. A commit that changes multiple tables returns one
+    `undo_handle` row. `CALL redis_adbc.undo(handle)` restores the changed
+    tables atomically if their versions still match.
     `ROLLBACK` and `ABORT` discard the staged writes. Outside a block, plain
     `COMMIT` and `ROLLBACK` are accepted as compatibility commands.
     `COMMIT AND CHAIN` outside `BEGIN` returns

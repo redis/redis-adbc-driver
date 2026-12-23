@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ type snapshotCompactionCandidate struct {
 }
 type snapshotCompactionQueueUpdate struct {
 	Key       string                       `json:"key"`
+	UndoGroup int                          `json:"undo_group,omitempty"`
 	Undo      bool                         `json:"undo,omitempty"`
 	Candidate *snapshotCompactionCandidate `json:"candidate,omitempty"`
 }
@@ -54,6 +56,10 @@ func prepareSnapshotCompactionQueue(ctx context.Context, tables []*tableMeta) er
 	updates := make([]snapshotCompactionQueueUpdate, 0, len(keys))
 	for _, key := range keys {
 		update := snapshotCompactionQueueUpdate{Key: key, Undo: scope.undoTarget == key}
+		if _, grouped := slices.BinarySearch(scope.groupUndoTargets, key); grouped {
+			update.Undo = true
+			update.UndoGroup = len(scope.groupUndoTargets)
+		}
 		if m := eligible[key]; m != nil {
 			if m.OID <= 0 || !snapshotMetadataID(m.SnapshotLineage) {
 				return errorf(adbc.StatusIO, "invalid compaction candidate identity")

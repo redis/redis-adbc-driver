@@ -324,7 +324,7 @@ CALL redis_adbc.undo($1);
 
 The procedure uses PostgreSQL `CALL` syntax and the same version check as
 the ADBC action. Passing a handle whose table changed after the commit returns
-SQLSTATE `40001`. `SHOW redis_adbc.undo_handle` and
+SQLSTATE `40001`. A block handle checks every changed table. `SHOW redis_adbc.undo_handle` and
 `current_setting('redis_adbc.undo_handle')` read the connection's most recent
 eligible write handle, or an empty string before its first eligible write.
 Save the value when you need to identify a particular write across later
@@ -354,9 +354,17 @@ If another connection changes any target table or another managed dependency
 after the block pins its snapshot, `COMMIT` returns SQLSTATE `40001` and
 discards the staged writes. Retry the whole block from `BEGIN`.
 
-A commit that changes one table retains one undo handle, available via
-`SHOW redis_adbc.undo_handle`. Commits that change multiple tables produce
-no new undo handle. Ordinary `RETURNING` can return row values during the block.
+A commit that changes multiple tables returns one row with a text
+`undo_handle` column when executed as a query. Save the returned value and pass
+it to `CALL redis_adbc.undo($1)`. Undo restores all tables changed by the
+block in one atomic publication and consumes the handle. If a later write
+changed any of those tables, undo returns SQLSTATE `40001` and leaves the
+current versions intact.
+
+A single-table commit retains its handle through `SHOW redis_adbc.undo_handle`,
+which also exposes the latest block handle when the client executes `COMMIT`
+without reading its result. Ordinary `RETURNING` can return row values during
+the block.
 
 `ROLLBACK`, `ABORT`, and connection close discard pending writes. A failed SQL
 statement discards the workspace and leaves the block failed. Send a separate

@@ -47,6 +47,7 @@ type snapshotScope struct {
 	compactionUpdates   string
 	undoPublication     string
 	undoTarget          string
+	groupUndoTargets    []string
 	undoReturning       []SelectItem
 	store               *store
 	metadataMu          sync.Mutex

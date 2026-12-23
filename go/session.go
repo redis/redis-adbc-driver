@@ -506,31 +506,33 @@ func (s *session) endScript() {
 
 // ---- running the statements ----
 
-func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (err error) {
+func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (string, error) {
 	if snapshotOf(ctx) != nil {
-		return stateErrorf(stateFeatureNotSupported, "transaction control requires a top-level statement")
+		return "", stateErrorf(stateFeatureNotSupported, "transaction control requires a top-level statement")
 	}
 	s := e.sess
 	s.blockMu.Lock()
 	if s.blockBusy || s.blockClosed {
 		s.blockMu.Unlock()
-		return errorf(adbc.StatusInvalidState, "the SQL block is busy or closed")
+		return "", errorf(adbc.StatusInvalidState, "the SQL block is busy or closed")
 	}
 	if st.Kind == TxnBegin {
 		s.inBlock.Store(true)
 		s.blockMu.Unlock()
-		return nil
+		return "", nil
 	}
 	if st.Chain && !s.inBlock.Load() {
 		s.blockMu.Unlock()
-		return errorf(adbc.StatusInvalidState, "%s AND CHAIN can only be used in transaction blocks", st.Word)
+		return "", errorf(adbc.StatusInvalidState, "%s AND CHAIN can only be used in transaction blocks", st.Word)
 	}
 	w, failed := s.blockWorkspace, s.blockFailed
 	s.blockBusy = true
 	s.blockWorkspace = nil
 	s.blockMu.Unlock()
+	var handle string
+	var err error
 	if st.Kind == TxnCommit && !failed {
-		err = w.commit(ctx, s)
+		handle, err = w.commit(ctx, s)
 	} else {
 		w.discard()
 		if st.Kind == TxnCommit {
@@ -544,7 +546,7 @@ func (e *executor) runTransaction(ctx context.Context, st *TransactionStmt) (err
 	s.inBlock.Store(st.Chain && err == nil && !s.blockClosed)
 	s.blockMu.Unlock()
 	e.schema = catalogSchema(s.currentCatalog(), s.currentSchema())
-	return err
+	return handle, err
 }
 
 func unrecognizedParam(name string) error {
