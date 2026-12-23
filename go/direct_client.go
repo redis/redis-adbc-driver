@@ -104,7 +104,7 @@ func (c *directRedisClient) checkout(ctx context.Context) (*arrowSearchWire, err
 		dial = c.hooks[i].DialHook(dial)
 	}
 	opts.Dialer = dial
-	wire, err = dialRedisWire(ctx, &opts, c.timeouts, true)
+	wire, err = dialRedisWire(ctx, &opts, c.cfg.clientVersion, c.timeouts, true)
 	if err != nil {
 		c.pool.release(nil, false)
 	}

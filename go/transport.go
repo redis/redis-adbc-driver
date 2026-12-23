@@ -403,7 +403,7 @@ func (c *connectionImpl) newExecutionPool(timeouts timeouts) *executionPool {
 	// Never replay a consumed cursor page or an uncertain mutation.
 	single.MaxRetries, cluster.MaxRetries = -1, -1
 	single.MinIdleConns, cluster.MinIdleConns = 0, 0
-	cfg := &clientConfig{direct: c.clientCfg.direct, single: &single, cluster: &cluster}
+	cfg := &clientConfig{direct: c.clientCfg.direct, clientVersion: c.clientCfg.clientVersion, single: &single, cluster: &cluster}
 	_, isCluster := c.store.client.(*goredis.ClusterClient)
 	p.client = newClient(cfg, isCluster, timeouts)
 	if c.store.snapshots {

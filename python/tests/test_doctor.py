@@ -64,9 +64,26 @@ def test_errors_are_redacted(installed, monkeypatch, error, hint):
 
 def test_manifest_checks(installed, monkeypatch):
     calls = []
-    monkeypatch.setattr(doctor, "_query", lambda *args: calls.append(args))
-    assert doctor.diagnose(uri="redis://host", check_manifests=True, output=io.StringIO()) == 0
+
+    def query(*args):
+        calls.append(args)
+        if len(args) == 1:
+            return "native", {"lib_name": "adbc-redis(go-redis)", "lib_version": "v1.2.3"}
+        if args[1] == "redis":
+            return "arrow", {"lib_name": "adbc-redis(arrow)", "lib_version": "v1.2.4"}
+        return "native", None
+
+    monkeypatch.setattr(doctor, "_query", query)
+    output = io.StringIO()
+    assert doctor.diagnose(uri="redis://host", check_manifests=True, output=output) == 0
     assert calls == [("redis://host",), ("redis://host", "redis"), ("redis://host", "rediss")]
+    result = output.getvalue()
+    assert "INFO: Redis transport: go-redis." in result
+    assert "INFO: CLIENT SETINFO sent: LIB-NAME adbc-redis(go-redis), LIB-VER v1.2.3." in result
+    assert "driver='redis' Redis transport: Arrow." in result
+    assert "driver='redis' CLIENT SETINFO sent: LIB-NAME adbc-redis(arrow), LIB-VER v1.2.4." in result
+    assert "driver='rediss' Redis transport: go-redis." in result
+    assert "driver='rediss' CLIENT SETINFO details unavailable from this driver." in result
 
 
 def test_manifest_failure(installed, monkeypatch):
@@ -81,9 +98,10 @@ def test_manifest_failure(installed, monkeypatch):
     assert "private" not in output.getvalue()
 
 
-@pytest.mark.parametrize("rows,success", [([(1,)], True), ([], False), ([(2,)], False)])
-def test_query_fetches_and_closes(monkeypatch, rows, success):
+@pytest.mark.parametrize("rows,has_identity", [([(1,)], True), ([(1,)], False), ([], False), ([(2,)], False)])
+def test_query_fetches_and_closes(monkeypatch, rows, has_identity):
     from contextlib import contextmanager
+    from adbc_driver_manager import NotSupportedError
     from adbc_driver_redis import dbapi
 
     events = []
@@ -106,14 +124,23 @@ def test_query_fetches_and_closes(monkeypatch, rows, success):
     @contextmanager
     def connect(uri, **kwargs):
         assert kwargs["db_kwargs"]["adbc.redis.read_timeout"] == "5s"
+        def get_option(key):
+            if key == "adbc.redis.backend":
+                return "native"
+            assert key == "adbc.redis.client_setinfo"
+            if not has_identity:
+                raise NotSupportedError("Unknown option")
+            return '{"lib_name":"adbc-redis(go-redis)","lib_version":"v1.2.3"}'
+
         try:
-            yield SimpleNamespace(cursor=cursor)
+            yield SimpleNamespace(cursor=cursor, adbc_connection=SimpleNamespace(get_option=get_option))
         finally:
             events.append("connection closed")
 
     monkeypatch.setattr(dbapi, "connect", connect)
-    if success:
-        doctor._query("redis://host")
+    if rows == [(1,)]:
+        identity = {"lib_name": "adbc-redis(go-redis)", "lib_version": "v1.2.3"} if has_identity else None
+        assert doctor._query("redis://host") == ("native", identity)
     else:
         with pytest.raises(ValueError, match="Unexpected"):
             doctor._query("redis://host")
@@ -144,6 +171,8 @@ def test_live_driver_and_discovery(uri, tmp_path, monkeypatch, mode):
     output = io.StringIO()
     assert doctor.diagnose(uri=uri, check_manifests=True, mode=mode, output=output) == 0, output.getvalue()
     assert f"({doctor.MODES[mode][0]})" in output.getvalue()
+    assert output.getvalue().count("Redis transport: ") == 3
+    assert output.getvalue().count("CLIENT SETINFO sent: LIB-NAME adbc-redis(") == 3
 
 
 def test_ca_bundle_reaches_all_discovery_queries(installed, monkeypatch):

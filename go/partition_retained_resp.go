@@ -199,7 +199,7 @@ func newRetainedSourceClient(cfg *clientConfig, cluster bool, t timeouts, budget
 		}
 		return &opts
 	}
-	copyConfig := &clientConfig{direct: cfg.direct}
+	copyConfig := &clientConfig{direct: cfg.direct, clientVersion: cfg.clientVersion}
 	if !cluster {
 		opts := *cfg.single
 		opts.ReadTimeout, opts.WriteTimeout = t.goRedis()

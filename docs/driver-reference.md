@@ -242,12 +242,20 @@ error.
   set to true is an error. They send reads to replicas, which may not have
   the driver's latest writes yet.
 - **The driver's settings win:** the `username` and `password` options,
-  no `CLIENT SETINFO` (`disable_identity` and `identity_suffix` have no
-  effect), context deadlines on socket I/O (`context_timeout_enabled` has no
+  context deadlines on socket I/O (`context_timeout_enabled` has no
   effect), and the timeout options (see [Timeouts](#timeouts)).
   RESP3 is required; `protocol=3` may be set explicitly. Other protocol
   values, including `protocol=2`, are rejected. Every cluster node must
   negotiate RESP3; failed negotiation is an error.
+- **Client identity.** After authentication, the driver sends `CLIENT SETINFO`
+  on every new socket. It reports `LIB-NAME adbc-redis(arrow)` for direct Arrow
+  sockets and `LIB-NAME adbc-redis(go-redis)` for go-redis sockets. It reports
+  the ADBC driver version as `LIB-VER` (`development` for unversioned builds). Grant
+  `+client|setinfo` to record it. A Redis refusal leaves the connection usable.
+  The URI parameters `disable_identity` and `identity_suffix` have no effect.
+  The read-only connection option `adbc.redis.client_setinfo` returns the
+  selected transport's submitted values as JSON with `lib_name` and
+  `lib_version` fields.
 - **`client_name`** makes go-redis name every connection with `CLIENT
   SETNAME`. An ACL user then needs `+client|setname` (see
   [ACL users](#acl-users)).
@@ -422,7 +430,7 @@ are refused without migration. See [snapshots](snapshots.md).
 The command profile for trusted writers is:
 
 ```text
-+ping +info +command|info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
++ping +info +client|setinfo +command|info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
 # Cluster API clients also need
 +cluster|shards +cluster|slots +command
 ```
@@ -476,7 +484,7 @@ the old mutable recipe's `INCR`, `DUMP` and `RESTORE` are no longer required.
 For example, a trusted writer for `public` and temporary tables uses:
 
 ```text
-ACL SETUSER dbt on >password resetchannels ~adbc:* ~adbc_snapshot17_{meta}_* ~*~public:{meta}:snapshot:17:rows:* ~*~pg_temp_*:{meta}:snapshot:17:rows:* +ping +info +command|info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
+ACL SETUSER dbt on >password resetchannels ~adbc:* ~adbc_snapshot17_{meta}_* ~*~public:{meta}:snapshot:17:rows:* ~*~pg_temp_*:{meta}:snapshot:17:rows:* +ping +info +client|setinfo +command|info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
 ```
 
 `HELLO` and `AUTH` are always allowed. Add `+select` for a nonzero URI database,
@@ -502,7 +510,7 @@ would expose import journals containing row values.
 The ordinary query command profile alongside these lease controls is:
 
 ```text
-+ping +info +ft._list +ft.info +ft.aggregate +ft.cursor +ft.search +ft.profile +get +exists +hget +hmget +hgetall +sscan +sismember +zmscore
++ping +info +client|setinfo +ft._list +ft.info +ft.aggregate +ft.cursor +ft.search +ft.profile +get +exists +hget +hmget +hgetall +sscan +sismember +zmscore
 ```
 
 Add `%R~<table-access-id>~*` per SELECT-authorized logical table, or deliberately

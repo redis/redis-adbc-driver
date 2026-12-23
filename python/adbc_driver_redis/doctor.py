@@ -2,6 +2,7 @@
 
 import ctypes
 import importlib.metadata
+import json
 import platform
 import sys
 
@@ -54,6 +55,8 @@ def connection_hint(error):
 
 
 def _query(uri, driver=None, *, ca_file=None, mode="live"):
+    from adbc_driver_manager import Error
+
     from . import dbapi
 
     options = {"adbc.redis.read_timeout": "5s", "adbc.redis.write_timeout": "5s", **MODES[mode][1]}
@@ -71,6 +74,16 @@ def _query(uri, driver=None, *, ca_file=None, mode="live"):
         cursor.execute("SELECT 1 AS one")
         if cursor.fetchall() != [(1,)]:
             raise ValueError("Unexpected SELECT 1 result")
+        native = conn.adbc_connection
+        try:
+            backend = native.get_option("adbc.redis.backend")
+        except Error:
+            backend = None
+        try:
+            identity = json.loads(native.get_option("adbc.redis.client_setinfo"))
+        except (Error, ValueError):
+            identity = None
+        return backend, identity
 
 
 def diagnose(*, uri=None, check_manifests=False, ca_file=None, mode="live", output=None):
@@ -80,6 +93,20 @@ def diagnose(*, uri=None, check_manifests=False, ca_file=None, mode="live", outp
 
     def report(status, message):
         print(f"{status}: {message}", file=output)
+
+    def report_connection(details, prefix=""):
+        backend, identity = details or (None, None)
+        transport = {"arrow": "Arrow", "native": "go-redis"}.get(backend, "unavailable")
+        report("INFO", f"{prefix}Redis transport: {transport}.")
+        identity = identity if isinstance(identity, dict) else {}
+        name, version = identity.get("lib_name"), identity.get("lib_version")
+        if all(
+            isinstance(value, str) and value and all("!" <= char <= "~" for char in value)
+            for value in (name, version)
+        ):
+            report("INFO", f"{prefix}CLIENT SETINFO sent: LIB-NAME {name}, LIB-VER {version}.")
+        else:
+            report("INFO", f"{prefix}CLIENT SETINFO details unavailable from this driver.")
 
     system, machine = sys.platform, platform.machine().lower()
     if (system == "linux" and machine in ("x86_64", "amd64", "aarch64", "arm64")) or (
@@ -113,21 +140,23 @@ def diagnose(*, uri=None, check_manifests=False, ca_file=None, mode="live", outp
     if mode != "live":
         query_options["mode"] = mode
     try:
-        _query(uri, **query_options)
+        details = _query(uri, **query_options)
     except Exception as error:
         report("FAIL", connection_hint(error))
         return 1
     report("OK", f"Connected ({MODES[mode][0]}); driver Search checks and SELECT 1 passed. TLS verification follows the supplied URI.")
+    report_connection(details)
     if check_manifests:
         failed = False
         for driver in ("redis", "rediss"):
             try:
-                _query(uri, driver, **query_options)
+                details = _query(uri, driver, **query_options)
             except Exception:
                 report("FAIL", f"{driver} discovery/query failed. Run: python -m adbc_driver_redis install-manifest --user; use --venv for environment-scoped clients, or set ADBC_DRIVER_PATH for a custom manifest directory. Retry after correcting discovery or connection settings.")
                 failed = True
             else:
                 report("OK", f"driver='{driver}' discovery and SELECT 1 passed.")
+                report_connection(details, f"driver='{driver}' ")
         return int(failed)
     report("SKIP", "Manifest discovery not tested. Add --check-manifests if your tool loads driver='redis'.")
     return 0

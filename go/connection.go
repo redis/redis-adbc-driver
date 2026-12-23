@@ -16,6 +16,7 @@ package redis
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
@@ -110,6 +111,13 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 	if key == OptionStringBackend {
 		return backendName(c.directArrowBackend()), nil
 	}
+	if key == OptionStringClientSetInfo {
+		if c.clientCfg == nil || c.clientCfg.clientVersion == "" {
+			return "{}", nil
+		}
+		value, err := json.Marshal(newClientIdentity(c.directArrowBackend(), c.clientCfg.clientVersion))
+		return string(value), err
+	}
 	if key == OptionStringArrowProfile {
 		return arrowProfileName(c.store.standardArrowProfile), nil
 	}
@@ -171,7 +179,7 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return formatTimeout(c.timeouts.write), nil
 	case OptionStringTimeZone:
 		return c.sess.value("timezone").text, nil
-	case OptionStringTemporaryObjects:
+	case OptionStringTemporaryObjects, OptionStringClientSetInfo:
 		return strconv.FormatBool(c.store != nil && c.store.hasTempObjects()), nil
 	}
 	return c.ConnectionImplBase.GetOption(ctx, key)

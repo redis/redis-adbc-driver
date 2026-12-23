@@ -267,7 +267,7 @@ func TestACLFlexCapabilityProbe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		opts.Protocol, opts.DisableIdentity = 3, true // the driver's default
+		opts.Protocol, opts.DisableIdentity = 3, true // suppress go-redis metadata on this raw client
 		if opts.TLSConfig != nil {
 			if opts.TLSConfig.RootCAs, err = tlstrust.Roots(); err != nil {
 				t.Fatal(err)
