@@ -35,6 +35,7 @@ def connect(uri, db_kwargs=None):
 
 
 class DatabaseOptions(str, enum.Enum):
+    CLIENT_INTEGRATION = "adbc.redis.client_integration"
     TELEMETRY_INSTALLATION_ID_FILE = "adbc.redis.telemetry.installation_id_file"
     TELEMETRY_SOURCE_HOSTNAME = "adbc.redis.telemetry.source_hostname"
     TELEMETRY_ENABLED = "adbc.redis.telemetry.enabled"

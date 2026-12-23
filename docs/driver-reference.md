@@ -252,7 +252,11 @@ error.
   Transport is `arrow` or `go-redis`. Mode is `unmanaged` when the database
   selects unmanaged foreign indexes, otherwise its default schema ownership
   (`managed` or `live`). This label reflects the connection's configuration
-  when it was opened. `LIB-VER` reports the built driver's release version.
+  when it was opened. Set the database option `adbc.redis.client_integration`
+  to include a framework, for example `adbc-redis(arrow,live,dask)`. The
+  label accepts ASCII letters, digits, hyphens or underscores.
+  Use an empty value to omit the framework. `LIB-VER` reports the built driver's
+  release version.
   Release builds use the GitHub
   release tag. Local Make builds default to the nearest version tag, with
   `VERSION` available to override the build stamp. Direct unversioned builds

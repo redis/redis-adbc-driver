@@ -45,6 +45,9 @@ func TestClientIdentityHandshake(t *testing.T) {
 				}
 				if scenario == "allowed" {
 					db.uri += "?disable_identity=true&identity_suffix=ignored"
+					if err := db.SetOption(context.Background(), OptionStringClientIntegration, "dask"); err != nil {
+						t.Fatal(err)
+					}
 				}
 				cfg, err := db.clientConfig()
 				if err != nil {
@@ -128,6 +131,9 @@ func TestClientIdentityHandshake(t *testing.T) {
 				if direct {
 					name = "adbc-redis(arrow," + mode + ")"
 				}
+				if scenario == "allowed" {
+					name = strings.TrimSuffix(name, ")") + ",dask)"
+				}
 				want := []string{"CLIENT SETINFO LIB-NAME " + name, "CLIENT SETINFO LIB-VER v1.2.3"}
 				if !slices.Equal(sent, want) {
 					t.Fatalf("SETINFO commands = %v, want %v", sent, want)
@@ -139,5 +145,27 @@ func TestClientIdentityHandshake(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestClientIntegrationOption(t *testing.T) {
+	ctx := context.Background()
+	db := &databaseImpl{}
+	if err := db.SetOption(ctx, OptionStringClientIntegration, "Airflow_2-beta"); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"a b", "dask,prefect", "dagster)", "é", "ray\n"} {
+		if err := db.SetOption(ctx, OptionStringClientIntegration, value); err == nil {
+			t.Errorf("accepted invalid framework %q", value)
+		}
+	}
+	if got, err := db.GetOption(ctx, OptionStringClientIntegration); err != nil || got != "Airflow_2-beta" {
+		t.Fatalf("framework after rejected updates: %q, %v", got, err)
+	}
+	if err := db.SetOption(ctx, OptionStringClientIntegration, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.GetOption(ctx, OptionStringClientIntegration); err != nil || got != "" {
+		t.Fatalf("framework after clearing: %q, %v", got, err)
 	}
 }

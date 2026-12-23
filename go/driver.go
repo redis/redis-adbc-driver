@@ -98,6 +98,9 @@ const (
 	// RESP3 with module-backed scans and eligible packed source HASH inserts).
 	OptionStringBackend = "adbc.redis.backend"
 
+	// OptionStringClientIntegration labels the framework in CLIENT SETINFO.
+	OptionStringClientIntegration = "adbc.redis.client_integration"
+
 	// OptionStringClientSetInfo reports the CLIENT SETINFO values for the selected transport.
 	OptionStringClientSetInfo = "adbc.redis.client_setinfo"
 
