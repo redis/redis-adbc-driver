@@ -266,9 +266,10 @@ func sendClientIdentity(ctx context.Context, conn *goredis.Conn, identity [][]st
 // parseURI parses a URI with go-redis: its single-endpoint options, and
 // (nil if the URI has none) its cluster parameters, which it names.
 func parseURI(uri string) (opts *goredis.Options, cluster *goredis.ClusterOptions, params []string, err error) {
+	// Parser errors can include credentials or raw option values. Return only driver-owned messages.
 	u, err := url.Parse(uri)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, errors.New("malformed URL")
 	}
 	q := u.Query()
 	if values, ok := q["protocol"]; ok && (len(values) != 1 || values[0] != "3") {
@@ -282,17 +283,19 @@ func parseURI(uri string) (opts *goredis.Options, cluster *goredis.ClusterOption
 			q.Del(name)
 		}
 	}
-	if len(params) == 0 {
-		opts, err = goredis.ParseURL(uri)
-		return opts, nil, nil, err
+	if len(params) != 0 {
+		u.RawQuery = q.Encode()
+		uri = u.String()
 	}
-	u.RawQuery = q.Encode()
-	if opts, err = goredis.ParseURL(u.String()); err != nil {
-		return nil, nil, nil, err
+	if opts, err = goredis.ParseURL(uri); err != nil {
+		return nil, nil, nil, errors.New("invalid Redis connection options")
+	}
+	if len(params) == 0 {
+		return opts, nil, nil, nil
 	}
 	// ParseClusterURL's first seed is the URI's address.
 	if cluster, err = goredis.ParseClusterURL("redis://seed?" + clusterQuery.Encode()); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, errors.New("invalid Redis Cluster options")
 	}
 	for _, p := range []struct {
 		name string
