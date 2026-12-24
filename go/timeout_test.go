@@ -140,16 +140,33 @@ func TestTimeoutResolve(t *testing.T) {
 }
 
 func TestClientURIParseErrors(t *testing.T) {
-	for uri, want := range map[string]string{
-		"redis://test-user:test-password@localhost:bad":     "malformed URL",
-		"redis://localhost?pool_size=test-secret":           "invalid Redis connection options",
-		"redis://localhost?addr=h2:1&pool_size=test-secret": "invalid Redis connection options",
-		"redis://localhost?max_redirects=test-secret":       "invalid Redis Cluster options",
+	const userinfo = "redis://test-user:test-password@"
+	for _, tc := range []struct {
+		name string
+		uri  string
+		want string
+	}{
+		{"invalid port", userinfo + "localhost:bad", "malformed URL"},
+		{"invalid userinfo escape", "redis://test-user:test-password%ZZ@localhost", "malformed URL"},
+		{"unescaped userinfo delimiter", "redis://localhost/test-password@localhost", "invalid Redis connection options"},
+		{"invalid connection option", userinfo + "localhost?pool_size=test-secret", "invalid Redis connection options"},
+		{"invalid connection option with cluster seed", userinfo + "localhost?addr=h2:1&pool_size=test-secret", "invalid Redis connection options"},
+		{"invalid cluster option", userinfo + "localhost?max_redirects=test-secret", "invalid Redis Cluster options"},
+		{"invalid option without userinfo", "redis://localhost?pool_size=test-secret", "invalid Redis connection options"},
 	} {
-		_, err := (&databaseImpl{uri: uri}).clientConfig()
-		if !isStatus(err, adbc.StatusInvalidArgument) || err.Error() != "Invalid Argument: [redis] invalid URI: "+want {
-			t.Errorf("unexpected URI error: %v", err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{adbc.OptionKeyURI: tc.uri})
+			if err != nil {
+				t.Fatalf("create database: %v", err)
+			}
+			defer db.Close(ctx)
+
+			_, err = db.Open(ctx)
+			if !isStatus(err, adbc.StatusInvalidArgument) || err.Error() != "Invalid Argument: [redis] invalid URI: "+tc.want {
+				t.Errorf("unexpected URI error: %v", err)
+			}
+		})
 	}
 }
 
