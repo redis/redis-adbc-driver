@@ -139,6 +139,20 @@ func TestTimeoutResolve(t *testing.T) {
 	get(OptionStringReadTimeout, "1m30s")
 }
 
+func TestClientURIParseErrors(t *testing.T) {
+	for uri, want := range map[string]string{
+		"redis://test-user:test-password@localhost:bad":     "malformed URL",
+		"redis://localhost?pool_size=test-secret":           "invalid Redis connection options",
+		"redis://localhost?addr=h2:1&pool_size=test-secret": "invalid Redis connection options",
+		"redis://localhost?max_redirects=test-secret":       "invalid Redis Cluster options",
+	} {
+		_, err := (&databaseImpl{uri: uri}).clientConfig()
+		if !isStatus(err, adbc.StatusInvalidArgument) || err.Error() != "Invalid Argument: [redis] invalid URI: "+want {
+			t.Errorf("unexpected URI error: %v", err)
+		}
+	}
+}
+
 // Every URI parameter that go-redis parses reaches the cluster client, as
 // it does the single-endpoint client, under the driver's own settings
 // (credentials options, RESP3 by default, and the timeouts).
@@ -249,11 +263,11 @@ func TestClientURIClusterParams(t *testing.T) {
 		"redis://h1:7000?read_only=true":        `read_only is not supported: the driver reads from primaries only, so that it sees its own writes`,
 		"redis://h1:7000?route_by_latency=true": `route_by_latency is not supported: the driver reads from primaries only, so that it sees its own writes`,
 		"redis://h1:7000?route_randomly=1":      `route_randomly is not supported: the driver reads from primaries only, so that it sees its own writes`,
-		"redis://h1:7000?read_only=maybe":       `redis: invalid read_only boolean: expected true/false/1/0 or an empty string, got "maybe"`,
-		"redis://h1:7000?addr=h2":               `redis: unable to parse addr param: h2`,
-		"redis://h1:7000?max_redirects=x":       `redis: invalid max_redirects number: strconv.Atoi: parsing "x": invalid syntax`,
-		"redis://h1:7000?addr=h2:1&pool_size=x": `redis: invalid pool_size number: strconv.Atoi: parsing "x": invalid syntax`,
-		"redis://h1:7000?addr=h2:1&bogus=1":     `redis: unexpected option: bogus`,
+		"redis://h1:7000?read_only=maybe":       "invalid Redis Cluster options",
+		"redis://h1:7000?addr=h2":               "invalid Redis Cluster options",
+		"redis://h1:7000?max_redirects=x":       "invalid Redis Cluster options",
+		"redis://h1:7000?addr=h2:1&pool_size=x": "invalid Redis connection options",
+		"redis://h1:7000?addr=h2:1&bogus=1":     "invalid Redis connection options",
 	} {
 		_, err := (&databaseImpl{uri: uri}).clientConfig()
 		if want = "Invalid Argument: [redis] invalid URI: " + want; err == nil || err.Error() != want {
