@@ -16,6 +16,7 @@ package redis
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -1041,6 +1042,11 @@ func lexQuoted(s string, q byte) (string, int, error) {
 
 // ---- parser ----
 
+const (
+	maxSQLNesting    = 256
+	maxSQLParameters = 65535
+)
+
 type parser struct {
 	// restrictedExpr selects PostgreSQL b_expr for column DEFAULT clauses.
 	// Nested expression entry points (parentheses, calls, CASE) use a_expr.
@@ -1048,6 +1054,7 @@ type parser struct {
 	src            string
 	toks           []token
 	pos            int
+	nesting        int
 	numParams      int
 	nextParam      int
 	// refs, when set, collects where each column reference is written (for
@@ -1056,6 +1063,22 @@ type parser struct {
 	// lits, when set, collects where each string literal is written (for
 	// the definitions of views, defaults and CHECKs, see creationzone.go).
 	lits *[]litSpan
+}
+
+// Share one budget across recursive grammar paths so mixed nesting is bounded
+// too. List items reuse the budget after each recursive call returns.
+func (p *parser) enterNesting() error {
+	if p.nesting >= maxSQLNesting {
+		return stateErr(stateStatementTooComplex, "SQL nesting limit exceeded (maximum %d)", maxSQLNesting)
+	}
+	p.nesting++
+	return nil
+}
+
+func (p *parser) leaveNesting() { p.nesting-- }
+
+func sqlParameterLimitError() error {
+	return stateErr(stateProgramLimit, "SQL parameter limit exceeded (maximum %d)", maxSQLParameters)
 }
 
 // refSpan is where a column reference is written in the source: bytes
@@ -1359,6 +1382,10 @@ func (p *parser) parseAlias() (string, error) {
 
 // parseSubquery parses `SELECT … )` after an opening parenthesis.
 func (p *parser) parseSubquery() (*SelectStmt, error) {
+	if err := p.enterNesting(); err != nil {
+		return nil, err
+	}
+	defer p.leaveNesting()
 	st, err := p.parseSelect()
 	if err != nil {
 		return nil, err
@@ -1382,6 +1409,10 @@ func (p *parser) parseWith() ([]CTE, error) {
 	if !p.acceptKeyword("WITH") {
 		return nil, nil
 	}
+	if err := p.enterNesting(); err != nil {
+		return nil, err
+	}
+	defer p.leaveNesting()
 	recursive := p.acceptKeyword("RECURSIVE")
 	var with []CTE
 	for {
@@ -1844,21 +1875,25 @@ func (p *parser) parseSelectCore() (*SelectStmt, error) {
 
 // isFromQueryStart looks through nested parentheses without mistaking a
 // parenthesized joined table for a parenthesized SELECT.
-func (p *parser) isFromQueryStart() bool {
+func (p *parser) isFromQueryStart() (bool, error) {
 	if !p.isOp("(") {
-		return false
+		return false, nil
 	}
 	if p.isKeywordAt(1, "SELECT") || p.isKeywordAt(1, "WITH") || p.isKeywordAt(1, "VALUES") {
-		return true
+		return true, nil
 	}
 	if p.peekAt(1).text != "(" {
-		return false
+		return false, nil
 	}
+	if err := p.enterNesting(); err != nil {
+		return false, err
+	}
+	defer p.leaveNesting()
 	depth := 0
 	for i := 1; ; i++ {
 		t := p.peekAt(i)
 		if t.kind == tokEOF {
-			return false
+			return false, nil
 		}
 		if t.text == "(" {
 			depth++
@@ -1868,13 +1903,13 @@ func (p *parser) isFromQueryStart() bool {
 			if depth == 0 {
 				next := p.peekAt(i + 1)
 				if next.text != ")" && !p.isKeywordAt(i+1, "UNION") && !p.isKeywordAt(i+1, "INTERSECT") && !p.isKeywordAt(i+1, "EXCEPT") && !p.isKeywordAt(i+1, "ORDER") && !p.isKeywordAt(i+1, "LIMIT") && !p.isKeywordAt(i+1, "OFFSET") && !p.isKeywordAt(i+1, "FETCH") {
-					return false
+					return false, nil
 				}
 				saved := p.pos
 				p.pos++
-				query := p.isFromQueryStart()
+				query, err := p.isFromQueryStart()
 				p.pos = saved
-				return query
+				return query, err
 			}
 		}
 	}
@@ -1885,11 +1920,18 @@ func (p *parser) isFromQueryStart() bool {
 // alias optionally followed by column aliases `(x, y, …)`.
 func (p *parser) parseFromEntry() (JoinClause, error) {
 	jc := JoinClause{Lateral: p.acceptKeyword("LATERAL")}
-	var err error
-	if p.isOp("(") && !p.isFromQueryStart() {
+	query, err := p.isFromQueryStart()
+	if err != nil {
+		return jc, err
+	}
+	if p.isOp("(") && !query {
 		if jc.Lateral {
 			return jc, syntaxErr("LATERAL requires a subquery or table function")
 		}
+		if err := p.enterNesting(); err != nil {
+			return jc, err
+		}
+		defer p.leaveNesting()
 		p.pos++
 		if jc.Group, err = p.parseFromList(); err != nil {
 			return jc, err
@@ -3778,6 +3820,10 @@ func (p *parser) parseAnd() (Expr, error) {
 
 func (p *parser) parseNot() (Expr, error) {
 	if p.acceptKeyword("NOT") {
+		if err := p.enterNesting(); err != nil {
+			return nil, err
+		}
+		defer p.leaveNesting()
 		x, err := p.parseNot()
 		if err != nil {
 			return nil, err
@@ -4201,6 +4247,11 @@ func (p *parser) parseAtTimeZone() (Expr, error) {
 }
 
 func (p *parser) parseUnary() (Expr, error) {
+	// This level stays active through primary expressions and postfix operands.
+	if err := p.enterNesting(); err != nil {
+		return nil, err
+	}
+	defer p.leaveNesting()
 	if p.isOp("-") || p.isOp("+") {
 		op := p.next().text
 		// Fold negative numeric literals so that e.g. -9223372036854775808
@@ -4355,12 +4406,18 @@ func (p *parser) parsePrimary() (Expr, error) {
 		idx := p.nextParam
 		if t.text != "" {
 			n, err := strconv.Atoi(t.text)
+			if errors.Is(err, strconv.ErrRange) {
+				return nil, sqlParameterLimitError()
+			}
 			if err != nil || n < 1 {
 				return nil, syntaxErr("invalid parameter $%s", t.text)
 			}
 			idx = n - 1
 		} else {
 			p.nextParam++
+		}
+		if idx >= maxSQLParameters {
+			return nil, sqlParameterLimitError()
 		}
 		if idx+1 > p.numParams {
 			p.numParams = idx + 1

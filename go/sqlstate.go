@@ -86,6 +86,8 @@ const (
 	stateDuplicateTable      = "42P07" // duplicate_table
 	stateTableDefinition     = "42P16" // invalid_table_definition
 	stateWindowing           = "42P20" // windowing_error
+	stateProgramLimit        = "54000" // program_limit_exceeded
+	stateStatementTooComplex = "54001" // statement_too_complex
 	stateQueryCanceled       = "57014" // query_canceled
 )
 
@@ -100,6 +102,8 @@ func stateStatus(state string) adbc.Status {
 		return adbc.StatusNotImplemented
 	case statePermissionDenied:
 		return adbc.StatusUnauthorized
+	case stateProgramLimit, stateStatementTooComplex:
+		return adbc.StatusInvalidArgument
 	case "42P01", "42P02", "42703", "42883", "42704", "42602", "34000", "3D000", "3F000", "26000", "58P01":
 		return adbc.StatusNotFound
 	case "42701", "42P03", "42P04", "42P05", "42P06", "42P07", "42712", "42723", "42710", "58P02":

@@ -161,6 +161,10 @@ func (p *parser) parseGroupingItem(sel *SelectStmt) ([][]int, bool, error) {
 		}
 		return sets, true, nil
 	case p.isKeyword("GROUPING") && p.isKeywordAt(1, "SETS"):
+		if err := p.enterNesting(); err != nil {
+			return nil, false, err
+		}
+		defer p.leaveNesting()
 		p.pos += 2
 		if err := p.expectOp("("); err != nil {
 			return nil, false, err
