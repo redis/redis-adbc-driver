@@ -1897,6 +1897,9 @@ lifecycle and Python API, and the runnable
 
 See [generated identifiers, UUIDs, modifying CTEs, named indexes and materialized views](sql-101-105.md) for the new statement contracts and limitations.
 
+The SQL parser allows up to 256 active recursive grammar levels. Deeper
+nesting returns `ADBC_STATUS_INVALID_ARGUMENT` with SQLSTATE `54001`.
+
 Division involving `NUMERIC` uses exact decimal arithmetic, preserving operand
 scale and at least 16 significant digits. Floating-point division remains
 floating-point. Unconstrained decimal expressions have value-dependent Arrow
@@ -2410,6 +2413,8 @@ for that array element).
   - **Placeholders:** `$1`, `$2`, … and `?`. A `?` is numbered in order of
     appearance, separately from `$n`: in `SELECT $2, ?` the `?` is the first
     parameter.
+  - **Limit.** Each statement accepts parameter positions 1 through 65,535.
+    Larger positions return `ADBC_STATUS_INVALID_ARGUMENT` with SQLSTATE `54000`.
   - **Binding:** with `Bind` or `BindStream`; the statement runs once per row.
   - **`GetParameterSchema`** describes the parameters without running the
     statement: one unnamed, nullable field per parameter, in order, with the

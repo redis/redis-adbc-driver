@@ -202,6 +202,9 @@ func (e *executor) parameterTypes(ctx context.Context, parsed []ParsedStmt) ([]C
 	for _, ps := range parsed {
 		n = max(n, ps.NumParams)
 	}
+	if n > maxSQLParameters {
+		return nil, sqlParameterLimitError()
+	}
 	e.cache = newExecCache()
 	e.cache.paramHints = map[int]ColType{}
 	e.paramTypes = nil
