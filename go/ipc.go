@@ -203,8 +203,8 @@ func openIPCInput(ctx context.Context, path, format string, mem memory.Allocator
 	if err := cancelled(ctx); err != nil {
 		return nil, err
 	}
-	// Reject pipes/devices before opening: opening a FIFO could otherwise block
-	// indefinitely before the regular-file check. Inputs must remain unchanged.
+	// Avoid opening known pipes or devices. The path may change after this
+	// check, so on Unix the open must be nonblocking and followed by f.Stat.
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, errorf(adbc.StatusIO, "stat IPC input: %v", err)
@@ -212,7 +212,7 @@ func openIPCInput(ctx context.Context, path, format string, mem memory.Allocator
 	if !info.Mode().IsRegular() {
 		return nil, errorf(adbc.StatusInvalidArgument, "IPC input must be a regular local file")
 	}
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|ipcInputNonblockFlag, 0)
 	if err != nil {
 		return nil, errorf(adbc.StatusIO, "open IPC input: %v", err)
 	}
