@@ -14,12 +14,8 @@ func TestSQLQuotedNamedIndexes(t *testing.T) {
 	h.exec("CREATE SCHEMA it_quoted_idx")
 	h.exec(`CREATE TABLE it_quoted_idx.source_rows ("Customer ID" BIGINT, "CamelCase" BIGINT NOINDEX, "a""b:@{}[]| -" TEXT)`)
 	h.exec(`INSERT INTO it_quoted_idx.source_rows VALUES (1,2,'One'),(3,4,'Two'),(NULL,NULL,NULL)`)
-	tables := []string{"source_rows"}
-	if !h.isFlex() {
-		h.exec("CREATE MATERIALIZED VIEW it_quoted_idx.mv AS SELECT * FROM it_quoted_idx.source_rows")
-		tables = append(tables, "mv")
-	}
-	for _, table := range tables {
+	h.exec("CREATE MATERIALIZED VIEW it_quoted_idx.mv AS SELECT * FROM it_quoted_idx.source_rows")
+	for _, table := range []string{"source_rows", "mv"} {
 		t.Run(table, func(t *testing.T) {
 			local := *h
 			local.t = t
@@ -40,25 +36,21 @@ func TestSQLQuotedNamedIndexes(t *testing.T) {
 			checkQuotedIndexBindings(t, h, table)
 		})
 	}
-	if !h.isFlex() {
-		h.exec(`INSERT INTO it_quoted_idx.source_rows VALUES (5,6,'Three')`)
-		h.exec("REFRESH MATERIALIZED VIEW it_quoted_idx.mv")
-		checkQuotedIndexBindings(t, h, "mv")
-		h.expectRows(`SELECT "Customer ID" FROM it_quoted_idx.mv WHERE "a""b:@{}[]| -"='Three'`, "5")
-		h.expectRows("SELECT count(*) FROM pg_indexes WHERE schemaname='it_quoted_idx' AND tablename='mv' AND indexname LIKE 'idx_mv_%'", "3")
-	}
+	h.exec(`INSERT INTO it_quoted_idx.source_rows VALUES (5,6,'Three')`)
+	h.exec("REFRESH MATERIALIZED VIEW it_quoted_idx.mv")
+	checkQuotedIndexBindings(t, h, "mv")
+	h.expectRows(`SELECT "Customer ID" FROM it_quoted_idx.mv WHERE "a""b:@{}[]| -"='Three'`, "5")
+	h.expectRows("SELECT count(*) FROM pg_indexes WHERE schemaname='it_quoted_idx' AND tablename='mv' AND indexname LIKE 'idx_mv_%'", "3")
 	h.exec(`ALTER TABLE it_quoted_idx.source_rows RENAME COLUMN "Customer ID" TO "Renamed ID"`)
 	h.exec("ALTER TABLE it_quoted_idx.source_rows RENAME TO renamed_rows")
 	checkQuotedIndexBindings(t, h, "renamed_rows")
 	h.expectRows(`SELECT "Renamed ID" FROM it_quoted_idx.renamed_rows WHERE "Renamed ID"=3`, "3")
 	h.expectRows("SELECT tablename FROM pg_indexes WHERE indexname='idx_source_rows_0'", "renamed_rows")
-	if !h.isFlex() {
-		h.exec("ALTER MATERIALIZED VIEW it_quoted_idx.mv RENAME TO renamed_mv")
-		checkQuotedIndexBindings(t, h, "renamed_mv")
-		h.expectRows("SELECT tablename FROM pg_indexes WHERE indexname='idx_mv_0'", "renamed_mv")
-		h.exec("DROP INDEX it_quoted_idx.idx_mv_0")
-		h.expectRows("SELECT count(*) FROM pg_indexes WHERE indexname='idx_mv_0'", "0")
-	}
+	h.exec("ALTER MATERIALIZED VIEW it_quoted_idx.mv RENAME TO renamed_mv")
+	checkQuotedIndexBindings(t, h, "renamed_mv")
+	h.expectRows("SELECT tablename FROM pg_indexes WHERE indexname='idx_mv_0'", "renamed_mv")
+	h.exec("DROP INDEX it_quoted_idx.idx_mv_0")
+	h.expectRows("SELECT count(*) FROM pg_indexes WHERE indexname='idx_mv_0'", "0")
 	h.exec(`ALTER TABLE it_quoted_idx.renamed_rows DROP COLUMN "Renamed ID"`)
 	h.expectRows("SELECT count(*) FROM pg_indexes WHERE indexname='idx_source_rows_0'", "0")
 	h.exec("DROP SCHEMA it_quoted_idx CASCADE")

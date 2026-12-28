@@ -8,9 +8,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/apache/arrow-adbc/go/adbc"
 	"math/bits"
 	"time"
+
+	"github.com/apache/arrow-adbc/go/adbc"
 )
 
 const OptionStringPartitionStrategy = "adbc.redis.partition_strategy"
@@ -144,20 +145,27 @@ func (e *executor) balancedPartitionSpans(ctx context.Context, meta *tableMeta, 
 	if err := e.store.checkRangeReadiness(ctx, meta.index()); err != nil {
 		return nil, err
 	}
-	cap, err := e.store.partitionScanCap(ctx, meta.index(), configured)
-	if err != nil {
-		var ae adbc.Error
-		if errors.As(err, &ae) && ae.Code == adbc.StatusNotImplemented {
-			return fallback, nil
+	// Managed Flex partitions read exact directory ranges, so their
+	// readability does not depend on a Search aggregate result cap.
+	directoryReader := e.store.flexSnapshotTable(meta)
+	var cap int64
+	var err error
+	if !directoryReader {
+		cap, err = e.store.partitionScanCap(ctx, meta.index(), configured)
+		if err != nil {
+			var ae adbc.Error
+			if errors.As(err, &ae) && ae.Code == adbc.StatusNotImplemented {
+				return fallback, nil
+			}
+			return nil, err
 		}
-		return nil, err
 	}
 	bounded, cancel := context.WithTimeout(ctx, partitionBalanceTimeout)
 	defer cancel()
 	queries := []snapshotIndexQuery{{segment: snapshotSegment{Index: meta.index()}, query: "*"}}
 	if meta.SnapshotOverlay {
 		var ok bool
-		queries, ok, err = e.snapshotIndexQueries(bounded, meta)
+		queries, ok, err = e.snapshotCountQueries(bounded, meta)
 		if ctx.Err() != nil {
 			return nil, cancelled(ctx)
 		}
@@ -208,7 +216,7 @@ func (e *executor) balancedPartitionSpans(ctx context.Context, meta *tableMeta, 
 	// Balancing must not turn a previously readable sparse range into a reader
 	// exceeding the existing per-descriptor request bound.
 	for _, span := range spans {
-		if span.hi-span.lo+1 > cap*maxPartitionSubranges {
+		if !directoryReader && span.hi-span.lo+1 > cap*maxPartitionSubranges {
 			return fallback, nil
 		}
 	}

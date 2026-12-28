@@ -150,17 +150,18 @@ performs at most 256 count queries across all segments, with a two-second intern
 deadline after readiness/cap discovery; exhaustion discards
 partial cuts and retains equal-width ranges. Sparse/empty tables with fewer
 live rows than requested partitions also retain the default splits. A candidate
-that would exceed the current cap's per-descriptor subrange budget falls back.
+that would exceed the current cap's per-descriptor subrange budget falls back
+when readers use bounded Search ranges.
 Normal Redis metadata/transport timeouts still apply outside the probe deadline.
 
 Counts estimate workload without estimating residual selectivity. Every captured
 allocated ID remains covered, including empty gaps. Managed workers retain the
 same committed generation through later writes and DDL; balancing preserves that
-membership. Balanced planning requires Search
-readiness and FT.SEARCH; failures remain explicit. It needs a discoverable cap
-or the configured positive contract to protect range width; if automatic cap
-information is unavailable it retains the default splits. If exact visibility
-masks exceed their bounds, planning also retains equal-width ranges. Independent workers
+membership. Balanced planning requires Search readiness and FT.SEARCH. On
+Flex, it uses the same count-only visibility masks as statistics, and workers
+read exact directory ranges. Readers that use bounded Search ranges require a
+discoverable or configured cap. Planning keeps equal-width ranges if a required
+cap is unavailable or exact visibility masks exceed their bounds. Independent workers
 need no new descriptor fields or scheduler. More planning work can lose on
 small/already-balanced queries; use the default unless measurements justify it.
 

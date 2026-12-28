@@ -22,12 +22,8 @@ func TestGetTablesForDBSchemaTableTypes(t *testing.T) {
 	defer h.exec(`DROP SCHEMA "TableTypes257" CASCADE`)
 	h.exec(`CREATE TABLE "TableTypes257".t (id INT)`)
 	h.exec(`CREATE VIEW "TableTypes257".v AS SELECT id FROM "TableTypes257".t`)
-	kinds := map[string]string{"t": "TABLE", "v": "VIEW"}
-	if !h.isFlex() {
-		// Flex refuses materialized views (docs/redis-flex.md).
-		h.exec(`CREATE MATERIALIZED VIEW "TableTypes257".m AS SELECT id FROM "TableTypes257".t`)
-		kinds["m"] = "MATERIALIZED VIEW"
-	}
+	h.exec(`CREATE MATERIALIZED VIEW "TableTypes257".m AS SELECT id FROM "TableTypes257".t`)
+	kinds := map[string]string{"t": "TABLE", "v": "VIEW", "m": "MATERIALIZED VIEW"}
 	want := func(types []string) []string {
 		var names []string
 		for name, kind := range kinds {
