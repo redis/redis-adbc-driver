@@ -298,6 +298,9 @@ func (c *retainedCapture) members(ctx context.Context, meta *tableMeta, keys []s
 			if err != nil {
 				return nil, wrapRedis(err, "retained source membership check failed")
 			}
+			if snapshotReplyWarning(reply) {
+				return nil, errorf(adbc.StatusIO, "retained source membership returned a partial-result warning")
+			}
 			count, err := parseSearchCount(reply)
 			if err != nil {
 				return nil, err

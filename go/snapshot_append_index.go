@@ -11,7 +11,7 @@ import (
 
 // Public indexed columns can acquire new TAG/NaN facts while input is consumed.
 // Restrict early indexes to the stable hidden numeric layout. In particular,
-// imported provenance introduces a hidden TAG and stays on the deferred path.
+// imports retain the deferred path for their provenance-bearing rows.
 func snapshotAppendIndexEligible(meta *tableMeta, mode string) bool {
 	if meta == nil || meta.Unmanaged || meta.Live || meta.SnapshotSourceKey ||
 		(mode != adbc.OptionValueIngestModeAppend && mode != adbc.OptionValueIngestModeCreateAppend) {

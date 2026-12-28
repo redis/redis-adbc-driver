@@ -165,9 +165,6 @@ func RefreshForeignIndexes(ctx context.Context, options map[string]string) (err 
 const OptionStringForeignIndexesRefresh = "adbc.redis.foreign_indexes_refresh"
 
 func (s *store) refreshSnapshotForeign(ctx context.Context, replace bool) error {
-	if s.flexEnabled() && s.foreignIndexesMode != "unmanaged" {
-		return flexUnsupported("managed foreign indexes")
-	}
 	source := s.foreignSource()
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
 	// Discovery needs the managed index registry, so pin it even though source

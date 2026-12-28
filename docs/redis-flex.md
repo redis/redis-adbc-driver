@@ -43,12 +43,9 @@ nothing is kept. Default mode refuses tables created in Flex mode; the error
 names the table and `adbc.redis.flex=true`, and says when detection was
 inconclusive.
 
-On Flex such a user must set `true`. Until it does, its default-mode connection
-refuses managed Flex tables as above, and unmanaged and foreign-index reads fail
-with `FT.AGGREGATE failed: SEARCH_FLEX_UNSUPPORTED_ARGUMENT WITHCURSOR is not
-supported in Redis Flex`. Live-table connections still open, although Flex mode
-refuses them, and `python -m adbc_driver_redis doctor` passes in every mode.
-Verified with the read-only user on the Redis Software 8.8 Flex test fixture.
+On Flex such a user must set `true` to read managed Flex tables, including
+published foreign-index copies. Unmanaged application-index scans also need
+Flex mode to select the cursor-free reader.
 
 A Flex-mode connection first runs a
 capability probe: it creates a plain index, writes, searches, reads and deletes
@@ -343,10 +340,19 @@ Permanent managed materialized views support creation, refresh (including
 plain index and row generation together. Readers pinned before a refresh
 retain the prior generation. See the [native validation follow-up](sdlc/changes/flex-native-followups/validation.md).
 
-Managed foreign imports remain unsupported. Managed-copy HASH imports (`redis-adbc adopt` in its default mode) have focused coverage
-with filtered reads. Unmanaged registrations have the separate live-source
-contract below. Cloud compatibility and current restart/failover coverage
-are outside the focused snapshot validation.
+Managed foreign-index discovery and refresh use the same import contract on
+Flex and RAM. The driver captures HASHes belonging to the application index,
+including its filter and multiple prefixes, then publishes a private managed
+copy. Capture uses bounded SCAN pages and singleton Search membership counts.
+If Search returns a partial-result warning or an INKEYS miss cannot be verified
+for a large HASH, the driver stops and preserves any previously published copy.
+The original binary source key remains available as `__key` and Flex evaluates
+its predicates against the copied HASH. Managed-copy HASH imports through
+`redis-adbc adopt` share this provenance behavior. See the
+[change record](sdlc/changes/flex-managed-foreign/intent.md).
+
+Unmanaged registrations have the separate live-source contract below. Cloud
+compatibility and current restart/failover coverage are outside this validation.
 
 ## Snapshot modes
 
@@ -499,9 +505,7 @@ The following scope and limits apply:
 - Managed DDL applies to driver-owned tables created by SQL or Arrow
   ingestion, copied, or imported as managed copies. [Unmanaged registrations](#unmanaged-application-tables)
   and [live tables](live-hash-tables.md) have their own DDL rules.
-- Managed foreign-index discovery returns ADBC NotImplemented with SQLSTATE
-  `0A000` (feature_not_supported).
-  A single table rename with
+- A single table rename with
   `adbc.redis.rename_rekey=true` uses the bounded Flex reader and copies HASH fields
   into a fresh physical generation, preserving the existing lease/recovery contract.
   It does not use DUMP/RESTORE: rollback of restored Flex HASHes was reproduced to

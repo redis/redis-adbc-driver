@@ -82,7 +82,7 @@ func (e *executor) addGroupedFrom(ctx context.Context, outer *joinPlan, jc JoinC
 		it.output = slices.Clone(columns)
 		for _, rel := range rels {
 			if rel.meta.SnapshotSourceKey {
-				c := snapshotSourceKeyColumn()
+				c := rel.meta.snapshotSourceKeyColumn()
 				c.label = keyField
 				c.Name = rel.columnKey(keyField)
 				c.Field = c.Name

@@ -433,9 +433,6 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 		return nil, errorf(adbc.StatusInvalidArgument, "live tables cannot be enabled on a retained-result-only connection")
 	}
 	flex, _ := d.flexMode()
-	if err := d.flexRefusals(flex); err != nil {
-		return nil, err
-	}
 	u, err := d.usage.start()
 	if err != nil {
 		return nil, err
@@ -474,10 +471,7 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 			}
 			return nil, errorf(adbc.StatusNotImplemented, "the Redis server does not provide the search (RediSearch) module: %v", err)
 		}
-		if flex, err = d.resolveFlex(ctx, st); err == nil {
-			err = d.flexRefusals(flex)
-		}
-		if err != nil {
+		if flex, err = d.resolveFlex(ctx, st); err != nil {
 			_ = client.Close()
 			return nil, err
 		}
@@ -605,16 +599,6 @@ func (d *databaseImpl) resolveFlex(ctx context.Context, st *store) (bool, error)
 	defer d.flexMemo.mu.Unlock()
 	d.flexMemo.known, d.flexMemo.flex = true, found == flexDetected
 	return d.flexMemo.flex, nil
-}
-
-// flexRefusals rejects options that Flex mode doesn't support. Live tables are
-// supported: Flex mode gives their driver-owned indexes plain attributes
-// (setLiveIndexMode).
-func (d *databaseImpl) flexRefusals(flex bool) error {
-	if flex && d.foreignIndexes && d.foreignIndexesMode != "unmanaged" {
-		return flexUnsupported("foreign_indexes")
-	}
-	return nil
 }
 
 // connect opens a single-endpoint or OSS Cluster API client, depending on

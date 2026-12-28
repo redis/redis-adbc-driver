@@ -67,15 +67,20 @@ func TestPlainTagUnionKeepsEmptyValuesForResidual(t *testing.T) {
 	}
 }
 
-func TestPlainProvenanceTagSchema(t *testing.T) {
+func TestManagedProvenanceTagSchema(t *testing.T) {
 	for _, plain := range []bool{false, true} {
 		meta := &tableMeta{PlainIndex: plain, SnapshotSourceKey: true,
 			Columns: []columnMeta{{Name: "s", Type: typeString, Indexed: true, SearchAlias: "s_alias"}}}
 		args := fmt.Sprint(indexCreateArgs(meta))
-		for _, field := range []string{snapshotSourceKeyField, "s AS s_alias"} {
-			if !strings.Contains(args, field+" TAG SEPARATOR "+tagSeparator+" CASESENSITIVE") {
-				t.Errorf("plain=%v: missing provenance/public TAG options: %q", plain, args)
-			}
+		tagOptions := " TAG SEPARATOR " + tagSeparator + " CASESENSITIVE"
+		if !strings.Contains(args, "s AS s_alias"+tagOptions) {
+			t.Errorf("plain=%v: missing public TAG options: %q", plain, args)
+		}
+		if strings.Contains(args, snapshotSourceKeyField) == plain {
+			t.Errorf("plain=%v: unexpected provenance index policy: %q", plain, args)
+		}
+		if column, ok := meta.column(keyField); !ok || column.Indexed == plain {
+			t.Fatalf("plain=%v: unexpected provenance column: %+v", plain, column)
 		}
 		for _, flag := range []string{"INDEXEMPTY", "SORTABLE", "UNF"} {
 			if strings.Contains(args, flag) == plain {

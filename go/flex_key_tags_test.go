@@ -680,11 +680,18 @@ func TestKeyTagMirrorFieldBudget(t *testing.T) {
 			}
 		})
 	}
-	// The imported source key takes one attribute.
-	meta := table(63, 1)
-	meta.SnapshotSourceKey = true
-	if fields, mirrored := indexFields(indexCreateArgs(meta)); fields != flexIndexFieldBudget || len(mirrored) != flexIndexFieldBudget-3-64 {
-		t.Fatalf("with a source key: %d attributes, %d mirrors", fields, len(mirrored))
+	// The imported source key takes one attribute on RAM. Flex reads it
+	// from HASHes and leaves the same mirror budget as a table without it.
+	for _, plain := range []bool{false, true} {
+		meta := table(63, 1)
+		meta.SnapshotSourceKey, meta.PlainIndex = true, plain
+		wantMirrors := flexIndexFieldBudget - 2 - 64
+		if !plain {
+			wantMirrors--
+		}
+		if fields, mirrored := indexFields(indexCreateArgs(meta)); fields != flexIndexFieldBudget || !slices.Equal(mirrored, names(wantMirrors)) {
+			t.Fatalf("with a source key, plain=%v: %d attributes, mirrors %v", plain, fields, mirrored)
+		}
 	}
 	// On RAM only managed tables get mirrors: the others' integer fields need
 	// not hold the driver's canonical decimal text.

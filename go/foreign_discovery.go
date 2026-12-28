@@ -142,9 +142,6 @@ func (s *store) registerReferencedForeign(ctx context.Context, names []string) e
 	if len(names) == 0 || s == nil || !s.snapshots || !s.foreignIndexes || s.foreignDiscovery != foreignDiscoveryReference || s.restrictedReader || s.hasSharedReadView() {
 		return nil
 	}
-	if s.flexEnabled() && s.foreignIndexesMode != "unmanaged" {
-		return flexUnsupported("managed foreign indexes")
-	}
 	source := s.foreignSource()
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
 	sctx, pin, err := s.acquireSnapshot(ctx)

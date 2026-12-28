@@ -99,6 +99,8 @@ README performance coverage and comparison rules are recorded in [AGENTS.md](AGE
   Arrow replace must retain import origin/provenance while replacing public
   schema/data. Joined provenance uses qualified logical fields, with physical row
   IDs kept separate; keep it out of default star/NATURAL public schemas.
+  On Flex, imported source-key provenance is a HASH field without a Search
+  attribute. Exact predicates use that field and preserve binary keys.
   Import source indexes serve capture only. Apply private index policy after
   native conversion, independently of source attributes/encodings and source
   membership; keep IndexColumns working with explicit source indexes.

@@ -1393,7 +1393,9 @@ func TestPackageAPICallerStopAtEveryCommand(t *testing.T) {
 				if err := s.awaitIndexReady(h.ctx, "opsrc_idx"); err != nil {
 					t.Fatal(err)
 				}
-				skipFlexRefusal(t, h.isFlex(), h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringForeignIndexes, "true"), "foreign indexes")
+				if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringForeignIndexes, "true"); err != nil {
+					t.Fatal(err)
+				}
 				h.expectRows("SELECT COUNT(*) FROM redis_foreign.opsrc_idx", "2")
 				c.state = func() string { return tableRows(h, "redis_foreign.opsrc_idx") }
 				c.run = call(func(ctx context.Context) error { return RefreshForeignIndexes(ctx, options) })
