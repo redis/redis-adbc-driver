@@ -9,7 +9,7 @@ from .manifest import install_manifest
 def main():
     parser = argparse.ArgumentParser(description="Redis ADBC installation and diagnostics")
     commands = parser.add_subparsers(dest="command", required=True)
-    doctor = commands.add_parser("doctor", help="Check installation and optionally connect")
+    doctor = commands.add_parser("doctor", help="Check installation and report Redis capabilities when online")
     doctor.add_argument("--uri", help="Redis URI (defaults to REDIS_URI; prefer the environment for credentials)")
     doctor.add_argument("--offline", action="store_true", help="Do not connect, even if REDIS_URI is set")
     doctor.add_argument("--check-manifests", action="store_true", help="Also test redis/rediss manifest discovery (requires a URI)")

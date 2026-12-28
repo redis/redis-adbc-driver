@@ -5,8 +5,9 @@ import importlib.metadata
 import json
 import platform
 import sys
+import textwrap
 
-from . import _driver_path
+from . import _driver_path, connect
 
 # Table ownership mode -> (label, the connection options that mode's users set).
 # Unmanaged discovery is "existing": doctor must not register application indexes.
@@ -37,6 +38,10 @@ def connection_hint(error):
         return "Redis denied a command. Check the ACL permissions in the server requirements guide."
     if any(word in message for word in ("certificate", "tls", "x509")):
         return "TLS failed. Use rediss:// with the correct hostname and trusted CA certificates."
+    if "resp3 is required" in message:
+        return "RESP3 negotiation failed. Check the Redis endpoint and HELLO permissions."
+    if "redis functions initialization failed" in message:
+        return "Redis Functions initialization failed. Check FCALL_RO and, when installing the driver library, FUNCTION LOAD permissions."
     if "flex mode does not support live" in message:
         return "Flex mode does not support live HASH tables. Use managed tables or unmanaged registrations (doctor --mode managed or --mode unmanaged)."
     if "flex" in message:
@@ -54,14 +59,53 @@ def connection_hint(error):
     return "Connection/query failed. Check REDIS_URI, network access, server requirements and ACL permissions."
 
 
+def _connection_options(mode, ca_file):
+    options = {"adbc.redis.read_timeout": "5s", "adbc.redis.write_timeout": "5s", **MODES[mode][1]}
+    if ca_file is not None:
+        options["adbc.redis.tls_ca_file"] = str(ca_file)
+    return options
+
+
+def _capabilities(uri, *, ca_file=None, mode="live"):
+    with connect(uri, db_kwargs=_connection_options(mode, ca_file)) as database:
+        return json.loads(database.get_option("adbc.redis.server_capabilities"))
+
+
+def _report_capabilities(report, uri, **options):
+    from adbc_driver_manager import Error, NotSupportedError
+
+    try:
+        groups = _capabilities(uri, **options)
+    except NotSupportedError:
+        report("UNKNOWN", "Server capability report unavailable. Use a driver library with capability diagnostics.")
+        return
+    except (Error, ValueError) as error:
+        report("UNKNOWN", "Server capability report unavailable. " + connection_hint(error))
+        return
+
+    report("INFO", "Redis capabilities at the target (Cluster API checks sample individual primaries).")
+    report("INFO", "Command discovery checks registration. DENIED means the ACL blocked the check.")
+    labels = {
+        "supported": "SUPPORTED",
+        "missing": "MISSING",
+        "denied": "DENIED",
+        "unknown": "UNKNOWN",
+    }
+    for group in groups:
+        report("INFO", group["name"])
+        for status, label in labels.items():
+            names = [check["name"] for check in group["checks"] if check["status"] == status]
+            if names:
+                for line in textwrap.wrap(", ".join(names), width=76, break_long_words=False, break_on_hyphens=False):
+                    report(label, line)
+
+
 def _query(uri, driver=None, *, ca_file=None, mode="live"):
     from adbc_driver_manager import Error
 
     from . import dbapi
 
-    options = {"adbc.redis.read_timeout": "5s", "adbc.redis.write_timeout": "5s", **MODES[mode][1]}
-    if ca_file is not None:
-        options["adbc.redis.tls_ca_file"] = str(ca_file)
+    options = _connection_options(mode, ca_file)
     if driver is None:
         connection = dbapi.connect(uri, db_kwargs=options)
     else:
@@ -139,6 +183,7 @@ def diagnose(*, uri=None, check_manifests=False, ca_file=None, mode="live", outp
     query_options = {"ca_file": ca_file} if ca_file is not None else {}
     if mode != "live":
         query_options["mode"] = mode
+    _report_capabilities(report, uri, **query_options)
     try:
         details = _query(uri, **query_options)
     except Exception as error:
