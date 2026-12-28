@@ -421,6 +421,14 @@ func TestSQLTagLongValues(t *testing.T) {
 				tagIDs(utf8Values, func(x string) bool { return strings.HasPrefix(x, p) })...)
 		}
 	}
+
+	// An unsafe value can arrive after clean TAG segments already exist.
+	// Equality must still find rows in both the older and newer layouts.
+	h.exec("UPDATE it_tag_long SET s=" + tagQuote(utf8Values[1]) + " WHERE id=4")
+	h.expectRows("SELECT id FROM it_tag_long WHERE s="+tagQuote(utf8Values[1]), "4")
+	h.expectRows("SELECT id FROM it_tag_long WHERE s='LL'", "6")
+	h.exec("CREATE INDEX it_tag_long_safe_rebuild ON it_tag_long (s)")
+	h.expectRows("SELECT id FROM it_tag_long WHERE s="+tagQuote(utf8Values[1]), "4")
 }
 
 // Joins, semi-joins, correlated subqueries and views on string keys, and

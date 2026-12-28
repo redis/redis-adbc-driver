@@ -425,13 +425,14 @@ func (e *executor) pgCatalogTable(ctx context.Context, name string) (*tableMeta,
 // every other table counts the rows its SELECT count(*) reads. For an unmanaged
 // registration those are the SCAN candidates that the application index's
 // singleton INKEYS counts confirm. For a live table they are the HASHes
-// directly under its prefix that its SCAN returns. On RAM, unmanaged, live and
-// other tables keep the index count.
+// directly under its prefix that its SCAN returns. Temporary tables use their
+// visible rows in both modes because their newest index does not represent
+// every visible version. On RAM, other tables keep the index count.
 func (e *executor) statUserTableRows(ctx context.Context, m *tableMeta) (int64, error) {
 	if snapshotRelation(m) {
 		return e.store.snapshotVisibleRows(ctx, m)
 	}
-	if e.store.flexEnabled() {
+	if isTempSchema(m.Schema) || e.store.flexEnabled() {
 		return e.scanRowCount(ctx, m)
 	}
 	n, err := e.store.aggregate(ctx, &aggRequest{index: m.index(), query: "*", rowFilter: m.rowFilter(), groupBy: []any{"GROUPBY", 0, "REDUCE", "COUNT", 0, "AS", "n"}})

@@ -690,7 +690,8 @@ func TestSnapshotParallelAppendConservativeColumnFacts(t *testing.T) {
 	if !strings.ContainsRune(binary, 0) {
 		t.Fatal("fixture has no zero byte")
 	}
-	a, ap, aid := stageParallelAppend(t, h, s, "INSERT INTO t VALUES('"+binary+"',1)")
+	long := strings.Repeat("w", maxTagBytes-1) + "é"
+	a, ap, aid := stageParallelAppend(t, h, s, "INSERT INTO t VALUES("+tagQuote(binary)+",1),("+tagQuote(long)+",2)")
 	b, bp, bid := stageParallelAppend(t, h, s, "INSERT INTO t VALUES('plain','NaN'::DOUBLE PRECISION)")
 	if err := s.publishSnapshot(a, ap, aid); err != nil {
 		t.Fatal(err)
@@ -701,6 +702,8 @@ func TestSnapshotParallelAppendConservativeColumnFacts(t *testing.T) {
 	}
 	bp.release()
 	h.expectRows("SELECT s FROM t WHERE s='"+binary+"'", binary)
+	h.expectRows("SELECT f::BIGINT FROM t WHERE s="+tagQuote(long), "2")
+	h.expectRows("SELECT s FROM t WHERE s='plain'", "plain")
 	h.expectRows("SELECT COUNT(*) FROM t WHERE f='NaN'::DOUBLE PRECISION", "1")
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
@@ -711,7 +714,11 @@ func TestSnapshotParallelAppendConservativeColumnFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta.Columns[0].TagValues != tagsTruncated || !meta.Columns[1].NaNs {
+	wantLevel := tagsTruncated
+	if h.isFlex() {
+		wantLevel = tagsFlexUnsafe
+	}
+	if meta.Columns[0].TagValues != wantLevel || meta.Columns[0].Indexed == h.isFlex() || !meta.Columns[1].NaNs {
 		t.Fatal("lost conservative column facts", meta.Columns)
 	}
 }

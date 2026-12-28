@@ -102,7 +102,7 @@ func (s *store) mergeSnapshotAppend(ctx, original context.Context) (*tableMeta, 
 			return nil, stateErrorf("40001", "append fields changed concurrently")
 		}
 		if tagRank(staged.Columns[i].TagValues) > tagRank(next.Columns[i].TagValues) {
-			next.Columns[i].TagValues = staged.Columns[i].TagValues
+			next.Columns[i].setTagLevel(staged.Columns[i].TagValues)
 		}
 		next.Columns[i].TagsChecked = next.Columns[i].TagsChecked && staged.Columns[i].TagsChecked
 		next.Columns[i].NaNs = next.Columns[i].NaNs || staged.Columns[i].NaNs
@@ -139,6 +139,11 @@ func snapshotAppendSameDefinition(a, b *tableMeta) bool {
 		copy.SnapshotRows, copy.SnapshotSegments, copy.SnapshotOverlay = nil, nil, false
 		copy.Columns = append([]columnMeta(nil), m.Columns...)
 		for i := range copy.Columns {
+			if copy.Columns[i].TagValues == tagsFlexUnsafe {
+				// The fallback is a physical index fact, like the other TAG
+				// levels. The requested SQL definition remains comparable.
+				copy.Columns[i].Indexed = true
+			}
 			copy.Columns[i].TagValues = ""
 			copy.Columns[i].TagsChecked = false
 			copy.Columns[i].NaNs = false

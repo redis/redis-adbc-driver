@@ -69,16 +69,10 @@ func TestSQLStatUserTablesVisibleRows(t *testing.T) {
 	live("0")
 }
 
-// In Flex mode a temporary table's n_live_tup is the rows its count(*) reads.
-// Flex mode refuses the index aggregate, and the view failed there while the
-// catalog listed a temporary table. RAM still counts the documents of the
-// table's index, which holds only its newest segment's rows: that undercount
-// is a separate follow-up, so this test runs in Flex mode only.
-func TestSQLStatUserTablesFlexTempTable(t *testing.T) {
+// Temporary tables can have versions across several private segments. The
+// catalog and SELECT must count the same visible rows on both backends.
+func TestSQLStatUserTablesTempTable(t *testing.T) {
 	h := newSQLHarness(t)
-	if !h.isFlex() {
-		t.Skip("Flex mode only: RAM counts a temporary table's index documents")
-	}
 	h.exec("CREATE TEMP TABLE it_stat_tmp (n INTEGER)")
 	h.exec("INSERT INTO it_stat_tmp VALUES (1), (2), (3)")
 	h.exec("INSERT INTO it_stat_tmp VALUES (4)")
