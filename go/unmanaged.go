@@ -246,11 +246,11 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	choice := chooseAppIndex(indexes, a.cols, a.o.Prefix, a.stats.keys, a.o.Index, false)
 	cl := Checklist{Name: ChecklistSQLInPlace, Title: "SQL, unmanaged live HASHes"}
 	if probe == flexProbePassed {
-		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
+		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN and FT.SEARCH, plus TYPE to check keys INKEYS does not match", "")
 	} else if probe == flexProbeIndexCap {
-		cl.add(CheckWarn, "plain-index Flex probe skipped: Search on disk refused its index (SEARCH_DISK_CREATION), so the shard is at its disk-index cap; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
+		cl.add(CheckWarn, "plain-index Flex probe skipped: Search on disk refused its index (SEARCH_DISK_CREATION), so the shard is at its disk-index cap; source reads also require SCAN and FT.SEARCH, plus TYPE to check keys INKEYS does not match", "")
 	} else if a.c.st.flexEnabled() {
-		cl.add(CheckWarn, "plain-index Flex probe skipped: this user may not create, write and drop its objects under adbc:flex-probe:*; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
+		cl.add(CheckWarn, "plain-index Flex probe skipped: this user may not create, write and drop its objects under adbc:flex-probe:*; source reads also require SCAN and FT.SEARCH, plus TYPE to check keys INKEYS does not match", "")
 	} else {
 		a.c.checkServer(&cl, a.res.Report)
 	}

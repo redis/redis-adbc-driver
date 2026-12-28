@@ -313,8 +313,7 @@ redis-adbc adopt -prefix app:user: -table users -index idx_users \
 Use the normal URI/TLS connection flags. For foreign discovery, set the
 foreign-index and unmanaged-mode database options before Open, or set unmanaged
 mode on the connection before enabling foreign indexes. Managed-copy foreign
-imports remain unsupported on Flex; an enabled Flex connection cannot switch
-foreign discovery to managed mode.
+discovery is also supported on Flex.
 
 For adoption and foreign discovery, the application must supply a ready,
 compatible HASH Search index. The driver never creates, repairs, reindexes or
@@ -329,23 +328,16 @@ In Flex mode `pg_stat_user_tables` counts an unmanaged table's `n_live_tup` with
 the same read as `SELECT count(*)`, so each query of that view scans every
 source key and reads each member HASH.
 
-The exception is a HASH over 8 MiB. Search on Flex can leave such a HASH out of
-`FT.SEARCH ... INKEYS` while still indexing it
-([#796](https://github.com/redis/redis-adbc-driver/issues/796); see
-[Flex](redis-flex.md#unmanaged-application-tables) for what counts toward the
-size). So when INKEYS doesn't match a key, the driver measures it with a bounded
-read-only Redis Function that returns no values: one more pipelined call per such
-key, or more for a HASH with over about 1,000 fields. Keys an index FILTER or
-prefix excludes therefore cost an extra round trip per membership batch. A key
-that is no longer a HASH,
-or a HASH certainly under 8 MiB, stays excluded. Otherwise the statement fails
-with NotImplemented and names the key: a read never silently omits a HASH that
-Search may have missed. Scans fail when they reach such a key; only a single
-`__key = '...'` equality is a direct lookup. A HASH that INKEYS matches is read
-at any size. A legitimately excluded HASH over 8 MiB (for example, one an index
-FILTER rejects) also fails reads that reach it, because the two cases can't be
-told apart. In Flex mode, unmanaged INSERT refuses a row whose HASH would reach
-8 MiB before sending it, so the driver doesn't write a row its reads can't find.
+On Flex, `FT.SEARCH … INKEYS` can miss indexed HASHes below or above 8 MiB
+([MOD-21916](https://redislabs.atlassian.net/browse/MOD-21916)). A zero count
+requires a `TYPE` check. An existing HASH requires a complete, warning-free
+key list from the same index without INKEYS. This preserves the index's
+FILTER and prefixes. A miss returns an error if the driver cannot verify the
+list of fewer than 4,096 results against the reported total and a separate
+match-all count. Duplicate document keys are counted once for SQL membership. A positive INKEYS match still needs no fallback.
+
+Flex unmanaged INSERT retains the write-side 8 MiB guard and refuses an
+oversized row before sending it.
 UPDATE likewise refuses a change that would grow a HASH to 8 MiB or more: a
 read-only check of every changed row runs before any row is written, and each
 row's update checks again atomically, so a concurrent application write can
@@ -357,12 +349,11 @@ NotImplemented, because one atomic call can't measure it. An application write
 can still take a HASH over 8 MiB.
 
 Enumeration requires SCAN permission; reads also require FT.INFO, FT.SEARCH and
-HASH read permissions, and FCALL_RO with TYPE, HLEN, HSCAN and HSTRLEN for keys
-INKEYS doesn't match. Flex mode's normal temporary capability-probe
+HASH read permissions, plus TYPE for keys INKEYS doesn't match. Flex mode's normal temporary capability-probe
 permissions also apply. Membership checks use pipelines of at most 128 singleton
 queries, with a 1 MiB request target and a 64 MiB single-key ceiling. Each query
-returns a count, so data enumeration does not depend on Search result caps,
-aggregate cursors, sortable fields or numeric driver row IDs. Deduplication
+returns a count. The miss fallback is bounded by Search's ability to return
+the complete key list in one reply. Deduplication
 retains one entry per observed key: memory grows with source key count. Sorting
 and SQL evaluation run in the client; no performance parity or constant-memory
 claim is made. Source ACLs, native encodings, TTLs, non-replayable writes and

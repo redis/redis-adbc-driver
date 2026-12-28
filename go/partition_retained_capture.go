@@ -273,6 +273,18 @@ func (c *retainedCapture) members(ctx context.Context, meta *tableMeta, keys []s
 	if !meta.AppIndex && !meta.Foreign {
 		return keys, nil
 	}
+	if c.store.flexEnabled() {
+		var members []string
+		for first := 0; first < len(keys); first += 128 {
+			batch := keys[first:min(first+128, len(keys))]
+			matched, err := c.store.flexUnmanagedMembers(ctx, meta, batch)
+			if err != nil {
+				return nil, err
+			}
+			members = append(members, matched...)
+		}
+		return members, nil
+	}
 	node, err := c.store.search(ctx, meta.index())
 	if err != nil {
 		return nil, err
@@ -283,7 +295,6 @@ func (c *retainedCapture) members(ctx context.Context, meta *tableMeta, keys []s
 	}
 	var members []string
 	for first := 0; first < len(keys); first += 128 {
-		var misses []string
 		batch := keys[first:min(first+128, len(keys))]
 		pipe := source.Pipeline()
 		commands := make([]*goredis.Cmd, len(batch))
@@ -306,19 +317,12 @@ func (c *retainedCapture) members(ctx context.Context, meta *tableMeta, keys []s
 				return nil, err
 			}
 			if count == 0 {
-				misses = append(misses, batch[i])
 				continue
 			}
 			if count != 1 {
 				return nil, errorf(adbc.StatusInvalidData, "invalid retained source membership count")
 			}
 			members = append(members, batch[i])
-		}
-		// Search on Flex INKEYS can miss a HASH over 8 MiB (see flexInkeysMisses).
-		if c.store.flexEnabled() {
-			if err := c.store.flexInkeysMisses(ctx, misses); err != nil {
-				return nil, err
-			}
 		}
 	}
 	return members, nil

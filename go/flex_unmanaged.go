@@ -205,6 +205,9 @@ func (d *flexUnmanagedScan) checkIndex(ctx context.Context) error {
 }
 
 func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys []string) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
 	node, err := s.search(ctx, meta.index())
 	if err != nil {
 		return nil, err
@@ -247,12 +250,10 @@ func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys 
 			return nil, errorf(adbc.StatusIO, "invalid Flex unmanaged singleton membership count")
 		}
 	}
-	// On Search on Flex, a count of 0 is not proof of non-membership for a HASH
-	// over 8 MiB. Unmanaged partitions also use this check in default mode.
-	if s.flexEnabled() {
-		if err := s.flexInkeysMisses(ctx, misses); err != nil {
-			return nil, err
-		}
+	// Unmanaged partitions also use this check in RAM mode, where a zero
+	// INKEYS count is sufficient.
+	if !s.flexEnabled() || len(misses) == 0 {
+		return members, nil
 	}
-	return members, nil
+	return s.resolveFlexInkeysMisses(ctx, node, meta.index(), members, misses)
 }

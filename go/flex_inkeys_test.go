@@ -14,27 +14,44 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// flexInkeysHook answers pipelined FT.SEARCH INKEYS counts and HASH size
-// calls from maps keyed by source key. A size entry holds one reply per round.
+// flexInkeysHook supplies singleton counts, source types and match-all proofs.
 type flexInkeysHook struct {
 	t        *testing.T
 	inkeys   map[string]int64
-	sizes    map[string][]any
+	types    map[string]any
+	proof    any
+	proofs   int
+	count    int64
 	checks   map[string]any // UPDATE size check replies
 	failExec error
-	rounds   [][][]any // size-call arguments per pipeline
-	checked  [][]any   // UPDATE size check arguments
+	typed    []string
+	checked  [][]any // UPDATE size check arguments
 }
 
 func (*flexInkeysHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
 func (h *flexInkeysHook) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
 	return func(_ context.Context, cmd goredis.Cmder) error {
-		return fmt.Errorf("unexpected command %v", cmd.Args())
+		query, ok := cmd.(onceCmd)
+		if ok && slices.Equal(query.Args(), []any{"FT.SEARCH", "app_idx", "*", "LIMIT", 0, 0, "TIMEOUT", 0, "DIALECT", 2}) {
+			query.SetVal([]any{h.count})
+			return nil
+		}
+		want := []any{"FT.SEARCH", "app_idx", "*", "NOCONTENT", "LIMIT", 0, int(h.count) + 1, "TIMEOUT", 0, "DIALECT", 2}
+		if !ok || !slices.Equal(query.Args(), want) || h.proof == nil {
+			h.t.Fatalf("unexpected membership proof %v", cmd.Args())
+		}
+		h.proofs++
+		if err, ok := h.proof.(error); ok {
+			query.SetErr(err)
+			return err
+		}
+		query.SetVal(h.proof)
+		return nil
 	}
 }
+
 func (h *flexInkeysHook) ProcessPipelineHook(goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
 	return func(_ context.Context, cmds []goredis.Cmder) error {
-		var sizes [][]any
 		var first error
 		for _, cmder := range cmds {
 			var cmd *goredis.Cmd
@@ -59,13 +76,13 @@ func (h *flexInkeysHook) ProcessPipelineHook(goredis.ProcessPipelineHook) goredi
 					h.t.Fatalf("unexpected membership check %v", args)
 				}
 				reply = map[any]any{"attributes": []any{}, "format": "STRING", "results": []any{}, "total_results": n, "warning": []any{}}
-			case args[0] == "FCALL_RO" && args[1] == flexHashSizeScript.Name():
-				sizes = append(sizes, args)
-				key := args[3].(string)
-				if len(h.sizes[key]) == 0 {
-					h.t.Fatalf("unexpected size check %v", args[2:])
+			case args[0] == "TYPE":
+				key := args[1].(string)
+				h.typed = append(h.typed, key)
+				var ok bool
+				if reply, ok = h.types[key]; !ok {
+					h.t.Fatalf("unexpected TYPE %v", args)
 				}
-				reply, h.sizes[key] = h.sizes[key][0], h.sizes[key][1:]
 			case args[0] == "FCALL_RO" && args[1] == flexKeyRowCheckScript.Name():
 				h.checked = append(h.checked, args)
 				var ok bool
@@ -82,9 +99,6 @@ func (h *flexInkeysHook) ProcessPipelineHook(goredis.ProcessPipelineHook) goredi
 			}
 			cmd.SetVal(reply)
 		}
-		if sizes != nil {
-			h.rounds = append(h.rounds, sizes)
-		}
 		return firstError(first, h.failExec)
 	}
 }
@@ -96,10 +110,10 @@ func firstError(a, b error) error {
 	return b
 }
 
-func flexInkeysStore(t *testing.T, flex bool, inkeys map[string]int64, sizes map[string][]any) (*store, *flexInkeysHook) {
+func flexInkeysStore(t *testing.T, flex bool, inkeys map[string]int64, types map[string]any) (*store, *flexInkeysHook) {
 	t.Helper()
 	client := goredis.NewClient(&goredis.Options{Addr: "unused.invalid:1", MaxRetries: -1})
-	hook := &flexInkeysHook{t: t, inkeys: inkeys, sizes: sizes}
+	hook := &flexInkeysHook{t: t, inkeys: inkeys, types: types}
 	client.AddHook(hook)
 	t.Cleanup(func() { _ = client.Close() })
 	return &store{client: client, flex: flex}, hook
@@ -107,112 +121,77 @@ func flexInkeysStore(t *testing.T, flex bool, inkeys map[string]int64, sizes map
 
 var flexInkeysMeta = &tableMeta{Schema: "public", Name: "app", KeyPrefix: "app:", IndexName: "app_idx", Adopted: true, KeyRows: true, AppIndex: true, Unmanaged: true, UnmanagedPrefixes: []string{"app:"}}
 
-// A key INKEYS doesn't match is a non-member only after a direct, complete
-// size reply proves it is no longer a HASH or is certainly under 8 MiB (#796).
-func TestFlexInkeysMissesMeasureNonMembers(t *testing.T) {
-	s, hook := flexInkeysStore(t, true,
-		map[string]int64{"app:a": 1, "app:b": 0, "app:c": 0, "app:d": 0},
-		map[string][]any{
-			"app:b": {[]any{int64(0)}},
-			"app:c": {[]any{int64(1), "0", int64(100)}},
-			"app:d": {[]any{int64(1), "9", int64(5000)}, []any{int64(1), "0", int64(6000)}},
-		})
-	members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:a", "app:b", "app:c", "app:d"})
-	if err != nil || !slices.Equal(members, []string{"app:a"}) {
-		t.Fatalf("members %v, %v; want [app:a]", members, err)
-	}
-	if len(hook.rounds) != 2 || len(hook.rounds[0]) != 3 || len(hook.rounds[1]) != 1 {
-		t.Fatalf("size rounds %v; want three keys, then app:d alone", hook.rounds)
-	}
-	want := []any{"FCALL_RO", flexHashSizeScript.Name(), int64(1), "app:b", "0", int64(0), int64(flexInkeysHashBytes), int64(flexHashSizeBudget)}
-	if got := hook.rounds[0][0]; fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("first size call %v, want %v", got, want)
-	}
-	if got := hook.rounds[1][0]; fmt.Sprint(got[3:6]) != fmt.Sprint([]any{"app:d", "9", int64(5000)}) {
-		t.Fatalf("continuation %v does not resume app:d at cursor 9 with 5000 bytes", got)
+func TestFlexInkeysMissesUseApplicationIndex(t *testing.T) {
+	binaryKey := "app:" + string([]byte{0xff, 0})
+	keys := []string{"app:hit", binaryKey, "app:filtered", "app:gone", "app:string"}
+	counts := map[string]int64{"app:hit": 1, binaryKey: 0, "app:filtered": 0, "app:gone": 0, "app:string": 0}
+	types := map[string]any{binaryKey: "hash", "app:filtered": "hash", "app:gone": "none", "app:string": "string"}
+	for _, retained := range []bool{false, true} {
+		s, hook := flexInkeysStore(t, true, counts, types)
+		hook.count = 3
+		hook.proof = []any{int64(3), "app:hit", binaryKey, binaryKey}
+		read := s.flexUnmanagedMembers
+		if retained {
+			read = (&retainedCapture{store: s}).members
+		}
+		members, err := read(context.Background(), flexInkeysMeta, keys)
+		if err != nil || !slices.Equal(members, []string{"app:hit", binaryKey}) ||
+			!slices.Equal(hook.typed, keys[1:]) || hook.proofs != 1 {
+			t.Fatalf("retained=%v: members %q, types %q, proofs %d, err %v", retained, members, hook.typed, hook.proofs, err)
+		}
 	}
 }
 
-func TestFlexInkeysMissesFailLargeHashes(t *testing.T) {
-	key := "app:" + string([]byte{0xff, 0})
-	s, _ := flexInkeysStore(t, true, map[string]int64{"app:a": 1, key: 0}, map[string][]any{key: {[]any{int64(2)}}})
-	members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:a", key})
-	var ae adbc.Error
-	if members != nil || err == nil || !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented ||
-		!strings.Contains(err.Error(), fmt.Sprintf("%q", key)) || !strings.Contains(err.Error(), "over 8 MiB") {
-		t.Fatalf("got %v, %v; want the Flex limit error naming %q", members, err, key)
-	}
-}
-
-// Errors, refusals and malformed replies never let a key be omitted.
-func TestFlexInkeysMissesRequireDirectReplies(t *testing.T) {
-	for name, reply := range map[string]any{
-		"refusal":       errors.New("NOPERM this user has no permissions to run the 'hscan' command"),
-		"nil":           goredis.Nil,
-		"empty":         []any{},
-		"state":         []any{int64(3)},
-		"short":         []any{int64(1), "0"},
-		"cursor":        []any{int64(1), "x", int64(5)},
-		"negative":      []any{int64(1), "0", int64(-1)},
-		"limit":         []any{int64(1), "0", int64(flexInkeysHashBytes)},
-		"bytes type":    []any{int64(1), "0", "5"},
-		"padded":        []any{int64(0), int64(0)},
-		"non-array":     "OK",
-		"large padded":  []any{int64(2), "0"},
-		"string status": []any{"1", "0", int64(5)},
+func TestFlexInkeysMissesRequireCompleteProof(t *testing.T) {
+	for name, proof := range map[string]any{
+		"refusal":   errors.New("NOPERM search denied"),
+		"nil":       goredis.Nil,
+		"truncated": []any{int64(2), "app:other"},
+		"changed":   []any{int64(1), "app:other"},
+		"cap":       []any{int64(flexInkeysProofLimit), "app:other"},
+		"empty key": []any{int64(2), "app:other", ""},
+		"malformed": []any{int64(1), int64(42)},
+		"warning":   map[any]any{"total_results": int64(0), "results": []any{}, "warning": []any{"partial"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, _ := flexInkeysStore(t, true, map[string]int64{"app:b": 0}, map[string][]any{"app:b": {reply}})
-			if members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:b"}); err == nil {
-				t.Fatalf("reply %v omitted app:b (members %v)", reply, members)
+			s, hook := flexInkeysStore(t, true, map[string]int64{"app:hit": 1, "app:miss": 0}, map[string]any{"app:miss": "hash"})
+			hook.count = 2
+			hook.proof = proof
+			members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:hit", "app:miss"})
+			if members != nil || err == nil || hook.proofs != 1 {
+				t.Fatalf("proof %v returned members %v and error %v", proof, members, err)
 			}
 		})
 	}
-	// A continuation may not report fewer bytes than it was given.
-	s, _ := flexInkeysStore(t, true, map[string]int64{"app:b": 0}, map[string][]any{"app:b": {[]any{int64(1), "7", int64(500)}, []any{int64(1), "0", int64(499)}}})
-	if _, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:b"}); err == nil {
-		t.Fatal("decreasing continuation omitted app:b")
+	s, hook := flexInkeysStore(t, true, map[string]int64{"app:miss": 0}, map[string]any{"app:miss": "hash"})
+	hook.count = flexInkeysProofLimit
+	if members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:miss"}); err == nil || members != nil || hook.proofs != 0 {
+		t.Fatalf("over-budget index returned members %v and error %v", members, err)
 	}
-	// Direct replies with an unaccounted outer pipeline error still fail.
-	s, hook := flexInkeysStore(t, true, map[string]int64{"app:b": 0}, map[string][]any{"app:b": {[]any{int64(1), "0", int64(5)}}})
-	hook.failExec = errors.New("connection reset")
-	if _, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:b"}); err == nil {
-		t.Fatal("outer pipeline error omitted app:b")
+}
+
+func TestFlexInkeysMissesRequireDirectTypeReplies(t *testing.T) {
+	for _, reply := range []any{goredis.Nil, int64(42), "", errors.New("NOPERM TYPE denied")} {
+		s, hook := flexInkeysStore(t, true, map[string]int64{"app:miss": 0}, map[string]any{"app:miss": reply})
+		if members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:miss"}); err == nil || members != nil || hook.proofs != 0 {
+			t.Fatalf("TYPE %v returned members %v and error %v", reply, members, err)
+		}
 	}
-	// Cancellation stops before another round.
+	s, hook := flexInkeysStore(t, true, nil, nil)
 	ctx, cancel := context.WithCancel(context.Background())
-	s, hook = flexInkeysStore(t, true, nil, map[string][]any{"app:b": {[]any{int64(1), "7", int64(5)}}})
 	cancel()
-	if err := s.flexInkeysMisses(ctx, []string{"app:b"}); err == nil || len(hook.rounds) != 0 {
-		t.Fatalf("cancelled check: %v after %d rounds", err, len(hook.rounds))
+	if _, err := s.resolveFlexInkeysMisses(ctx, searchConn{s.client}, "app_idx", nil, []string{"app:miss"}); err == nil || len(hook.typed) != 0 {
+		t.Fatalf("cancelled check: %v after %v", err, hook.typed)
 	}
 }
 
-// INKEYS is reliable on RAM: default mode, including unmanaged partitions,
-// keeps treating a count of 0 as non-membership without a size check.
-func TestFlexInkeysMissesOnlyInFlexMode(t *testing.T) {
-	s, hook := flexInkeysStore(t, false, map[string]int64{"app:a": 1, "app:b": 0}, nil)
-	members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:a", "app:b"})
-	if err != nil || !slices.Equal(members, []string{"app:a"}) || len(hook.rounds) != 0 {
-		t.Fatalf("default mode: %v, %v after %d size rounds", members, err, len(hook.rounds))
-	}
-}
-
-// Retained capture gates application-index and foreign sources with the same
-// singleton INKEYS count, so Flex mode measures its non-members too.
-func TestFlexRetainedCaptureMembersMeasureNonMembers(t *testing.T) {
-	keys := []string{"app:a", "app:b"}
-	s, _ := flexInkeysStore(t, true, map[string]int64{"app:a": 1, "app:b": 0}, map[string][]any{"app:b": {[]any{int64(2)}}})
-	if members, err := (&retainedCapture{store: s}).members(context.Background(), flexInkeysMeta, keys); err == nil || !strings.Contains(err.Error(), "over 8 MiB") {
-		t.Fatalf("Flex retained capture: %v, %v; want the Flex limit error", members, err)
-	}
-	s, _ = flexInkeysStore(t, true, map[string]int64{"app:a": 1, "app:b": 0}, map[string][]any{"app:b": {[]any{int64(1), "0", int64(64)}}})
-	if members, err := (&retainedCapture{store: s}).members(context.Background(), flexInkeysMeta, keys); err != nil || !slices.Equal(members, []string{"app:a"}) {
-		t.Fatalf("Flex retained capture of a small non-member: %v, %v", members, err)
-	}
-	s, hook := flexInkeysStore(t, false, map[string]int64{"app:a": 1, "app:b": 0}, nil)
-	if members, err := (&retainedCapture{store: s}).members(context.Background(), flexInkeysMeta, keys); err != nil || !slices.Equal(members, []string{"app:a"}) || len(hook.rounds) != 0 {
-		t.Fatalf("default-mode retained capture: %v, %v after %d size rounds", members, err, len(hook.rounds))
+func TestFlexInkeysAbsentKeysNeedNoProof(t *testing.T) {
+	for _, flex := range []bool{false, true} {
+		s, hook := flexInkeysStore(t, flex, map[string]int64{"app:hit": 1, "app:gone": 0}, map[string]any{"app:gone": "none"})
+		members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:hit", "app:gone"})
+		if err != nil || !slices.Equal(members, []string{"app:hit"}) || hook.proofs != 0 || (len(hook.typed) > 0) != flex {
+			t.Fatalf("flex=%v: members %v, types %v, proofs %d, err %v", flex, members, hook.typed, hook.proofs, err)
+		}
 	}
 }
 
