@@ -17,10 +17,6 @@ type unmanagedPointNativeReads struct {
 	mu       sync.Mutex
 	commands []string
 	fields   [][]any
-	// flex skips the command assertions: Flex mode keeps its SCAN and
-	// INKEYS reads for known keys (see newUnmanagedPointRead), which fetch
-	// complete HASHes. The values read are checked in both modes.
-	flex bool
 }
 
 func (*unmanagedPointNativeReads) DialHook(next goredis.DialHook) goredis.DialHook { return next }
@@ -49,9 +45,6 @@ func (h *unmanagedPointNativeReads) reset() {
 }
 func (h *unmanagedPointNativeReads) assert(t *testing.T, want ...string) {
 	t.Helper()
-	if h.flex {
-		return
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.commands) != len(want) {
@@ -75,7 +68,8 @@ func TestUnmanagedPointReadSelectedFieldsSoftware(t *testing.T) {
 	if err := raw.HSet(h.ctx, "app:seed", "n", "9007199254740993", "extra", wide, "unregistered", wide).Err(); err != nil {
 		t.Fatal(err)
 	}
-	observer := &unmanagedPointNativeReads{flex: h.isFlex()}
+	observer := &unmanagedPointNativeReads{}
+	flex := h.isFlex()
 	ctx, _ := statisticsHookedTransport(t, h, observer)
 	for _, stream := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stream=%v", stream), func(t *testing.T) {
@@ -150,13 +144,21 @@ func TestUnmanagedPointReadSelectedFieldsSoftware(t *testing.T) {
 			observer.assert(t, "hmget", "hgetall")
 			observer.reset()
 			read("app:missing", nil)
-			observer.assert(t, "hmget", "hgetall")
+			if flex {
+				observer.assert(t) // Search membership rejected the key before any fetch.
+			} else {
+				observer.assert(t, "hmget", "hgetall")
+			}
 			if err := raw.Set(h.ctx, "app:wrong", "not a HASH", 0).Err(); err != nil {
 				t.Fatal(err)
 			}
 			observer.reset()
 			read("app:wrong", nil)
-			observer.assert(t, "hmget")
+			if flex {
+				observer.assert(t)
+			} else {
+				observer.assert(t, "hmget")
+			}
 		})
 	}
 	if got := raw.HGet(h.ctx, "app:seed", "extra").Val(); got != wide {
@@ -181,7 +183,7 @@ func TestUnmanagedPointDMLReturningDependenciesSoftware(t *testing.T) {
 				t.Fatal(err)
 			}
 			root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
-			observer := &unmanagedPointNativeReads{flex: h.isFlex()}
+			observer := &unmanagedPointNativeReads{}
 			ctx, _ := statisticsHookedTransport(t, h, observer)
 			returning := func(query string, want int64) {
 				t.Helper()
@@ -222,9 +224,6 @@ func TestUnmanagedPointDMLReturningDependenciesSoftware(t *testing.T) {
 				}
 				if err := reader.Err(); err != nil || count != 1 {
 					t.Fatal("incomplete RETURNING result", count, err)
-				}
-				if observer.flex {
-					return
 				}
 				observer.mu.Lock()
 				defer observer.mu.Unlock()

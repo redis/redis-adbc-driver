@@ -153,7 +153,7 @@ func TestUnmanagedPointReadEligibility(t *testing.T) {
 			case "missing-value-markers":
 				meta.Columns[0].MissingThrough = 1
 			}
-			if got := newUnmanagedPointRead(s, meta, map[string]bool{"big": true}); (got != nil) != (mode == "eligible") {
+			if got := newUnmanagedPointRead(s, meta, map[string]bool{"big": true}); (got != nil) != (mode == "eligible" || mode == "flex") {
 				t.Fatal("point eligibility changed", mode, got)
 			}
 		})

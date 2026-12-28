@@ -4,8 +4,8 @@ package redis
 
 // An adopted known-key lookup has already passed the ordinary planner's prefix
 // and nested-key rules. Reuse the exact live projection reader instead of
-// transferring every application HASH field. Foreign/filter membership and
-// Flex lookups retain their existing Search/SCAN paths; this helper never
+// transferring every application HASH field. On Flex the caller uses this
+// reader only after the existing Search membership check. This helper never
 // establishes membership or replaces catalog/index/lease validation.
 //
 // The reader includes every selected/residual/hidden field in need. Its existing
@@ -13,7 +13,7 @@ package redis
 // missing HASH without combining observations, and preserves native ACL and
 // unknown-reply behavior. Reader state belongs only to this scan.
 func newUnmanagedPointRead(s *store, meta *tableMeta, need map[string]bool) *unmanagedProjectionRead {
-	if s == nil || meta == nil || !meta.Unmanaged || !meta.KeyRows || meta.Foreign || meta.UnmanagedForeign || s.flexEnabled() {
+	if s == nil || meta == nil || !meta.Unmanaged || !meta.KeyRows || meta.Foreign || meta.UnmanagedForeign {
 		return nil
 	}
 	return newUnmanagedProjectionRead(s, meta, need)

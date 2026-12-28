@@ -1066,6 +1066,9 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		it, _, _ := e.newScanIter(ctx, req, params)
 		it.flexUnmanaged = &flexUnmanagedScan{store: e.store, meta: req.meta, direct: req.where.keys != nil, pending: req.where.keys, seen: map[string]bool{}}
 		it.flexUnmanaged.partition = req.unmanagedPartition
+		if it.flexUnmanaged.direct && req.unmanagedPartition == nil {
+			it.flexUnmanaged.pointRead = newUnmanagedPointRead(e.store, req.meta, it.need)
+		}
 		return it, nil
 	}
 	// Keep the optional anti filter on this scan's binding context. The
