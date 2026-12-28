@@ -372,8 +372,9 @@ func TestSnapshotForeignImportBeyondCaptureQuota(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("source index readiness: docs=%d want=100001 indexing=%t failures=%d: %v", sourceInfo.numDocs, sourceInfo.indexing, sourceInfo.failures, err)
 	}
-	// Flex mode refuses foreign indexes: assert that, and skip the rest.
-	skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
+	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
+		t.Fatal(err)
+	}
 	h.expectRows("SELECT COUNT(*),MIN(n),MAX(n) FROM redis_foreign.large_foreign_source", "100001|1|100001")
 	if raw.HGet(h.ctx, prefix+"100001", "n").Val() != "100001" {
 		t.Fatal("import changed application source")
@@ -417,8 +418,9 @@ func TestSnapshotForeignCaptureOverlappingPrefixes(t *testing.T) {
 		r, err := raw.Do(h.ctx, "FT.INFO", "overlap_source").Result()
 		return err == nil && indexInfoOf(r).numDocs == 2 && !indexInfoOf(r).indexing
 	})
-	// Flex mode refuses foreign indexes: assert that, and skip the rest.
-	skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
+	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
+		t.Fatal(err)
+	}
 	h.expectRows("SELECT __key,n FROM redis_foreign.overlap_source ORDER BY n", "app:prefixes:a|1", "app:prefixes:sub:b|2")
 }
 

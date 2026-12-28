@@ -90,8 +90,9 @@ func TestSnapshotExternalCopyCompatibility(t *testing.T) {
 	if err := raw.Do(h.ctx, "FT.CREATE", "app_index", "ON", "HASH", "PREFIX", 1, "app:", "SCHEMA", "v", "NUMERIC").Err(); err != nil {
 		t.Fatal(err)
 	}
-	// Flex mode refuses foreign indexes: assert that, and skip the rest.
-	skipFlexRefusal(t, h.isFlex(), h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringForeignIndexes, "true"), "foreign indexes")
+	if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringForeignIndexes, "true"); err != nil {
+		t.Fatal(err)
+	}
 	h.expectRows("SELECT v FROM redis_foreign.app_index ORDER BY v", "20", "99")
 	h.expectRows("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='redis_foreign' AND table_name='app_index' AND key_prefix LIKE '%~redis_foreign:{meta}:snapshot:17:rows:%'", "1")
 	if err := raw.HSet(h.ctx, "app:2", "v", "77").Err(); err != nil {

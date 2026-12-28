@@ -216,9 +216,6 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		if err != nil {
 			return err
 		}
-		if c.store.flexEnabled() && c.store.foreignIndexes && mode != "unmanaged" {
-			return flexUnsupported("managed foreign indexes")
-		}
 		c.store.foreignIndexesMode = mode
 		return nil
 	case OptionStringForeignIndexesDiscovery:
@@ -271,9 +268,6 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 	case OptionStringForeignIndexes:
 		if c.store.hasSharedReadView() {
 			return sharedSnapshotUnsupported()
-		}
-		if c.store.flexEnabled() && value == "true" && c.store.foreignIndexesMode != "unmanaged" {
-			return flexUnsupported("foreign indexes")
 		}
 		v, err := parseForeignIndexes(value)
 		if err != nil {

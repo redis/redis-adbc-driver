@@ -85,8 +85,18 @@ func TestManagedForeignImportNativeIndexPolicy(t *testing.T) {
 	f := newHashFixture(t, "it:foreign-policy:")
 	f.hset(f.prefix+"1", "flag", "YES", "n", "1", "city", "Rome")
 	const index = "it_foreign_policy_source"
+	if err := connStore(t, f.h).removeSnapshotForeign(f.h.ctx, index); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := connStore(t, f.h).removeSnapshotForeign(f.h.ctx, index); err != nil {
+			t.Error(err)
+		}
+	})
 	f.appIndex(index, "SCHEMA", "flag", "TAG", "n", "NUMERIC", "city", "TAG")
-	skipFlexRefusal(t, f.h.isFlex(), f.h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
+	if err := f.h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
+		t.Fatal(err)
+	}
 	indexes, _ := f.h.query("SELECT index_name FROM information_schema.tables WHERE table_schema='redis_foreign' AND table_name='" + index + "'")
 	if len(indexes) != 1 || indexes[0] == index {
 		t.Fatal("foreign copy has no private index")

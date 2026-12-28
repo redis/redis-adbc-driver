@@ -314,3 +314,69 @@ func TestFlexKeyRowUpdateSizeCheck(t *testing.T) {
 		t.Fatal("update made a missing HASH")
 	}
 }
+
+// A failed Flex membership proof must never replace an earlier managed copy
+// with a partial refresh. Use Search's reported membership to also exercise
+// successful capture on builds that fix the INKEYS limitation.
+func TestFlexManagedForeignRefreshLargeHash(t *testing.T) {
+	if os.Getenv("REDIS_SNAPSHOT_FLEX") != "true" {
+		t.Skip("requires a disposable Redis Software Flex database")
+	}
+	h, raw, _ := newSnapshotHarnessMode(t, false, false)
+	const index = "foreign_large"
+	const key = "app:foreign:2"
+	if err := raw.Do(h.ctx, "FT.CREATE", index, "ON", "HASH", "PREFIX", 1, "app:foreign:", "SCHEMA", "n", "NUMERIC").Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.HSet(h.ctx, "app:foreign:1", "n", 1, "blob", "small").Err(); err != nil {
+		t.Fatal(err)
+	}
+	source := &store{client: raw, flex: true}
+	waitForCount := func(want int64) {
+		t.Helper()
+		waitFor(t, "foreign source indexed", func() bool {
+			n, err := source.countMatches(h.ctx, index, "*")
+			return err == nil && n == want
+		})
+	}
+	waitForCount(1)
+	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
+		t.Fatal(err)
+	}
+	h.expectRows("SELECT n FROM redis_foreign."+index, "1")
+	if err := raw.HSet(h.ctx, key, "n", 2, "blob", strings.Repeat("x", 9<<20)).Err(); err != nil {
+		t.Fatal(err)
+	}
+	waitForCount(2)
+	reply, err := raw.Do(h.ctx, "FT.SEARCH", index, "*", "INKEYS", 1, key, "LIMIT", 0, 0, "DIALECT", 2).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, err := parseSearchCount(reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
+	err = h.setConnOption(OptionStringForeignIndexesRefresh, "true")
+	switch count {
+	case 0:
+		if err == nil || !strings.Contains(err.Error(), "Search on Flex FT.SEARCH INKEYS can miss") {
+			t.Fatalf("large HASH with uncertain membership: %v", err)
+		}
+		if current := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val(); current != root {
+			t.Fatal("incomplete refresh published a new generation")
+		}
+		h.expectRows("SELECT n FROM redis_foreign."+index, "1")
+	case 1:
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.expectRows("SELECT n FROM redis_foreign."+index+" ORDER BY n", "1", "2")
+	default:
+		t.Fatalf("unexpected source membership count %d", count)
+	}
+	if n, err := raw.HStrLen(h.ctx, key, "blob").Result(); err != nil || n != 9<<20 {
+		t.Fatalf("refresh changed source HASH: size=%d err=%v", n, err)
+	}
+	waitForCount(2)
+}

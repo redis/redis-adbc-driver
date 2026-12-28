@@ -52,13 +52,25 @@ func TestAdoptTextEncoding(t *testing.T) {
 func TestSQLForeignIndexDiscovery(t *testing.T) {
 	f := newHashFixture(t, "it:foreign:")
 	h := f.h
+	for _, index := range []string{"it_foreign_idx", "it_foreign_idx2"} {
+		if err := connStore(t, h).removeSnapshotForeign(h.ctx, index); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := connStore(t, h).removeSnapshotForeign(h.ctx, index); err != nil {
+				t.Error(err)
+			}
+		})
+	}
 	f.hset(f.prefix+"alice", "name", "Alice", "active", "yes", "n", 2)
 	f.hset(f.prefix+"bob", "name", "Bob", "active", "no", "n", 1)
 	f.hset(f.prefix+"bob:extra", "name", "Nested", "active", "yes", "n", 3)
 	f.appIndex("it_foreign_idx", "FILTER", "@n > 1", "SCHEMA", "name", "TEXT", "active", "TAG", "n", "NUMERIC")
 	f.appIndex("it_foreign_idx2", "SCHEMA", "name", "TEXT", "n", "NUMERIC")
 	h.expectError(`SELECT * FROM redis_foreign.it_foreign_idx`, "does not exist")
-	skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
+	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
+		t.Fatal(err)
+	}
 	h.expectRows(`SELECT name,active FROM redis_foreign.it_foreign_idx ORDER BY n`, "Alice|true", "Nested|true")
 	h.expectRows(`SELECT COUNT(*) FROM redis_foreign.it_foreign_idx WHERE __key='it:foreign:bob'`, "0")
 	h.expectRows(`SELECT table_name FROM information_schema.tables WHERE table_schema='redis_foreign' AND table_name='it_foreign_idx'`, "it_foreign_idx")

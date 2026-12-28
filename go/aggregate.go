@@ -136,7 +136,7 @@ func (s *store) countMatches(ctx context.Context, index, query string) (int64, e
 	if err != nil {
 		return 0, wrapRedis(err, "FT.SEARCH failed")
 	}
-	if s.snapshots && snapshotReplyWarning(reply) {
+	if (s.snapshots || s.flexEnabled()) && snapshotReplyWarning(reply) {
 		return 0, errorf(adbc.StatusIO, "snapshot search returned a partial-result warning")
 	}
 	return parseSearchCount(reply)

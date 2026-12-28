@@ -356,7 +356,7 @@ func (t *tableMeta) column(name string) (columnMeta, bool) {
 	case t.KeyRows && (name == keyField):
 		return columnMeta{Name: keyField, Type: typeString}, true
 	case t.SnapshotSourceKey && name == keyField:
-		return snapshotSourceKeyColumn(), true
+		return t.snapshotSourceKeyColumn(), true
 	case !t.KeyRows && (name == rowIDField):
 		return columnMeta{Name: rowIDField, Type: typeInt64, Indexed: true}, true
 	}
@@ -1466,10 +1466,8 @@ func indexCreateArgs(meta *tableMeta) []any {
 	if snapshotDataID(meta.prefix()) != "" {
 		args = append(args, snapshotDeletedField, "NUMERIC")
 	}
-	if meta.SnapshotSourceKey {
-		column := snapshotSourceKeyColumn()
-		column.PlainIndex = meta.PlainIndex
-		args = append(args, indexAttrArgs(column)...)
+	if meta.SnapshotSourceKey && !meta.PlainIndex {
+		args = append(args, indexAttrArgs(meta.snapshotSourceKeyColumn())...)
 	}
 	mirrors := keyTagMirrorBudget(meta)
 	for _, c := range meta.Columns {
@@ -1504,7 +1502,7 @@ func keyTagMirrorBudget(meta *tableMeta) int {
 	if snapshotDataID(meta.prefix()) != "" {
 		fields++
 	}
-	if meta.SnapshotSourceKey {
+	if meta.SnapshotSourceKey && !meta.PlainIndex {
 		fields++
 	}
 	for _, c := range meta.Columns {

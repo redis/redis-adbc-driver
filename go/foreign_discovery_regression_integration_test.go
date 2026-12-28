@@ -159,9 +159,6 @@ func TestForeignDiscoverySkipsFlexProbeIndexes(t *testing.T) {
 	for _, mode := range []string{"unmanaged", "managed"} {
 		t.Run(mode, func(t *testing.T) {
 			h, raw, _ := newSnapshotHarness(t)
-			if mode == "managed" && h.isFlex() {
-				t.Skip("Flex mode refuses managed foreign copies")
-			}
 			probe := "adbc:flex-probe:" + uuid.NewString()
 			if err := raw.Do(h.ctx, "FT.CREATE", probe, "ON", "HASH", "PREFIX", 1, probe+":", "SCHEMA", "n", "NUMERIC").Err(); err != nil {
 				t.Fatal(err)
@@ -204,9 +201,6 @@ func TestForeignDiscoverySkipsVanishedIndexes(t *testing.T) {
 		} {
 			t.Run(mode+"/"+step.name, func(t *testing.T) {
 				h, raw, _ := newSnapshotHarness(t)
-				if mode == "managed" && h.isFlex() {
-					t.Skip("Flex mode refuses managed foreign copies")
-				}
 				createAppIndex(t, raw, "gone_idx", 1)
 				createAppIndex(t, raw, "kept_idx", 2)
 				hook := &dropIndexHook{raw: raw, index: "gone_idx", command: step.command, after: step.after}
@@ -228,9 +222,6 @@ func TestForeignDiscoverySkipsVanishedIndexes(t *testing.T) {
 		// by the time refresh inspects it.
 		t.Run(mode+"/refresh", func(t *testing.T) {
 			h, raw, _ := newSnapshotHarness(t)
-			if mode == "managed" && h.isFlex() {
-				t.Skip("Flex mode refuses managed foreign copies")
-			}
 			createAppIndex(t, raw, "gone_idx", 1)
 			createAppIndex(t, raw, "kept_idx", 2)
 			if err := h.setConnOption(OptionStringForeignIndexesMode, mode); err != nil {
@@ -377,9 +368,6 @@ func TestForeignDiscoveryDuringConcurrentFlexProbes(t *testing.T) {
 // foreign-index connection; only statements that name it fail (#811).
 func TestForeignDiscoveryLeavesOtherModeRegistrations(t *testing.T) {
 	h, raw, _ := newSnapshotHarness(t)
-	if h.isFlex() {
-		t.Skip("Flex mode refuses managed foreign copies")
-	}
 	createAppIndex(t, raw, "copy_idx", 1)
 	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
 		t.Fatal(err)

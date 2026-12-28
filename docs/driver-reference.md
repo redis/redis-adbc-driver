@@ -605,7 +605,7 @@ managed tables in its [Flex mode](redis-flex.md), with
 statement snapshots. Flex mode uses plain indexes, reads exact row directories
 and evaluates SQL in the driver. Managed ALTER TABLE and CREATE INDEX use the
 snapshot publication path, as do materialized-view creation and refresh.
-Managed foreign indexes remain unsupported in Flex mode.
+Managed foreign-index discovery and refresh publish private copies in Flex mode.
 
 The driver detects Search on Flex when a connection opens, so no option is
 needed (`adbc.redis.flex=auto`); `true` and `false` force a mode. See

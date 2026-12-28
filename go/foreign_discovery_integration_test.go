@@ -16,10 +16,7 @@ import (
 func TestForeignDiscoveryReference(t *testing.T) {
 	for _, mode := range []string{"unmanaged", "managed"} {
 		t.Run(mode, func(t *testing.T) {
-			h, raw, _ := newSnapshotHarness(t)
-			if mode == "managed" && h.isFlex() {
-				t.Skip("Flex mode refuses managed foreign copies")
-			}
+			_, raw, _ := newSnapshotHarness(t)
 			for i, name := range []string{"a_idx", "b_idx", "c_idx", "d_idx", "e_idx", "f_idx", "g_idx", "h_idx"} {
 				createAppIndex(t, raw, name, i+1)
 			}
@@ -108,14 +105,10 @@ func TestForeignDiscoveryReference(t *testing.T) {
 // A reference-discovery statement that names a registration in the other
 // ownership mode fails, and registers nothing else in its place (#811).
 func TestForeignDiscoveryReferenceOtherMode(t *testing.T) {
-	h, raw, _ := newSnapshotHarness(t)
+	_, raw, _ := newSnapshotHarness(t)
 	createAppIndex(t, raw, "own_idx", 1)
 	createAppIndex(t, raw, "other_idx", 2)
-	// Register other_idx unmanaged, then read in managed mode (or, on Flex,
-	// where managed copies are refused, the reverse is not possible).
-	if h.isFlex() {
-		t.Skip("Flex mode refuses managed foreign copies")
-	}
+	// Register other_idx unmanaged, then read in managed mode.
 	u, err := openForeignHarness(t, openForeignDB(t, map[string]string{OptionStringForeignIndexesMode: "unmanaged", OptionStringForeignIndexes: "true", OptionStringForeignIndexesDiscovery: "reference"}))
 	if err != nil {
 		t.Fatal(err)

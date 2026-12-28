@@ -179,7 +179,9 @@ func TestRetainedSourceCaptureApplicationOwnership(t *testing.T) {
 			schema, name := defaultSchema, table
 			if mode == "foreign_index" {
 				schema, name = foreignSchema, index
-				skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
+				if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				opts := HashAdoptOptions{Table: table, Apply: true}
 				if mode == "application_index" {
@@ -364,7 +366,9 @@ func TestRetainedSourceCaptureForeignPrefixesAndFilter(t *testing.T) {
 	if err := st.awaitIndexReady(h.ctx, index); err != nil {
 		t.Fatal(err)
 	}
-	skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
+	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
+		t.Fatal(err)
+	}
 	capture, ctx := retainedCaptureFixture(t, h)
 	meta, err := capture.store.getTable(ctx, foreignSchema, index)
 	if err != nil {
