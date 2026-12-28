@@ -330,7 +330,8 @@ source key and reads each member HASH.
 
 On Flex, `FT.SEARCH … INKEYS` can miss indexed HASHes below or above 8 MiB
 ([MOD-21916](https://redislabs.atlassian.net/browse/MOD-21916)). A zero count
-requires a `TYPE` check. An existing HASH requires a complete, warning-free
+can use `TYPE` to skip missing and non-HASH keys. An existing HASH or a key
+whose `TYPE` command was denied requires a complete, warning-free
 key list from the same index without INKEYS. This preserves the index's
 FILTER and prefixes. A miss returns an error if the driver cannot verify the
 list of fewer than 4,096 results against the reported total and a separate
@@ -349,7 +350,7 @@ NotImplemented, because one atomic call can't measure it. An application write
 can still take a HASH over 8 MiB.
 
 Enumeration requires SCAN permission; reads also require FT.INFO, FT.SEARCH and
-HASH read permissions, plus TYPE for keys INKEYS doesn't match. Flex mode's normal temporary capability-probe
+HASH read permissions. Flex mode's normal temporary capability-probe
 permissions also apply. Membership checks use pipelines of at most 128 singleton
 queries, with a 1 MiB request target and a 64 MiB single-key ceiling. Each query
 returns a count. The miss fallback is bounded by Search's ability to return

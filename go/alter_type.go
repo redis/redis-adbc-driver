@@ -742,6 +742,7 @@ func (rw *rewrite) convert(raw aggRow) ([]any, error) {
 		if a, ok := rw.added[f]; ok {
 			if a.missing {
 				fields = append(fields, f, a.Missing)
+				rw.note(c, row[c.Name], a.Missing)
 			}
 			continue
 		}
@@ -765,7 +766,7 @@ func (rw *rewrite) note(c columnMeta, v Value, s string) {
 	switch {
 	case !c.Indexed:
 	case c.Type.Kind == KindString:
-		if l := tagLevelOf(s); tagRank(l) > tagRank(rw.levels[c.field()]) {
+		if l := rw.target.managedTagLevel(s); tagRank(l) > tagRank(rw.levels[c.field()]) {
 			rw.levels[c.field()] = l
 		}
 	case c.Type.Kind.isFloat() && math.IsNaN(v.F):
@@ -792,14 +793,17 @@ func (rw *rewrite) next(cur *tableMeta) *tableMeta {
 			c.TagValues, c.TagsChecked = "", false
 			c.initTags()
 			if c.TagsChecked {
-				c.TagValues = rw.levels[f]
+				c.setTagLevel(rw.levels[f])
 			}
 			c.NaNs = c.Indexed && c.Type.Kind.isFloat() && rw.nans[f]
 		case add:
 			c.Missing, c.MissingThrough = "", 0
+			if level := rw.levels[f]; tagRank(level) > tagRank(c.TagValues) {
+				c.setTagLevel(level)
+			}
 		case c.Indexed && rw.promoted[f]:
 			c.initTags()
-			c.TagValues = rw.levels[f]
+			c.setTagLevel(rw.levels[f])
 			c.NaNs = rw.nans[f]
 		default:
 			if j := slices.IndexFunc(cur.Columns, func(k columnMeta) bool { return k.field() == f }); j >= 0 {

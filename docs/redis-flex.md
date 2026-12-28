@@ -66,6 +66,12 @@ default mode; that isn't tested. Older Flex builds are unsupported. See the
 
 ## Statement-snapshot implementation
 
+For managed tables, a value whose TAG would be cut inside a UTF-8 character
+is stored in full in its HASH. The driver omits that column's TAG attribute
+from the new physical index and evaluates its predicates against the HASH.
+Existing segments remain readable by the same SQL queries. The native Search
+issue still applies to application-owned and live indexes. [MOD-22185](https://redislabs.atlassian.net/browse/MOD-22185)
+
 New driver-owned plain Flex TAG indexes omit `INDEXEMPTY`. Empty strings remain
 in their authoritative HASH fields and remain distinct from NULL in SQL. The
 managed directory reader evaluates empty, whitespace and other normalized TAG
@@ -404,7 +410,9 @@ refused with NotImplemented. Application writes can still cross that bound.
 
 These rows remain live, without source snapshots or atomic multi-row writes.
 Native source ACLs and the unmanaged operation exclusions still apply. Readers
-need SCAN, FT.SEARCH and FT.INFO, plus TYPE for keys INKEYS doesn't match. Their key deduplication memory grows with
+need SCAN, FT.SEARCH and FT.INFO. TYPE can skip the membership proof for a
+missing or non-HASH key. When the server denies the TYPE command, the driver
+can still use the bounded Search proof. Their key deduplication memory grows with
 source cardinality. See [current unmanaged validation](sdlc/changes/flex-unmanaged/validation.md)
 and the [8 MiB INKEYS limit](sdlc/changes/flex-inkeys-hash-limit/validation.md).
 

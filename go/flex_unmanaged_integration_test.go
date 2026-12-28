@@ -253,6 +253,36 @@ type flexUnmanagedReadFault struct {
 	calls int
 }
 
+func TestUnmanagedSelectWithoutTypePermission(t *testing.T) {
+	h, raw, _ := newSnapshotHarness(t)
+	if err := raw.Do(h.ctx, "FT.CREATE", "type_filter", "ON", "HASH", "PREFIX", 1, "app:", "FILTER", "@n > 0", "SCHEMA", "n", "NUMERIC").Err(); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]int{"app:included": 7, "app:excluded": 0} {
+		if err := raw.HSet(h.ctx, key, "n", value).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "filtered source indexed", func() bool {
+		n, err := (&store{client: raw}).countMatches(h.ctx, "type_filter", "*")
+		return err == nil && n == 1
+	})
+	if err := h.setConnOption(OptionStringForeignIndexesMode, "unmanaged"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
+		t.Fatal(err)
+	}
+	hook := &flexUnmanagedReadFault{mode: "type_permission"}
+	ctx, _ := statisticsHookedTransport(t, h, hook)
+	reader := *h
+	reader.ctx = ctx
+	reader.expectRows("SELECT n FROM redis_foreign.type_filter ORDER BY n", "7")
+	if (hook.calls > 0) != h.isFlex() {
+		t.Fatalf("TYPE refusals=%d, Flex=%t", hook.calls, h.isFlex())
+	}
+}
+
 func (*flexUnmanagedReadFault) DialHook(next goredis.DialHook) goredis.DialHook { return next }
 func (h *flexUnmanagedReadFault) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
@@ -267,6 +297,14 @@ func (h *flexUnmanagedReadFault) ProcessHook(next goredis.ProcessHook) goredis.P
 }
 func (h *flexUnmanagedReadFault) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
 	return func(ctx context.Context, cmds []goredis.Cmder) error {
+		if h.mode == "type_permission" && len(cmds) > 0 && cmds[0].Name() == "type" {
+			h.calls++
+			err := readinessServerError("NOPERM this user has no permissions to run the 'type' command")
+			for _, cmd := range cmds {
+				cmd.SetErr(err)
+			}
+			return err
+		}
 		membership, hashes := false, false
 		for _, cmd := range cmds {
 			a := cmd.Args()

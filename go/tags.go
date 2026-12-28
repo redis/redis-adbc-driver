@@ -103,8 +103,9 @@ const tagSpace = " \t\n\v\f\r"
 
 // Levels of columnMeta.TagValues; "" is the exact one.
 const (
-	tagsNormalized = "normalized" // some value is not its only tag
-	tagsTruncated  = "truncated"  // some value has a NUL byte
+	tagsNormalized = "normalized"  // some value is not its only tag
+	tagsTruncated  = "truncated"   // some value has a NUL byte
+	tagsFlexUnsafe = "flex_unsafe" // a TAG truncation would split a UTF-8 character
 )
 
 // tagRank orders the levels. A level it doesn't know counts as truncated.
@@ -114,8 +115,32 @@ func tagRank(level string) int {
 		return 0
 	case tagsNormalized:
 		return 1
+	case tagsFlexUnsafe:
+		return 3
 	}
 	return 2
+}
+
+func (m *tableMeta) managedTagLevel(v string) string {
+	if m.PlainIndex && len(v) > maxTagBytes && snapshotDataID(m.prefix()) != "" {
+		text, _, _ := strings.Cut(v, "\x00")
+		for tag := range strings.SplitSeq(text, tagSeparator) {
+			tag = strings.Trim(tag, tagSpace)
+			if len(tag) > maxTagBytes && !utf8.RuneStart(tag[maxTagBytes]) {
+				return tagsFlexUnsafe
+			}
+		}
+	}
+	return tagLevelOf(v)
+}
+
+func (c *columnMeta) setTagLevel(level string) {
+	c.TagValues = level
+	if level == tagsFlexUnsafe {
+		// Keep the full HASH value. Omitting the TAG from the final index
+		// also makes existing callers evaluate its predicates on the HASH.
+		c.Indexed = false
+	}
 }
 
 // tagLevelOf returns the level a stored string value needs.
@@ -288,7 +313,7 @@ func rowNeeds(meta *tableMeta, rows [][]Value) valueNeeds {
 			have := tagRank(c.TagValues)
 			for _, row := range rows {
 				if v := row[i]; !v.Null {
-					if l := tagLevelOf(v.S); tagRank(l) > have {
+					if l := meta.managedTagLevel(v.S); tagRank(l) > have {
 						need.level(c.field(), l)
 						have = tagRank(l)
 					}
@@ -325,7 +350,7 @@ func changeNeeds(meta *tableMeta, changes []rowChange) valueNeeds {
 			f, _ := ch.set[i].(string)
 			v, _ := ch.set[i+1].(string)
 			if r, ok := have[f]; ok {
-				if l := tagLevelOf(v); tagRank(l) > r {
+				if l := meta.managedTagLevel(v); tagRank(l) > r {
 					need.level(f, l)
 					have[f] = tagRank(l)
 				}
@@ -380,7 +405,7 @@ func (s *store) raiseNeeds(ctx context.Context, meta *tableMeta, need valueNeeds
 		for i := range m.Columns {
 			c := &m.Columns[i]
 			if l, ok := need.levels[c.field()]; ok && tagRank(l) > tagRank(c.TagValues) {
-				c.TagValues = l
+				c.setTagLevel(l)
 			}
 			if need.nans[c.field()] && c.Type.Kind.isFloat() {
 				c.NaNs = true

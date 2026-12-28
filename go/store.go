@@ -143,8 +143,9 @@ type columnMeta struct {
 	MissingThrough int64  `json:"missing_through,omitempty"`
 	// TagValues is how exactly the index holds the values of an indexed
 	// string column: "" (all as they are), tagsNormalized or tagsTruncated
-	// (see tags.go). TagsChecked says it covers every stored value; columns
-	// of tables created before it was recorded are checked once.
+	// (see tags.go). tagsFlexUnsafe records that a managed Flex column was
+	// excluded from TAG indexing. TagsChecked says the fact covers every
+	// stored value; columns of older tables are checked once.
 	TagValues   string `json:"tag_values,omitempty"`
 	TagsChecked bool   `json:"tags_checked,omitempty"`
 	// NaNs says an indexed float column may hold a NaN, which the index

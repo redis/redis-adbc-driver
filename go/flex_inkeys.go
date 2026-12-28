@@ -38,12 +38,18 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 		}
 		types[i] = cmd
 	}
-	if _, err := pipe.Exec(ctx); err != nil {
-		return nil, wrapRedis(err, "Flex INKEYS source type check failed")
-	}
-	var hashes []string
+	_, execErr := pipe.Exec(ctx)
+	accounted := execErr == nil
+	var unresolved []string
 	for i, cmd := range types {
 		kind, err := cmd.Text()
+		if nativeCommandPermission(err, "type") {
+			// TYPE only avoids the match-all proof for keys that cannot be
+			// rows. Search still proves membership and HASH reads apply ACLs.
+			accounted = accounted || sameNativeRedisError(execErr, err)
+			unresolved = append(unresolved, misses[i])
+			continue
+		}
 		if err != nil {
 			return nil, wrapRedis(err, "Flex INKEYS source type check failed")
 		}
@@ -51,10 +57,13 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 			return nil, errorf(adbc.StatusIO, "empty Flex INKEYS source type reply")
 		}
 		if kind == "hash" {
-			hashes = append(hashes, misses[i])
+			unresolved = append(unresolved, misses[i])
 		}
 	}
-	if len(hashes) == 0 {
+	if !accounted {
+		return nil, wrapRedis(execErr, "Flex INKEYS source type check failed")
+	}
+	if len(unresolved) == 0 {
 		return members, nil
 	}
 	if err := cancelled(ctx); err != nil {
@@ -65,7 +74,7 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 		return nil, err
 	}
 	if expected < 0 || expected >= flexInkeysProofLimit {
-		return nil, errorf(adbc.StatusNotImplemented, "cannot verify Flex INKEYS miss for %.256q: application index %q must return fewer than %d keys", hashes[0], index, flexInkeysProofLimit)
+		return nil, errorf(adbc.StatusNotImplemented, "cannot verify Flex INKEYS miss for %.256q: application index %q must return fewer than %d keys", unresolved[0], index, flexInkeysProofLimit)
 	}
 	// Deliberately omit INKEYS and do not infer membership from source HASHes.
 	// Search applies the application index's own FILTER and prefix rules.
@@ -81,7 +90,7 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 		return nil, err
 	}
 	if count != expected || count != int64(len(keys)) {
-		return nil, errorf(adbc.StatusIO, "cannot verify Flex INKEYS miss for %.256q: application index %q did not return the expected complete key list", hashes[0], index)
+		return nil, errorf(adbc.StatusIO, "cannot verify Flex INKEYS miss for %.256q: application index %q did not return the expected complete key list", unresolved[0], index)
 	}
 	indexed := make(map[string]bool, len(keys))
 	for _, key := range keys {
@@ -92,7 +101,7 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 		// The counts above account for documents. SQL membership is per key.
 		indexed[key] = true
 	}
-	for _, key := range hashes {
+	for _, key := range unresolved {
 		if indexed[key] {
 			members = append(members, key)
 		}

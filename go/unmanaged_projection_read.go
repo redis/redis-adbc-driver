@@ -66,6 +66,10 @@ func unmanagedProjectionPermission(err error, key string) bool {
 // Only a command-wide refusal disables later HMGET reads in this scan.
 // A key-specific selector refusal says nothing about permissions on other keys.
 func unmanagedProjectionCommandPermission(err error) bool {
+	return nativeCommandPermission(err, "hmget")
+}
+
+func nativeCommandPermission(err error, command string) bool {
 	native, ok := err.(interface {
 		error
 		RedisError()
@@ -74,8 +78,9 @@ func unmanagedProjectionCommandPermission(err error) bool {
 		return false
 	}
 	message := native.Error()
-	return message == "NOPERM this user has no permissions to run the 'hmget' command" ||
-		strings.HasPrefix(message, "NOPERM User ") && strings.HasSuffix(message, " has no permissions to run the 'hmget' command")
+	suffix := " has no permissions to run the '" + command + "' command"
+	return message == "NOPERM this user"+suffix ||
+		strings.HasPrefix(message, "NOPERM User ") && strings.HasSuffix(message, suffix)
 }
 func unmanagedProjectionWrongType(err error) bool {
 	native, ok := err.(interface {
