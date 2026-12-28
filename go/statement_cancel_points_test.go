@@ -552,8 +552,6 @@ func TestManagedAlterCallerStopAtEveryCommand(t *testing.T) {
 		done         func(before string, k int) string
 		table        func(state string) string
 		sharesLayout bool
-		// flexRefuses names the operation Flex mode refuses for this ALTER.
-		flexRefuses string
 	}{
 		{
 			name: "definition_only",
@@ -565,7 +563,6 @@ func TestManagedAlterCallerStopAtEveryCommand(t *testing.T) {
 			done:         func(_ string, k int) string { return strconv.Itoa(k) },
 			table:        func(string) string { return "t" },
 			sharesLayout: true,
-			flexRefuses:  "ALTER TABLE",
 		},
 		{
 			name: "rewrite",
@@ -579,8 +576,7 @@ func TestManagedAlterCallerStopAtEveryCommand(t *testing.T) {
 				n, _ := strconv.Atoi(sum)
 				return count + "|" + strconv.Itoa(n+2)
 			},
-			table:       func(string) string { return "t" },
-			flexRefuses: "ALTER TABLE",
+			table: func(string) string { return "t" },
 		},
 		{
 			name:    "rekey",
@@ -614,14 +610,6 @@ func TestManagedAlterCallerStopAtEveryCommand(t *testing.T) {
 				if err := conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, k, v); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if c.flexRefuses != "" && h.isFlex() {
-				before := c.state(h)
-				_, err := callerStopSQL(t, conn, c.sql(before, 0), nil).ExecuteUpdate(h.ctx)
-				if after := c.state(h); after != before {
-					t.Fatalf("refused ALTER changed state %q -> %q", before, after)
-				}
-				skipFlexRefusal(t, true, err, c.flexRefuses)
 			}
 			inspect := snapshotTestStore(t, raw)
 			layout := func(table string) string {
@@ -810,16 +798,16 @@ func TestManagedDDLCallerStopAtEveryCommand(t *testing.T) {
 	for _, ddl := range []string{"rename_column", "create_index", "create_temporary_table"} {
 		t.Run(ddl, func(t *testing.T) {
 			h, raw, db := newSnapshotHarnessMode(t, false, false)
-			h.exec("CREATE TABLE t(id BIGINT NOT NULL, v BIGINT NOINDEX)")
-			h.exec("INSERT INTO t VALUES (1, 0), (2, 0)")
+			createTable := func() {
+				h.exec("CREATE TABLE t(id BIGINT NOT NULL, v BIGINT NOINDEX)")
+				h.exec("INSERT INTO t VALUES (1, 0), (2, 0)")
+			}
+			createTable()
 			conn := admissionConnection(t, db)
 			var sql func() string
-			// flexRefuses names the operation Flex mode refuses for this DDL.
-			var flexRefuses string
 			c := callerStopCase{affected: -1}
 			switch ddl {
 			case "rename_column":
-				flexRefuses = "ALTER TABLE"
 				// The column alternates between v and w.
 				c.state = func() string {
 					got, _ := h.query("SELECT column_name FROM information_schema.columns WHERE table_name='t' ORDER BY ordinal_position")
@@ -834,7 +822,6 @@ func TestManagedDDLCallerStopAtEveryCommand(t *testing.T) {
 					return "ALTER TABLE t RENAME COLUMN w TO v"
 				}
 			case "create_index":
-				flexRefuses = "CREATE INDEX"
 				c.state = func() string {
 					indexed, _ := h.query("SELECT is_indexed FROM information_schema.columns WHERE table_name='t' AND column_name='v'")
 					named, _ := h.query("SELECT COUNT(*) FROM pg_indexes WHERE indexname='t_v'")
@@ -843,7 +830,10 @@ func TestManagedDDLCallerStopAtEveryCommand(t *testing.T) {
 				c.done = func(string) string { return "YES 1" }
 				c.reset = func(after string) {
 					if after == "YES 1" {
-						h.exec("DROP INDEX t_v")
+						// DROP INDEX keeps the physical attribute. Recreate the
+						// input so both stop modes exercise a physical rebuild.
+						h.exec("DROP TABLE t")
+						createTable()
 					}
 				}
 				sql = func() string { return "CREATE INDEX t_v ON t(v)" }
@@ -858,14 +848,6 @@ func TestManagedDDLCallerStopAtEveryCommand(t *testing.T) {
 					}
 				}
 				sql = func() string { return "CREATE TEMPORARY TABLE c(id BIGINT)" }
-			}
-			if flexRefuses != "" && h.isFlex() {
-				before := c.state()
-				_, err := callerStopSQL(t, conn, sql(), nil).ExecuteUpdate(h.ctx)
-				if after := c.state(); after != before {
-					t.Fatalf("refused %s changed state %q -> %q", ddl, before, after)
-				}
-				skipFlexRefusal(t, true, err, flexRefuses)
 			}
 			c.statement = func() adbc.StatementWithContext { return callerStopSQL(t, conn, sql(), nil) }
 			sweepCallerStops(t, h, raw, c)

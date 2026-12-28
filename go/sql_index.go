@@ -157,14 +157,14 @@ func (e *executor) findNamedIndex(ctx context.Context, schema, name string) (*ta
 }
 
 func (e *executor) runCreateIndex(ctx context.Context, st *CreateIndexStmt) error {
-	if e.store.flexEnabled() {
+	if e.store.flexEnabled() && !e.store.snapshots {
 		return flexUnsupported("CREATE INDEX")
 	}
 	m, err := e.loadTable(ctx, st.Table)
 	if err != nil {
 		return err
 	}
-	if m.AppIndex || m.Foreign {
+	if m.AppIndex || m.Foreign || m.Live || m.Unmanaged {
 		return errorf(adbc.StatusNotImplemented, "cannot alter an application-owned index")
 	}
 	if err = movingErr(m); err != nil {
@@ -206,14 +206,8 @@ func (e *executor) runCreateIndex(ctx context.Context, st *CreateIndexStmt) erro
 		fields = append(fields, c.field())
 	}
 	registryKey := sqlIndexKey(m.Schema, st.Name.Name)
-	if e.store.snapshots && !snapshotOwns(ctx, m.prefix()) {
-		if err := e.alterSnapshotTable(ctx, m, nil); err != nil {
-			return err
-		}
-		m, err = e.store.getTable(ctx, m.Schema, m.Name)
-		if err != nil {
-			return err
-		}
+	if e.store.snapshots {
+		return wrapRedis(e.createSnapshotIndex(ctx, m, st, fields, registryKey), "failed to create named index")
 	}
 	registered := false
 	return e.store.updateTableTx(ctx, m.Schema, m.Name, false, func(cur *tableMeta, _ int64) error {
@@ -260,17 +254,13 @@ func (e *executor) runCreateIndex(ctx context.Context, st *CreateIndexStmt) erro
 				return stateErrorf(stateFeatureNotSupported, "too many indexed columns")
 			}
 			args := append([]any{"FT.ALTER", cur.index(), "SCHEMA", "ADD"}, indexAttrArgs(*c)...)
-			if _, pending := snapshotDeferredIndex(ctx, cur); !pending {
-				if err := e.store.searchDo(ctx, cur.index(), args...).Err(); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate") {
-					return wrapRedis(err, "failed to add index column")
-				}
+			if err := e.store.searchDo(ctx, cur.index(), args...).Err(); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+				return wrapRedis(err, "failed to add index column")
 			}
 			c.Indexed = true
 		}
-		if _, pending := snapshotDeferredIndex(ctx, cur); !pending {
-			if err := e.store.awaitIndexReady(ctx, cur.index()); err != nil {
-				return err
-			}
+		if err := e.store.awaitIndexReady(ctx, cur.index()); err != nil {
+			return err
 		}
 		registered = true
 		cur.NamedIndexes = append(slices.Clone(cur.NamedIndexes), namedIndex{Name: st.Name.Name, Fields: slices.Clone(fields)})
@@ -280,6 +270,60 @@ func (e *executor) runCreateIndex(ctx context.Context, st *CreateIndexStmt) erro
 			p.Set(ctx, registryKey, m.prefix(), 0)
 		}
 	}, registryKey, metaKey(m.Schema, st.Name.Name), viewKey(m.Schema, st.Name.Name), sequenceKey(m.Schema, st.Name.Name))
+}
+
+// createSnapshotIndex stages the named index and the table descriptor in the
+// same workspace. A newly indexed field needs a new physical Search schema;
+// naming fields that are already indexed only changes the catalog.
+func (e *executor) createSnapshotIndex(ctx context.Context, source *tableMeta, st *CreateIndexStmt, fields []string, registryKey string) error {
+	key := metaKey(source.Schema, source.Name)
+	n, err := e.store.redis(ctx).Exists(ctx, registryKey, metaKey(source.Schema, st.Name.Name),
+		viewKey(source.Schema, st.Name.Name), sequenceKey(source.Schema, st.Name.Name)).Result()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		if st.IfNotExists {
+			return nil
+		}
+		return stateErrorf(stateDuplicateTable, "relation %q already exists", st.Name.Name)
+	}
+	target := cloneMeta(source)
+	count := 0
+	for _, c := range target.Columns {
+		if c.Indexed {
+			count++
+		}
+	}
+	before := count
+	for _, name := range st.Columns {
+		i, _ := target.resolve(name) // resolved and checked against source above
+		if target.Columns[i].Indexed {
+			continue
+		}
+		count++
+		if count > maxIndexed {
+			return stateErrorf(stateFeatureNotSupported, "too many indexed columns")
+		}
+		bindSearchAlias(target, i)
+		target.Columns[i].Indexed = true
+	}
+	if count != before {
+		target, err = e.rebuildSnapshotTable(ctx, source, target, &alterResult{})
+		if err != nil {
+			return err
+		}
+	}
+	target.NamedIndexes = append(slices.Clone(target.NamedIndexes), namedIndex{Name: st.Name.Name, Fields: fields})
+	raw, err := marshalMeta(target)
+	if err != nil {
+		return err
+	}
+	pipe := e.store.redis(ctx).Pipeline()
+	pipe.Set(ctx, key, raw, 0)
+	pipe.Set(ctx, registryKey, target.prefix(), 0)
+	_, err = pipe.Exec(ctx)
+	return err
 }
 
 func (e *executor) runDropIndex(ctx context.Context, st *DropIndexStmt) error {

@@ -127,12 +127,8 @@ func checkFlexDirectoryScan(t *testing.T, ctx context.Context, e *executor, p *s
 	}
 }
 
-// flexBStreamTable is setupStreamTable's table and rows for Flex mode, which
-// refuses the ALTER TABLE … ADD COLUMN that default mode adds the column
-// extra (a column definition) with after the rows. One SQL INSERT writes the
-// rows into a table created with extra, so they hold its DEFAULT, as that
-// ALTER materializes it. Flex mode doesn't cover rows written before the
-// column existed, or the Arrow ingestion that writes setupStreamTable's rows.
+// flexBStreamTable loads the scan fixture with one SQL INSERT on Flex.
+// The extra column definition is optional.
 func (h *sqlHarness) flexBStreamTable(table string, n int, extra string) {
 	h.t.Helper()
 	h.dropTables(table)

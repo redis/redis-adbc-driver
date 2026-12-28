@@ -254,10 +254,6 @@ func (h *sqlHarness) rewriteTagLevels(c goredis.UniversalClient, table string) b
 	query := "SELECT id,s,n FROM " + table + " ORDER BY id"
 	before := valueRows(snapshotExecuteTest(h.t, st, ctx, query).rows)
 	conversion := "ALTER TABLE " + table + " ALTER COLUMN s TYPE VARCHAR USING s"
-	if h.isFlex() {
-		checkFlexRefusal(h.t, conversion, h.execErr(conversion), "ALTER TABLE")
-		return false
-	}
 	h.exec(conversion)
 	if after := valueRows(snapshotExecuteTest(h.t, st, ctx, query).rows); !slices.Equal(before, after) {
 		h.t.Fatal("revalidation changed pinned rows")
@@ -502,19 +498,9 @@ func TestSQLTagLevels(t *testing.T) {
 	h := newSQLHarness(t)
 	h.dropTables("it_tag_up", "it_tag_mg", "it_tag_def", "it_tag_ing", "it_tag_ing2", "it_tag_ctas", "it_tag_nul")
 	raw := h.rawClient()
-	flex := h.isFlex()
 
-	if flex {
-		// Flex mode refuses ALTER TABLE: s2, n2 and s3, which default mode
-		// adds after rows 1 and 2, are created with the table, and the
-		// INSERT writes their defaults. Flex mode doesn't cover a column
-		// added later, whose level starts from its missing value.
-		h.exec("CREATE TABLE it_tag_up (id INTEGER, s VARCHAR, n VARCHAR NOINDEX, s2 VARCHAR DEFAULT 'x ', n2 VARCHAR DEFAULT 'x ' NOINDEX, s3 VARCHAR DEFAULT 'y')")
-		h.exec("INSERT INTO it_tag_up (id, s, n) VALUES (1, 'ab', 'ab'), (2, 'cd', 'cd')")
-	} else {
-		h.exec("CREATE TABLE it_tag_up (id INTEGER, s VARCHAR, n VARCHAR NOINDEX)")
-		h.exec("INSERT INTO it_tag_up VALUES (1, 'ab', 'ab'), (2, 'cd', 'cd')")
-	}
+	h.exec("CREATE TABLE it_tag_up (id INTEGER, s VARCHAR, n VARCHAR NOINDEX)")
+	h.exec("INSERT INTO it_tag_up VALUES (1, 'ab', 'ab'), (2, 'cd', 'cd')")
 	h.expectTagLevel(raw, "it_tag_up", "s", "")
 	h.exec("UPDATE it_tag_up SET s = s || ' ', n = n || ' ' WHERE id = 1")
 	h.expectTagLevel(raw, "it_tag_up", "s", tagsNormalized)
@@ -523,11 +509,9 @@ func TestSQLTagLevels(t *testing.T) {
 	h.tagAgree("SELECT id FROM it_tag_up WHERE {c} IN ('ab ', 'cd') ORDER BY id", "1", "2")
 	// A new column's level starts from its missing value, which rows
 	// written later also get.
-	if !flex {
-		h.exec("ALTER TABLE it_tag_up ADD COLUMN s2 VARCHAR DEFAULT 'x '")
-		h.exec("ALTER TABLE it_tag_up ADD COLUMN n2 VARCHAR DEFAULT 'x ' NOINDEX")
-		h.exec("ALTER TABLE it_tag_up ADD COLUMN s3 VARCHAR DEFAULT 'y'")
-	}
+	h.exec("ALTER TABLE it_tag_up ADD COLUMN s2 VARCHAR DEFAULT 'x '")
+	h.exec("ALTER TABLE it_tag_up ADD COLUMN n2 VARCHAR DEFAULT 'x ' NOINDEX")
+	h.exec("ALTER TABLE it_tag_up ADD COLUMN s3 VARCHAR DEFAULT 'y'")
 	h.expectTagLevel(raw, "it_tag_up", "s2", tagsNormalized)
 	h.expectTagLevel(raw, "it_tag_up", "s3", "")
 	h.exec("INSERT INTO it_tag_up (id, s, n) VALUES (3, 'x', 'x')")
@@ -720,7 +704,7 @@ func TestSQLTagOlderTables(t *testing.T) {
 	h.exec("INSERT INTO it_tag_old_w VALUES (1,'ab','ab')")
 	h.clearTagLevels(raw, "it_tag_old_w")
 	// Default mode stages the conversion through its own store.
-	h.skipFlexStatement("ALTER TABLE it_tag_old_w ALTER COLUMN s TYPE VARCHAR USING s", "ALTER TABLE")
+
 	st := &store{client: raw, snapshots: true}
 	ctx, pin, id := snapshotStageSQL(t, st, h.ctx, "", "ALTER TABLE it_tag_old_w ALTER COLUMN s TYPE VARCHAR USING s")
 	private, err := st.getTable(ctx, defaultSchema, "it_tag_old_w")

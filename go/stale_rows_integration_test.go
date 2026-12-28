@@ -422,7 +422,7 @@ func TestSQLKeyPrefixesNotReused(t *testing.T) {
 	create()
 	prefix, index := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names")
 	if h.isFlex() {
-		// Flex mode renames only with rename_rekey, which moves the rows to
+		// Exercise rename_rekey on Flex, which moves the rows to
 		// a fresh physical identity: that one must not be reused either.
 		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
 			t.Fatal(err)

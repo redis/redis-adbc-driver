@@ -92,15 +92,8 @@ func TestFlexMode(t *testing.T) {
 	h.expectRows("SELECT n FROM "+name+" WHERE s = 'updated'", "2")
 	h.exec("DELETE FROM " + name + " WHERE n = 10")
 	h.expectRows("SELECT count(*) FROM "+name, "3")
-	for _, sql := range []string{"ALTER TABLE " + name + " ADD COLUMN x INT"} {
-		st, _ := h.conn.NewStatement(h.ctx)
-		_ = st.SetSqlQuery(h.ctx, sql)
-		_, err := st.ExecuteUpdate(h.ctx)
-		st.Close(h.ctx)
-		if !isFlexRefusal(err, "ALTER TABLE") {
-			t.Fatalf("%s: %v, SQLSTATE %q", sql, err, sqlState(err))
-		}
-	}
+	h.exec("ALTER TABLE " + name + " ADD COLUMN x INT DEFAULT 7")
+	h.expectRows("SELECT n,x FROM "+name+" WHERE n IS NOT NULL ORDER BY n", "2|7", "9007199254740993|7")
 	h.exec("CREATE TABLE " + name + "_bulk (n BIGINT, f DOUBLE PRECISION)")
 	defer h.exec("DROP TABLE IF EXISTS " + name + "_bulk")
 	h.exec("INSERT INTO " + name + "_bulk SELECT i, NULL FROM generate_series(1,2500) AS g(i)")

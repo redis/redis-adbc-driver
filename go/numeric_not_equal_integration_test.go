@@ -12,14 +12,8 @@ func TestSQLNumericNotEqualIndex(t *testing.T) {
 	flex := h.isFlex()
 	h.dropTables("it_numeric_neq")
 	if flex {
-		// Flex mode refuses ALTER TABLE: d, which default mode adds after
-		// the INSERT and then updates, is created with the table, and the
-		// INSERT writes its final values: its DEFAULT 3, as that ALTER
-		// materializes it, but NULL and 0 in rows 2 and 3. Without the
-		// UPDATEs the table is not an overlay, which Flex mode would read
-		// with the whole WHERE as the residual (docs/redis-flex.md), so the
-		// plan below still has the exact range union. Flex mode doesn't
-		// cover rows written before d existed.
+		// Write the final values in one INSERT so Flex can push the exact
+		// range union on a single segment.
 		h.exec("CREATE TABLE it_numeric_neq (id INTEGER, s SMALLINT, b BIGINT, d SMALLINT DEFAULT 3)")
 	} else {
 		h.exec("CREATE TABLE it_numeric_neq (id INTEGER, s SMALLINT, b BIGINT)")

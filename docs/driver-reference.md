@@ -603,9 +603,9 @@ Tiering) keeps most of a database on SSD, for datasets of a terabyte and more.
 On a Flex v2 database with Search on disk (Search on Flex), the driver runs
 managed tables in its [Flex mode](redis-flex.md), with
 statement snapshots. Flex mode uses plain indexes, reads exact row directories
-and evaluates SQL in the driver. It still refuses some operations, such as
-general ALTER TABLE, CREATE INDEX, materialized views, managed foreign indexes
-and live tables.
+and evaluates SQL in the driver. Managed ALTER TABLE and CREATE INDEX use the
+snapshot publication path. Materialized views and managed foreign indexes
+remain unsupported in Flex mode.
 
 The driver detects Search on Flex when a connection opens, so no option is
 needed (`adbc.redis.flex=auto`); `true` and `false` force a mode. See

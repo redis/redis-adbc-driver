@@ -21,13 +21,6 @@ func TestSQLCompactIntegerTuples(t *testing.T) {
 	for i := range 61 {
 		defs = append(defs, fmt.Sprintf("p%d INTEGER DEFAULT 0", i))
 	}
-	if flex {
-		// Flex mode refuses ALTER TABLE: d, which default mode adds after
-		// the INSERT, is created with the table, and the INSERT writes its
-		// DEFAULT 11, as that ALTER materializes it. Flex mode doesn't cover
-		// rows written before d existed.
-		defs = append(defs, "d SMALLINT DEFAULT 11")
-	}
 	h.exec("CREATE TABLE " + table + " (" + strings.Join(defs, ",") + ")")
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	// More than 4096 unique complete tuples per range; the second half repeats
@@ -61,9 +54,7 @@ func TestSQLCompactIntegerTuples(t *testing.T) {
 		}
 	}
 	h.exec("INSERT INTO " + table + " (g,u,a) VALUES " + strings.Join(rows, ","))
-	if !flex {
-		h.exec("ALTER TABLE " + table + " ADD COLUMN d SMALLINT DEFAULT 11")
-	}
+	h.exec("ALTER TABLE " + table + " ADD COLUMN d SMALLINT DEFAULT 11")
 	h.exec("UPDATE " + table + " SET w=NULL WHERE __rowid IN (3,5003)")
 	h.exec("DELETE FROM " + table + " WHERE __rowid IN (4,5004)")
 	h.expectRows("SELECT COUNT(*),MIN(d),MAX(d) FROM "+table, "9998|11|11")

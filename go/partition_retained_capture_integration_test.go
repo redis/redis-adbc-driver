@@ -36,10 +36,8 @@ func TestRetainedSourceCaptureExactLargeIDsAndMissingValues(t *testing.T) {
 	flex := h.isFlex()
 	h.exec("DROP TABLE IF EXISTS " + table)
 	if flex {
-		// Flex mode refuses ALTER TABLE: added is created with the table,
-		// and the INSERT writes its DEFAULT 17, which the sparse move copies
-		// to both moved IDs. Flex mode doesn't cover the ADD DEFAULT that
-		// materializes the value at the moved IDs.
+		// Keep the SQL rows in range when materializing the default. The
+		// fixture assigns out-of-range IDs directly to test capture.
 		h.exec("CREATE TABLE " + table + " (id BIGINT, label TEXT, added BIGINT DEFAULT 17)")
 	} else {
 		h.exec("CREATE TABLE " + table + " (id BIGINT, label TEXT)")

@@ -277,13 +277,8 @@ func TestSQLRowValueKeysetBound(t *testing.T) {
 	}
 	flex := h.isFlex()
 	if flex {
-		// Flex mode refuses ALTER TABLE: m, which default mode adds after
-		// the first 30 rows, is created with the tables, and one INSERT
-		// writes those rows, with its DEFAULT 5, and the four later ones. A
-		// second INSERT would make the tables overlays, which Flex mode
-		// reads with the whole WHERE as the residual (docs/redis-flex.md):
-		// no bound would be pushed. Flex mode doesn't cover rows written
-		// before m existed.
+		// One INSERT keeps a single segment so the Flex plan can push the
+		// tuple bound without an overlay.
 		h.exec("CREATE TABLE it_rv_ks (id INTEGER, " + strings.Join(defs, ", ") + ", m INTEGER DEFAULT 5)")
 		h.exec("CREATE TABLE it_rv_ksn (id INTEGER NOINDEX, " + strings.Join(plain, ", ") + ", m INTEGER DEFAULT 5 NOINDEX)")
 	} else {

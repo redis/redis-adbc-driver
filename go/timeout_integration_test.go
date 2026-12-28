@@ -268,14 +268,9 @@ func TestRESP3Queries(t *testing.T) {
 	// ORDER BY without LIMIT uses FT.SEARCH for the count and
 	// FT.AGGREGATE WITHCURSOR for the rows.
 	h.expectRows("SELECT id, label FROM "+table+" ORDER BY id", "1|one", "2|two", "3|three")
-	// ALTER reads FT.INFO metadata before changing the schema. Flex mode
-	// refuses ALTER TABLE; the table must still read as before.
+	// The schema change preserves the existing values.
 	alter := "ALTER TABLE " + table + " ADD COLUMN extra INTEGER"
-	if h.isFlex() {
-		checkFlexRefusal(t, alter, h.execErr(alter), "ALTER TABLE")
-	} else {
-		h.exec(alter)
-	}
+	h.exec(alter)
 	h.expectRows("SELECT COUNT(*) FROM "+table, "3")
 }
 

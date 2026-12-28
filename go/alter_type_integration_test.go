@@ -187,10 +187,6 @@ func TestSQLAlterTypeValues(t *testing.T) {
 			(2, 3.75, -2.5, -2.5, 'abcd', false, '1999-12-31', '1999-12-31 23:59:59.999999', '1999-12-31 23:59:59.5+00', '00:00:00.5', '-3 mons', 'abc'),
 			(3, 'NaN', 'Infinity', 1234567.125, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)`)
 	}
-	if h.isFlex() {
-		setup()
-		h.skipFlexStatement(`ALTER TABLE it_at_val ALTER f TYPE int`, "ALTER TABLE")
-	}
 	for _, c := range []struct {
 		alter, sel string
 		want       []string // or err
@@ -281,7 +277,7 @@ func TestSQLAlterTypeConstraints(t *testing.T) {
 	raw := h.rawClient()
 	h.exec(`CREATE TABLE it_atc (id int, c text CHECK (length(c) < 3), n int NOT NULL, v numeric(6,2) CHECK (v > 0))`)
 	h.exec(`INSERT INTO it_atc VALUES (1, '10', 1, 1.25), (2, '20', 2, 2.5)`)
-	h.execOrSkipFlex(`ALTER TABLE it_atc ALTER COLUMN v TYPE int`, "ALTER TABLE")
+	h.exec(`ALTER TABLE it_atc ALTER COLUMN v TYPE int`)
 	h.expectRows(`SELECT * FROM it_atc ORDER BY id`, "1|10|1|1", "2|20|2|3")
 	h.expectChecks(raw, "it_atc", "it_atc_c_check: length(c) < 3", "it_atc_v_check: v > 0")
 	h.expectNullable("it_atc", "id=YES", "c=YES", "n=NO", "v=YES")
@@ -358,7 +354,7 @@ func TestSQLAlterTypeMulti(t *testing.T) {
 	h.exec(`CREATE TABLE it_atm (id int, c text, n int, d text, gone int)`)
 	h.exec(`INSERT INTO it_atm VALUES (1, '10', 1, 'a', 9), (2, '20', 2, 'b', 9)`)
 	// A column dropped earlier, whose field may still be in the rows.
-	h.execOrSkipFlex(`ALTER TABLE it_atm DROP COLUMN gone`, "ALTER TABLE")
+	h.exec(`ALTER TABLE it_atm DROP COLUMN gone`)
 
 	h.exec(`ALTER TABLE it_atm ALTER COLUMN id TYPE text USING n::text, ALTER COLUMN n TYPE int USING id::int * 10`)
 	h.expectRows(`SELECT id, n FROM it_atm ORDER BY id`, "1|10", "2|20")
@@ -431,7 +427,7 @@ func TestSQLAlterTypeViews(t *testing.T) {
 	h.exec(`INSERT INTO it_atv VALUES (1, 2, 3)`)
 	h.exec(`CREATE VIEW it_atv_v AS SELECT a FROM it_atv`)
 	h.exec(`CREATE VIEW it_atv_v2 AS SELECT * FROM it_atv_v`)
-	h.skipFlexStatement(`ALTER TABLE it_atv ALTER COLUMN a TYPE bigint`, "ALTER TABLE")
+
 	const msg = `cannot alter type of a column used by a view or rule; rule _RETURN on view %s depends on column %q`
 	h.expectQueryError(`ALTER TABLE it_atv ALTER COLUMN a TYPE bigint`, adbc.StatusNotImplemented, fmt.Sprintf(msg, "it_atv_v", "a"))
 	h.expectQueryError(`ALTER TABLE it_atv ALTER COLUMN a TYPE int`, adbc.StatusNotImplemented, fmt.Sprintf(msg, "it_atv_v", "a"))
@@ -479,7 +475,7 @@ func TestSQLAlterTypeConcurrent(t *testing.T) {
 		st.abortSnapshot(pin, work)
 		pin.release()
 	}
-	h.skipFlexStatement("ALTER TABLE it_atx ALTER COLUMN c TYPE INTEGER USING c::INTEGER", "ALTER TABLE")
+
 	staleCtx, stalePin, staleWork := snapshotStageSQL(t, st, h.ctx, "it_atx", "INSERT INTO it_atx VALUES(4,'4')")
 	ctx, pin, work := snapshotStageSQL(t, st, h.ctx, "", "ALTER TABLE it_atx ALTER COLUMN c TYPE INTEGER USING c::INTEGER")
 	h.exec("INSERT INTO it_atx VALUES(3,'3')")
@@ -538,7 +534,7 @@ func TestSQLAlterTypeCancel(t *testing.T) {
 			raw := h.rawClient()
 			prefix, _ := h.tableNames(raw, defaultSchema, "it_atk")
 			before := h.rawMeta(raw, defaultSchema, "it_atk")
-			h.skipFlexStatement("ALTER TABLE it_atk ALTER COLUMN c TYPE INTEGER USING c::INTEGER", "ALTER TABLE")
+
 			stmt, ctx, cancel, transport, barrier := snapshotPausedAlter(t, h, "ALTER TABLE it_atk ALTER COLUMN c TYPE INTEGER USING c::INTEGER", prefix)
 			done := make(chan error, 1)
 			go func() { _, err := stmt.ExecuteUpdate(ctx); transport.finish(); done <- err }()
@@ -571,7 +567,7 @@ func TestSQLAlterTypeClose(t *testing.T) {
 	prefix, _ := h.tableNames(raw, defaultSchema, "it_atq")
 	before := h.rawMeta(raw, defaultSchema, "it_atq")
 	closing := newSQLHarness(t)
-	h.skipFlexStatement("ALTER TABLE it_atq ALTER COLUMN c TYPE INTEGER USING c::INTEGER", "ALTER TABLE")
+
 	stmt, ctx, _, transport, barrier := snapshotPausedAlter(t, closing, "ALTER TABLE it_atq ALTER COLUMN c TYPE INTEGER USING c::INTEGER", prefix)
 	done := make(chan error, 1)
 	go func() { _, err := stmt.ExecuteUpdate(ctx); transport.finish(); done <- err }()
@@ -604,7 +600,7 @@ func TestSQLAlterTypeLostLease(t *testing.T) {
 	raw := h.rawClient()
 	prefix, _ := h.tableNames(raw, defaultSchema, "it_atl")
 	before := h.rawMeta(raw, defaultSchema, "it_atl")
-	h.skipFlexStatement("ALTER TABLE it_atl ALTER COLUMN c TYPE INTEGER USING c::INTEGER", "ALTER TABLE")
+
 	stmt, ctx, _, transport, barrier := snapshotPausedAlter(t, h, "ALTER TABLE it_atl ALTER COLUMN c TYPE INTEGER USING c::INTEGER", prefix)
 	done := make(chan error, 1)
 	go func() { _, err := stmt.ExecuteUpdate(ctx); transport.finish(); done <- err }()
@@ -667,7 +663,7 @@ func TestSQLAlterTypeBig(t *testing.T) {
 	raw := h.rawClient()
 	const n = 20000
 	h.exec(fmt.Sprintf("CREATE TABLE it_atb AS SELECT g AS id,CAST(g AS TEXT) AS c,g %% 7 AS k FROM generate_series(1,%d) AS s(g)", n))
-	h.execOrSkipFlex("ALTER TABLE it_atb DROP COLUMN k", "ALTER TABLE")
+	h.exec("ALTER TABLE it_atb DROP COLUMN k")
 	oldPrefix, oldIndex := h.tableNames(raw, defaultSchema, "it_atb")
 	pages, rows := snapshotCountedAlter(t, h, "ALTER TABLE it_atb ALTER COLUMN c TYPE BIGINT USING c::BIGINT*2,ALTER COLUMN id TYPE TEXT", oldPrefix)
 	if pages != int64((n+snapshotDeltaPage-1)/snapshotDeltaPage) || rows != n {
@@ -703,7 +699,7 @@ func TestSQLAlterTypeCleanupDuringCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.skipFlexStatement("ALTER TABLE it_at_cleanup DROP COLUMN k,ALTER COLUMN c TYPE BIGINT USING c::BIGINT*2", "ALTER TABLE")
+
 	publish := h.stagePublication("it_at_cleanup", "UPDATE it_at_cleanup SET k=-1 WHERE id<=100")
 	stmt, ctx, _, transport, barrier := snapshotPausedAlter(t, h, "ALTER TABLE it_at_cleanup DROP COLUMN k,ALTER COLUMN c TYPE BIGINT USING c::BIGINT*2", old.prefix(), time.Minute)
 	done := make(chan error, 1)
@@ -775,8 +771,7 @@ func TestSQLAlterType(t *testing.T) {
 	h.exec(`INSERT INTO it_at VALUES (1, '10', 1, 'a', 1.5), (2, '9', 2, 'bb', 2.5), (3, 'abc', 3, NULL, NULL)`)
 	h.expectTypes("it_at", "id INTEGER", "c VARCHAR", "n INTEGER", "v VARCHAR(5)", "f DOUBLE PRECISION")
 	// Each integer column's NUMERIC attribute is followed by its TAG key
-	// mirror (keyTagAttr, #677), with Flex and on RAM. Flex mode refuses the
-	// ALTERs below.
+	// mirror (keyTagAttr, #677) on Flex and RAM.
 	integer := func(col string) string { return col + " NUMERIC, " + col + " AS " + keyTagPrefix + col + " TAG" }
 	textC := "__rowid NUMERIC, " + snapshotDeletedField + " NUMERIC, " + integer("id") + ", c TAG, " + integer("n") + ", v TAG"
 	h.expectAttrs(raw, "it_at", textC)
@@ -784,7 +779,7 @@ func TestSQLAlterType(t *testing.T) {
 	// Postgres's errors, and the table stays as it was.
 	before := h.rawMeta(raw, defaultSchema, "it_at")
 	oldPrefix, oldIndex := h.tableNames(raw, defaultSchema, "it_at")
-	h.skipFlexStatement(`ALTER TABLE it_at ALTER COLUMN c TYPE integer`, "ALTER TABLE")
+
 	for _, c := range []struct {
 		sql  string
 		code adbc.Status
