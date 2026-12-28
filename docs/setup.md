@@ -72,10 +72,20 @@ FCALL and FCALL_RO alone do not authorize SQL data access.
 for invalid arguments. Without a URI it runs offline. `--offline` ignores
 `REDIS_URI`; `--uri` overrides the environment but may expose credentials in
 shell history/process arguments. Raw native errors and URI values are not printed.
-Online checks open a normal driver connection, including its metadata setup and
-recovery, then fetch and validate `SELECT 1`; they do not explicitly create tables
-or ingest sample rows. The output reports the selected transport (Arrow or
-go-redis) and the `CLIENT SETINFO` values sent for that transport. The library
+Online checks first report Redis capabilities for the selected table mode. The
+inspection verifies RESP3 and `FT._LIST`, reads the eviction policy and uses
+`COMMAND INFO` for the common, mode-specific, and optional `ARROW.*` commands
+known to the driver. `MISSING` means Redis returned evidence that the command
+or setting is absent. `DENIED` means the ACL blocked the check. `UNKNOWN` means
+the inspection could not verify it. Cluster API inspection samples individual
+primaries. Registered commands can still be restricted by ACLs, server options,
+or storage mode. Arrow command registration is optional for the driver.
+
+Doctor then opens a normal driver connection, including its metadata setup and
+recovery, and fetches and validates `SELECT 1`. The capability report is
+informational and remains visible if the connection or query fails. The output
+reports the selected transport (Arrow or go-redis) and the `CLIENT SETINFO`
+values sent for that transport. The library
 name also carries the configured table mode (`managed`, `unmanaged`, or `live`). Redis may
 refuse this metadata, so the output reports the values sent even without
 `+client|setinfo`. Manifest checks report the transport and identity separately
@@ -83,25 +93,25 @@ for each driver they load. Read/write timeouts are set to five seconds per comma
 connection retries and URI settings can make the total run longer. A successful
 plaintext connection does not test TLS. Use your actual `rediss://` endpoint to
 check TLS, leaving certificate verification enabled.
-For a private CA, add `--ca-file /path/to/ca.pem`; it applies the driver's explicit
-trust-bundle option to the direct connection and both manifest discovery checks.
+For a private CA, add `--ca-file /path/to/ca.pem`. The trust bundle applies to
+capability inspection, the direct connection and both manifest discovery checks.
 
-By default `doctor` checks the connection that managed tables use. Add `--mode`
-to check the connection options another [table mode](managed-vs-unmanaged-tables.md)
-sets; it applies to the direct connection and both manifest discovery checks:
+By default `doctor` checks live HASH tables. `--mode` applies to capability
+inspection, the direct connection and both manifest discovery checks. Choose
+the [table mode](managed-vs-unmanaged-tables.md) your application uses.
 
 - `--mode live` sets `adbc.redis.live_tables=true`, as [live HASH table](live-hash-tables.md)
-  clients do. Flex mode refuses it.
+  clients do.
+- `--mode managed` selects managed tables, including for OLAP workloads.
 - `--mode unmanaged` sets `adbc.redis.foreign_indexes=true` with mode `unmanaged`,
   as [unmanaged foreign-index](unmanaged-tables.md#register-foreign-indexes) clients
   do. It uses discovery `existing`, so `doctor` registers no application indexes.
-  Tables from unmanaged HASH adoption need no connection option; the default
-  check covers them.
+  For tables from unmanaged HASH adoption, use the mode of the application's
+  connection.
 
 On a database whose application Search indexes exist before the driver's catalog,
-managed setup refuses the connection; live and unmanaged modes create the catalog
-next to those indexes (in Flex mode, unmanaged only). Run `doctor` with the mode
-your application uses.
+managed setup refuses the connection. Live and unmanaged modes create the catalog
+next to those indexes.
 
 `--mode live` also fails on a [managed schema named `redis_live`](live-hash-tables.md#a-managed-schema-named-redis_live)
 left by driver releases v0.0.23 to v0.0.29, and names the fix.
@@ -118,8 +128,8 @@ user without `+cluster|shards +cluster|slots +command` cannot connect in any mod
 `doctor` fails and names those commands. On Redis Flex, the option's default
 `adbc.redis.flex=auto` picks Flex mode only when the user may run Flex detection.
 A user without those permissions, such as the read-only user, gets the non-Flex
-default mode, so `doctor` passes in every mode, `--mode live` included. Such a
-user must set `adbc.redis.flex=true` to read Flex tables; see
+default mode. Doctor can pass in that case. Set `adbc.redis.flex=true` on the
+application connection to read Flex tables with such a user. See
 [selecting the mode](redis-flex.md#selecting-the-mode).
 
 See [driver installation for all 50 integrations](integration-installation.md) for

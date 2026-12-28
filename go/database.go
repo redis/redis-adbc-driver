@@ -763,8 +763,30 @@ func arrowDiscoveryUnavailable(err error) bool {
 		strings.HasPrefix(message, "err unknown subcommand ")
 }
 
+var arrowDiscoveryCommands = []string{
+	"ARROW.HMGET",
+	"ARROW.HGETALL",
+	"ARROW.HAGGREGATE",
+	"ARROW.HAGGREGATE.BULK",
+	"ARROW.HFILTER",
+	"ARROW.SEGMENT.SET",
+	"ARROW.SEGMENT.REDUCE",
+	"ARROW.SEGMENT.GROUPSUM",
+	"ARROW.SEGMENT.STAR.PLAN",
+	"ARROW.SEGMENT.STAR",
+	"ARROW.SEGMENT.STAR.FUSEDPLAN",
+	arrowSegmentFactReduceCommand,
+	arrowSegmentPutWideCommand,
+	"ARROW.FLEX.INFO",
+	arrowModuleInfoCommand,
+	"ARROW.SEARCH",
+	arrowGuardedHashCommand,
+	packedHashInsert,
+	packedHashInsertIf,
+}
+
 func probeArrowModule(ctx context.Context, baseProbe, candidate goredis.UniversalClient, auto bool) (bool, error) {
-	commands, err := baseProbe.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand, "ARROW.FLEX.INFO", arrowModuleInfoCommand, "ARROW.SEARCH", arrowGuardedHashCommand, packedHashInsert, packedHashInsertIf).Slice()
+	commands, err := redisCommandInfo(ctx, baseProbe, arrowDiscoveryCommands)
 	if err != nil {
 		if auto && arrowDiscoveryUnavailable(err) {
 			return false, cancelled(ctx)
@@ -900,6 +922,9 @@ func (d *databaseImpl) Close(ctx context.Context) error {
 }
 
 func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error) {
+	if key == "adbc.redis.server_capabilities" {
+		return d.serverCapabilities(ctx)
+	}
 	if key == OptionStringBackend {
 		return d.backendName(), nil
 	}

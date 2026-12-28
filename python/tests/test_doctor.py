@@ -13,9 +13,11 @@ from adbc_driver_redis import doctor
 def installed(monkeypatch):
     monkeypatch.setattr(doctor, "_driver_path", lambda: "/test/driver.so")
     monkeypatch.setattr(doctor.ctypes, "CDLL", lambda path: SimpleNamespace(AdbcDriverInit=object()))
+    monkeypatch.setattr(doctor, "_capabilities", lambda *args, **kwargs: [])
 
 
 def test_offline_does_not_connect(installed, monkeypatch):
+    monkeypatch.setattr(doctor, "_capabilities", lambda *args: pytest.fail("offline probed the server"))
     monkeypatch.setattr(doctor, "_query", lambda *args: pytest.fail("offline connected"))
     output = io.StringIO()
     assert doctor.diagnose(output=output) == 0
@@ -84,6 +86,55 @@ def test_manifest_checks(installed, monkeypatch):
     assert "driver='redis' CLIENT SETINFO sent: LIB-NAME adbc-redis(arrow,managed), LIB-VER v1.2.4." in result
     assert "driver='rediss' Redis transport: go-redis." in result
     assert "driver='rediss' CLIENT SETINFO details unavailable from this driver." in result
+
+
+def test_capability_report_precedes_failed_sql(installed, monkeypatch):
+    events = []
+
+    def capabilities(uri, *, mode, ca_file):
+        assert (mode, ca_file) == ("unmanaged", "test-ca.pem")
+        events.append("capabilities")
+        return [
+            {"name": "Connection checks", "checks": [
+                {"name": "RESP3", "status": "supported"},
+                {"name": "Redis Search (FT._LIST)", "status": "denied"},
+                {"name": "maxmemory-policy noeviction", "status": "unknown"},
+            ]},
+            {"name": "Arrow transport commands (optional)", "checks": [
+                {"name": "ARROW.HMGET", "status": "supported"},
+                {"name": "ARROW.HGETALL", "status": "missing"},
+            ]},
+        ]
+
+    def query(*args, **kwargs):
+        events.append("query")
+        raise RuntimeError("NOPERM private credential")
+
+    monkeypatch.setattr(doctor, "_capabilities", capabilities)
+    monkeypatch.setattr(doctor, "_query", query)
+    output = io.StringIO()
+    assert doctor.diagnose(uri="rediss://host", mode="unmanaged", ca_file="test-ca.pem", output=output) == 1
+    assert events == ["capabilities", "query"]
+    result = output.getvalue()
+    assert "SUPPORTED: ARROW.HMGET" in result
+    assert "MISSING: ARROW.HGETALL" in result
+    assert "DENIED: Redis Search (FT._LIST)" in result
+    assert "UNKNOWN: maxmemory-policy noeviction" in result
+    assert "private credential" not in result
+
+
+def test_older_library_can_still_pass_sql(installed, monkeypatch):
+    from adbc_driver_manager import NotSupportedError
+
+    def capabilities(*args, **kwargs):
+        raise NotSupportedError("old library private value")
+
+    monkeypatch.setattr(doctor, "_capabilities", capabilities)
+    monkeypatch.setattr(doctor, "_query", lambda *args: ("native", None))
+    output = io.StringIO()
+    assert doctor.diagnose(uri="redis://host", output=output) == 0
+    assert "UNKNOWN: Server capability report unavailable" in output.getvalue()
+    assert "old library private value" not in output.getvalue()
 
 
 def test_manifest_failure(installed, monkeypatch):
@@ -173,6 +224,14 @@ def test_live_driver_and_discovery(uri, tmp_path, monkeypatch, mode):
     assert f"({doctor.MODES[mode][0]})" in output.getvalue()
     assert output.getvalue().count("Redis transport: ") == 3
     result = output.getvalue()
+    assert "SUPPORTED: RESP3, Redis Search (FT._LIST), maxmemory-policy noeviction" in result
+    assert "Arrow transport commands (optional)" in result
+    mode_checks = {
+        "managed": "Managed table commands",
+        "live": "Live HASH table commands",
+        "unmanaged": "Unmanaged table commands",
+    }
+    assert mode_checks[mode] in result
     assert result.count("CLIENT SETINFO sent: LIB-NAME adbc-redis(") == 3
     assert result.count(f",{mode}), LIB-VER ") == 3
 
