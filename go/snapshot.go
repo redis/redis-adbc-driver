@@ -1178,14 +1178,6 @@ const snapshotRowMutation = snapshotRowLayoutLua + snapshotMutationAdmission + s
 
 const snapshotMutationExecute = snapshotMutationPrepare + snapshotMutationApply
 
-const snapshotFlexRowLimit = `
-local n=tonumber(ARGV[7])
-local current=tonumber(redis.call('GET',ARGV[6]) or '0')
-if not n or not current or n<1 or current<0 or current>9007199254740992-n then
- return redis.error_reply('ADBC_FLEX_ROW_ID_LIMIT')
-end
-`
-
 const snapshotMutationPrepare = `
 local private='` + snapshotPrefix + `workspace:'..ARGV[1]..':'
 for i=4,#KEYS do
@@ -1265,12 +1257,6 @@ func fenceSnapshotCommand(ctx context.Context, cmd goredis.Cmder) goredis.Cmder 
 		function := redisFunctionName(snapshotRowMutation)
 		if strings.HasPrefix(fmt.Sprint(keys[len(keys)-1]), snapshotPrefix+"workspace:") {
 			function = redisFunctionName(snapshotMutation)
-		}
-		if scope.store != nil && scope.store.flexEnabled() && strings.EqualFold(fmt.Sprint(original[0]), "incrby") && strings.HasPrefix(fmt.Sprint(original[1]), snapshotWorkspace(scope.id)+"seq:") {
-			// Native INCRBY participates in metadata COW and the writer fence.
-			// Check the Flex numeric-ID ceiling inside that same atomic fence,
-			// before advancing the private counter or recording its presence.
-			function = redisFunctionName(snapshotDataEdges + snapshotDescriptorRefs + snapshotMutationAdmission + snapshotMutationPrepare + snapshotFlexRowLimit + snapshotMutationApply)
 		}
 		args := []any{"FCALL", function, len(keys)}
 		args = append(args, keys...)

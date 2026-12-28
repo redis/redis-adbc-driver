@@ -634,9 +634,6 @@ func TestSnapshotParallelAppendCoordinatesExclusiveWriters(t *testing.T) {
 func TestSnapshotParallelAppendInterleavedRowRanges(t *testing.T) {
 	for _, high := range []bool{false, true} {
 		t.Run(fmt.Sprint("high=", high), func(t *testing.T) {
-			if high && os.Getenv("REDIS_SNAPSHOT_FLEX") == "true" {
-				t.Skip("Flex row IDs are limited to 2^53")
-			}
 			h, raw, _ := newSnapshotHarnessMode(t, false, false)
 			h.exec("CREATE TABLE t(id BIGINT NOT NULL)")
 			s := snapshotTestStore(t, raw)

@@ -308,7 +308,9 @@ Compaction creates its final index before copying complete images. If a populate
 private output has lost its index, the driver retires that job and rebuilds fresh
 output from retained immutable sources. It does not initial-scan Flex or replay
 uncertain mutations. Row-ID allocation uses snapshot metadata copy-on-write and
-an atomic ceiling of 2^53. DROP/replace and GC preserve pinned generations and
+supports positive signed 64-bit IDs, as on RAM. Flex uses exact directory entries
+and HASH values for IDs beyond the precision of Search's numeric ranges.
+DROP/replace and GC preserve pinned generations and
 use registered reference-owned data, rather than legacy prefix deletion.
 Managed physical prefixes remain immutable driver-owned namespaces; direct
 application writes inside them are unsupported.

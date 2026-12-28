@@ -5,6 +5,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -132,10 +133,21 @@ func TestSnapshotFlexRowCounterIsolationAndLimit(t *testing.T) {
 	if err != nil || a.first != exactDoubleLimit {
 		t.Fatal("exact boundary allocation", a, err)
 	}
-	if _, err := s.allocRows(work, meta, row); !isStatus(err, adbc.StatusNotImplemented) {
-		t.Fatal("overflow allocation was admitted", err)
+	a, err = s.allocRows(work, meta, row)
+	if err != nil || a.first != exactDoubleLimit+1 {
+		t.Fatal("allocation above the numeric precision boundary", a, err)
 	}
-	if n, err := s.redis(work).Get(work, seqKey(defaultSchema, "t")).Int64(); err != nil || n != exactDoubleLimit {
+	if err := s.redis(work).Set(work, seqKey(defaultSchema, "t"), int64(math.MaxInt64-1), 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	a, err = s.allocRows(work, meta, row)
+	if err != nil || a.first != math.MaxInt64 {
+		t.Fatal("maximum row ID allocation", a, err)
+	}
+	if _, err := s.allocRows(work, meta, row); err == nil || !strings.Contains(err.Error(), "overflow") {
+		t.Fatal("expected overflow refusal", err)
+	}
+	if n, err := s.redis(work).Get(work, seqKey(defaultSchema, "t")).Int64(); err != nil || n != math.MaxInt64 {
 		t.Fatal("refused allocation advanced sequence", n, err)
 	}
 	h.expectRows("SELECT v FROM t ORDER BY v", "1", "2")

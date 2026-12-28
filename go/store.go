@@ -2164,13 +2164,6 @@ func (s *store) allocRows(ctx context.Context, meta *tableMeta, rows [][]Value) 
 		incr := tx.IncrBy(ctx, seqKey(meta.Schema, meta.Name), int64(len(rows)))
 		cur := tx.Get(ctx, metaKey(meta.Schema, meta.Name))
 		if _, err := tx.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
-			var native interface {
-				error
-				RedisError()
-			}
-			if s.flex && errors.As(err, &native) && strings.Contains(native.Error(), "ADBC_FLEX_ROW_ID_LIMIT") {
-				return rowAlloc{}, flexUnsupported("row IDs beyond 2^53")
-			}
 			return rowAlloc{}, wrapRedis(err, "failed to allocate row ids")
 		}
 		var err error
