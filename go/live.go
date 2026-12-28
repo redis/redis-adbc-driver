@@ -491,23 +491,14 @@ func (s *store) liveIdentity(ctx context.Context, m *tableMeta) (string, error) 
 // exact keys from bounded source SCAN pages, ask Search only for membership,
 // and fetch authoritative HASH images. INKEYS avoids deep Search OFFSET caps.
 //
-// In Flex mode a key INKEYS doesn't match is a candidate too when it may be a
-// HASH over 8 MiB, which Search on Flex INKEYS can miss (#796; see
-// flexInkeysSizes): planWhere keeps a live table's full predicate as the
-// residual, so an extra candidate costs a fetch, and a missed one would be a
-// silently omitted row. Other misses are excluded as before.
+// Live registrations define membership by their source prefix. On Flex a
+// negative INKEYS result is inconclusive at any size (MOD-21916), so evaluate
+// the full SQL predicate against the scanned HASHes.
 func (s *store) liveCandidates(ctx context.Context, m *tableMeta, query string, keys []string) ([]string, error) {
 	if err := s.checkLiveIdentity(ctx, m); err != nil {
 		return nil, err
 	}
-	if query == "" || query == "*" || len(keys) == 0 {
-		return keys, nil
-	}
-	// A restricted reader's FCALL_RO selector covers driver metadata, not
-	// application HASHes. On Flex we cannot validate Search misses with the
-	// size function under that ACL. Keep the scanned keys and let the full
-	// SQL predicate decide from the source HASHes.
-	if s.flexEnabled() && s.restrictedReader {
+	if query == "" || query == "*" || len(keys) == 0 || s.flexEnabled() {
 		return keys, nil
 	}
 	cap := s.paginationCaps(ctx, m.index())[0]
@@ -548,20 +539,6 @@ func (s *store) liveCandidates(ctx context.Context, m *tableMeta, query string, 
 				return nil, errorf(adbc.StatusIO, "live candidate key is outside its requested batch")
 			}
 			delete(allowed, key)
-		}
-		if s.flexEnabled() && len(allowed) > 0 {
-			misses := make([]string, 0, len(allowed))
-			for _, key := range batch {
-				if allowed[key] {
-					misses = append(misses, key)
-				}
-			}
-			if err := s.flexInkeysSizes(ctx, misses, func(key string) error {
-				delete(allowed, key) // may be over 8 MiB: keep it as a candidate
-				return nil
-			}); err != nil {
-				return nil, err
-			}
 		}
 		// allowed now holds the excluded keys; keep the SCAN order.
 		for _, key := range batch {

@@ -32,7 +32,6 @@ var auditedReadOnlyRedisFunctions = map[string]string{
 	"search admission":           snapshotSearchAdmission,
 	"flex probe permission":      flexProbePermissionLua,
 	"flex capability permission": flexCapabilityPermissionLua,
-	"flex HASH size":             flexHashSizeLua,
 	"flex UPDATE size check":     flexKeyRowCheckLua,
 }
 

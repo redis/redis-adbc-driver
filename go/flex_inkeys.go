@@ -4,21 +4,14 @@ package redis
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// flexInkeysHashBytes is the HASH size above which Search on Flex can miss a
-// document in FT.SEARCH INKEYS (#796). The size is the HASH's serialized form:
-// a type byte and field count, then a length prefix and the bytes of each field
-// name and value, plus 8 bytes and a prefix per field when fields have TTLs.
-// The write that takes a HASH over 8 MiB leaves a document that queries without
-// INKEYS still return, but that INKEYS never matches. A later write while the
-// HASH stays over the limit makes INKEYS match it again, and Search keeps the
-// earlier document as a duplicate. So a HASH that INKEYS misses this way is over
-// the limit when it is read. Measured on Redis Software 8.2.6 with Search 8.8.8.
+// flexInkeysHashBytes is the existing write-side guard for unmanaged HASHes.
+// Search on Flex can miss writes near or beyond this size in FT.SEARCH INKEYS
+// (MOD-21916). Size alone cannot prove membership or non-membership.
 const flexInkeysHashBytes = 8 << 20
 
 // flexHashBytes bounds a HASH's serialized size from above: its field names and
@@ -27,124 +20,91 @@ const flexInkeysHashBytes = 8 << 20
 // per field) fit within those allowances.
 func flexHashBytes(fields, bytes int) int { return 32 + 24*fields + bytes }
 
-// flexHashSizeLua bounds KEYS[1]'s size as flexHashBytes does, without
-// returning values. ARGV is the HSCAN cursor ('0' starts), the bytes counted so
-// far, the limit and a work budget for this call: one unit per HSCAN page and
-// per field. The reply is {0} when the key is not a HASH, {2} once the bound
-// reaches the limit, and otherwise {1, cursor, bytes}: cursor '0' when every
-// field was counted. HSCAN may repeat a field, which only raises the bound.
-const flexHashSizeLua = `
-if redis.call('TYPE', KEYS[1]).ok ~= 'hash' then return {0} end
-local cursor, bytes, limit, budget = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4])
-if cursor == '0' then bytes = 32 + 24 * redis.call('HLEN', KEYS[1]) end
-while bytes < limit and budget > 0 do
-  local page = redis.call('HSCAN', KEYS[1], cursor, 'COUNT', 128, 'NOVALUES')
-  cursor = page[1]
-  budget = budget - 1 - #page[2]
-  for _, field in ipairs(page[2]) do
-    bytes = bytes + #field + redis.call('HSTRLEN', KEYS[1], field)
-  end
-  if cursor == '0' then break end
-end
-if bytes >= limit then return {2} end
-return {1, cursor, bytes}
-`
+// Bound the match-all fallback to one reply. A full page cannot prove absence,
+// even if the server reports its total as the page size.
+const flexInkeysProofLimit = 4096
 
-var flexHashSizeScript = newReadOnlyRedisFunction(flexHashSizeLua)
-
-// flexHashSizeBudget is the work budget of one flexHashSizeLua call.
-const flexHashSizeBudget = 1024
-
-// flexHashSizeRounds bounds the calls for one key. A HASH under the limit has
-// fewer than 350,000 fields, so its size is known in a few hundred calls.
-const flexHashSizeRounds = 1 << 16
-
-// flexInkeysMisses checks the keys a singleton INKEYS count reported as not
-// members of an index. A key that is no longer a HASH, or a HASH that is
-// certainly under flexInkeysHashBytes, is a true non-member. A HASH that may be
-// over the limit fails the read, because Search on Flex could have missed it.
-// Only direct, complete replies decide: any error, including a refusal inside a
-// pipeline, fails the read rather than omitting a key.
-func (s *store) flexInkeysMisses(ctx context.Context, keys []string) error {
-	return s.flexInkeysSizes(ctx, keys, flexInkeysUnreadable)
-}
-
-// flexInkeysSizes measures keys as flexInkeysMisses describes and calls
-// uncertain for each HASH that may be over flexInkeysHashBytes; an error from
-// it ends the check. Live reads (liveCandidates) keep such a key as a candidate
-// instead, since they check the full predicate on every fetched row.
-func (s *store) flexInkeysSizes(ctx context.Context, keys []string, uncertain func(key string) error) error {
-	type probe struct {
-		key, cursor string
-		bytes       int64
+func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string) ([]string, error) {
+	if err := cancelled(ctx); err != nil {
+		return nil, err
 	}
-	pending := make([]probe, len(keys))
-	for i, key := range keys {
-		pending[i] = probe{key: key, cursor: "0"}
+	pipe := s.redis(ctx).Pipeline()
+	types := make([]*goredis.Cmd, len(misses))
+	for i, key := range misses {
+		cmd := goredis.NewCmd(ctx, "TYPE", key)
+		cmd.SetFirstKeyPos(1)
+		if err := pipe.Process(ctx, onceCmd{cmd}); err != nil {
+			return nil, wrapRedis(err, "Flex INKEYS source type check failed")
+		}
+		types[i] = cmd
 	}
-	for round := 0; len(pending) > 0; round++ {
-		if err := cancelled(ctx); err != nil {
-			return err
-		}
-		if round >= flexHashSizeRounds {
-			return errorf(adbc.StatusIO, "Flex HASH size check did not finish")
-		}
-		pipe := s.redis(ctx).Pipeline()
-		commands := make([]*goredis.Cmd, len(pending))
-		for i, p := range pending {
-			args := append(flexHashSizeScript.Args(1), p.key, p.cursor, p.bytes, flexInkeysHashBytes, flexHashSizeBudget)
-			commands[i] = goredis.NewCmd(ctx, args...)
-			_ = pipe.Process(ctx, onceCmd{commands[i]})
-		}
-		_, execErr := pipe.Exec(ctx)
-		var next []probe
-		for i, command := range commands {
-			reply, err := command.Slice()
-			if err != nil {
-				return wrapRedis(err, "Flex HASH size check failed")
-			}
-			state, ok := int64(-1), len(reply) > 0
-			if ok {
-				state, ok = reply[0].(int64)
-			}
-			switch {
-			case ok && state == 0 && len(reply) == 1:
-				continue
-			case ok && state == 2 && len(reply) == 1:
-				if err := uncertain(pending[i].key); err != nil {
-					return err
-				}
-				continue
-			case ok && state == 1 && len(reply) == 3:
-				cursor, cursorOK := reply[1].(string)
-				bytes, bytesOK := reply[2].(int64)
-				if _, err := strconv.ParseUint(cursor, 10, 64); cursorOK && bytesOK && err == nil && bytes >= pending[i].bytes && bytes < flexInkeysHashBytes {
-					if cursor != "0" {
-						next = append(next, probe{key: pending[i].key, cursor: cursor, bytes: bytes})
-					}
-					continue
-				}
-			}
-			return errorf(adbc.StatusIO, "invalid Flex HASH size reply")
-		}
-		// Every reply was direct; an outer error is still unaccounted reply loss.
-		if execErr != nil {
-			return wrapRedis(execErr, "Flex HASH size check failed")
-		}
-		pending = next
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil, wrapRedis(err, "Flex INKEYS source type check failed")
 	}
-	return nil
-}
-
-func flexInkeysUnreadable(key string) error {
-	return errorf(adbc.StatusNotImplemented, "Flex mode cannot read unmanaged source HASH %.256q: it may be over 8 MiB, and Search on Flex FT.SEARCH INKEYS can miss such HASHes; the read would omit it", key)
+	var hashes []string
+	for i, cmd := range types {
+		kind, err := cmd.Text()
+		if err != nil {
+			return nil, wrapRedis(err, "Flex INKEYS source type check failed")
+		}
+		if kind == "" {
+			return nil, errorf(adbc.StatusIO, "empty Flex INKEYS source type reply")
+		}
+		if kind == "hash" {
+			hashes = append(hashes, misses[i])
+		}
+	}
+	if len(hashes) == 0 {
+		return members, nil
+	}
+	if err := cancelled(ctx); err != nil {
+		return nil, err
+	}
+	expected, err := s.countMatches(ctx, index, "*")
+	if err != nil {
+		return nil, err
+	}
+	if expected < 0 || expected >= flexInkeysProofLimit {
+		return nil, errorf(adbc.StatusNotImplemented, "cannot verify Flex INKEYS miss for %.256q: application index %q must return fewer than %d keys", hashes[0], index, flexInkeysProofLimit)
+	}
+	// Deliberately omit INKEYS and do not infer membership from source HASHes.
+	// Search applies the application index's own FILTER and prefix rules.
+	reply, err := node.Do(ctx, "FT.SEARCH", index, "*", "NOCONTENT", "LIMIT", 0, int(expected)+1, "TIMEOUT", 0, "DIALECT", 2).Result()
+	if err != nil {
+		return nil, wrapRedis(err, "Flex INKEYS membership fallback failed")
+	}
+	if snapshotReplyWarning(reply) {
+		return nil, errorf(adbc.StatusIO, "Flex INKEYS membership fallback returned a partial-result warning")
+	}
+	count, keys, err := parseBoundedSearch(reply)
+	if err != nil {
+		return nil, err
+	}
+	if count != expected || count != int64(len(keys)) {
+		return nil, errorf(adbc.StatusIO, "cannot verify Flex INKEYS miss for %.256q: application index %q did not return the expected complete key list", hashes[0], index)
+	}
+	indexed := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		if key == "" {
+			return nil, errorf(adbc.StatusIO, "empty key in Flex INKEYS membership fallback")
+		}
+		// Search can retain two documents for one HASH after a large write.
+		// The counts above account for documents. SQL membership is per key.
+		indexed[key] = true
+	}
+	for _, key := range hashes {
+		if indexed[key] {
+			members = append(members, key)
+		}
+	}
+	return members, nil
 }
 
 // flexKeyRowSizeLua refuses a keyRowUpdateLua change (same KEYS and ARGV, with
 // n already read) that would grow KEYS[1]'s flexHashBytes bound to
 // flexInkeysHashBytes or more: -2. A change that doesn't grow the bound can't
 // take a HASH over the limit, and is allowed without measuring. Otherwise the
-// unchanged fields are measured, as flexHashSizeLua does, within a budget of
+// unchanged fields are measured without fetching values, within a budget of
 // 8,192 units (one per HSCAN page and per field); a HASH too wide to measure
 // within it is refused too: -3. The literals are flexInkeysHashBytes and
 // flexKeyRowSizeBudget. Fields that HSCAN repeats only raise the bound, and a

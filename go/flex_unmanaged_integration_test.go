@@ -117,9 +117,6 @@ func TestFlexUnmanagedForeignMembership(t *testing.T) {
 		t.Fatal("DML escaped source FILTER membership")
 	}
 	foreign.expectError("INSERT INTO redis_foreign.filtered (__key,n) VALUES ('other:new',9)", "filtered foreign index")
-	if err := foreign.setConnOption(OptionStringForeignIndexesMode, "managed"); err == nil {
-		t.Fatal("enabled Flex discovery switched to managed mode")
-	}
 	if err := raw.PExpire(h.ctx, "app:a", time.Millisecond).Err(); err != nil {
 		t.Fatal(err)
 	}

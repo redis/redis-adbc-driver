@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,10 +14,8 @@ import (
 	"github.com/apache/arrow-adbc/go/adbc"
 )
 
-// Search on Flex FT.SEARCH INKEYS misses a HASH that the write taking it over
-// 8 MiB indexed (#796). Unmanaged reads of such a HASH must fail rather than
-// omit it, and a HASH that INKEYS matches is returned at any size. RAM
-// databases match every HASH. Run on Flex (REDIS_SNAPSHOT_FLEX=true) and RAM.
+// A Flex singleton INKEYS lookup can miss indexed HASHes on both sides of
+// 8 MiB. The SQL read must still return the rows. Run on Flex and RAM.
 func TestFlexUnmanagedLargeHashes(t *testing.T) {
 	flex := os.Getenv("REDIS_SNAPSHOT_FLEX") == "true"
 	h, raw, _ := newSnapshotHarnessOptions(t, false, false, map[string]string{OptionStringFlex: strconv.FormatBool(flex)})
@@ -54,70 +51,22 @@ func TestFlexUnmanagedLargeHashes(t *testing.T) {
 		}
 		return n == 0
 	}
-	// A read returns every row in its scope, or fails naming the Flex limit when
-	// INKEYS misses one of them. It never returns a partial result.
-	expect := func(sql string, scope []int, want ...string) {
-		t.Helper()
-		var lost []string
-		for _, i := range scope {
-			if key := fmt.Sprintf("app:%d", i); missed(key) {
-				lost = append(lost, key)
-			}
-		}
-		if len(lost) == 0 {
-			h.expectRows(sql, want...)
-			return
-		}
-		if !flex {
-			t.Fatalf("RAM INKEYS missed %v", lost)
-		}
-		err := h.queryErr(sql)
-		var ae adbc.Error
-		if err == nil || !strings.Contains(err.Error(), "Search on Flex FT.SEARCH INKEYS can miss") || !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented {
-			t.Fatalf("%s with INKEYS missing %v: got %v, want the Flex limit error", sql, lost, err)
-		}
-	}
-	all := []int{1, 2, 3, 4, 5}
-	check := func() {
-		t.Helper()
-		expect("SELECT COUNT(*) FROM t", all, "5")
-		expect("SELECT n FROM t WHERE n >= 3 ORDER BY n", all, "3", "4", "5")
-		expect("SELECT n FROM t WHERE __key = 'app:5'", []int{5}, "5")
-		expect("SELECT n FROM t WHERE __key = 'app:4'", []int{4}, "4")
-		expect("SELECT n FROM t WHERE __key = 'app:3'", []int{3}, "3")
-		// Only single-key equality is a direct lookup; this scan reaches every key.
-		expect("SELECT n FROM t WHERE __key IN ('app:1', 'app:2', 'app:3') ORDER BY n", all, "1", "2", "3")
-	}
 	var lost []string
 	for i := range sizes {
 		if missed(fmt.Sprintf("app:%d", i+1)) {
 			lost = append(lost, fmt.Sprintf("app:%d", i+1))
 		}
 	}
-	switch {
-	case !flex && len(lost) > 0:
+	if !flex && len(lost) > 0 {
 		t.Fatalf("RAM INKEYS missed %v", lost)
-	case flex && !slices.Equal(lost, []string{"app:4", "app:5"}):
-		// The failure path below is exercised only while the server misses them.
-		t.Logf("Search on Flex INKEYS missed %v; #796 observed app:4 and app:5", lost)
 	}
-	check()
-
-	// A later write to a HASH that stays over 8 MiB makes INKEYS match it again.
-	// Either way, reads stay complete or fail.
-	for _, i := range []int{4, 5} {
-		if err := raw.HSet(h.ctx, fmt.Sprintf("app:%d", i), "n", i).Err(); err != nil {
-			t.Fatal(err)
-		}
+	t.Logf("Native INKEYS misses: %v", lost)
+	h.expectRows("SELECT COUNT(*) FROM t", "5")
+	h.expectRows("SELECT n FROM t WHERE n >= 3 ORDER BY n", "3", "4", "5")
+	for i := 1; i <= len(sizes); i++ {
+		h.expectRows(fmt.Sprintf("SELECT n FROM t WHERE __key = 'app:%d'", i), strconv.Itoa(i))
 	}
-	waitFor(t, "rewritten source indexed", func() bool {
-		n, err := (&store{client: raw}).countMatches(h.ctx, "app_idx", "@n:[4 5]")
-		return err == nil && n >= 2
-	})
-	if docs, err := (&store{client: raw}).countMatches(h.ctx, "app_idx", "*"); err == nil {
-		t.Logf("after rewriting app:4 and app:5: INKEYS misses app:4=%v app:5=%v; the index counts %d documents", missed("app:4"), missed("app:5"), docs)
-	}
-	check()
+	h.expectRows("SELECT n FROM t WHERE __key IN ('app:1', 'app:2', 'app:3') ORDER BY n", "1", "2", "3")
 
 	// Flex refuses an INSERT whose HASH would reach 8 MiB before sending it. A
 	// row under the limit is written and read back in both modes.
@@ -136,9 +85,6 @@ func TestFlexUnmanagedLargeHashes(t *testing.T) {
 		h.expectRows("SELECT n FROM t WHERE __key = 'app:6'", "6")
 	}
 	h.exec("INSERT INTO t (__key, n, blob) VALUES ('app:7', 7, repeat('x', 8387584))")
-	if missed("app:7") {
-		t.Fatal("INKEYS missed a driver INSERT under the limit")
-	}
 	h.expectRows("SELECT n, length(blob) FROM t WHERE __key = 'app:7'", "7|8387584")
 
 	// Flex refuses an UPDATE that would grow a HASH to 8 MiB or more before
@@ -164,58 +110,9 @@ func TestFlexUnmanagedLargeHashes(t *testing.T) {
 	// An UPDATE that doesn't grow a HASH over the limit is applied in both
 	// modes, and so is one that removes a large field.
 	h.exec("UPDATE t SET n = 9 WHERE __key = 'app:5'")
-	expect("SELECT n FROM t WHERE __key = 'app:5'", []int{5}, "9")
+	h.expectRows("SELECT n FROM t WHERE __key = 'app:5'", "9")
 	h.exec("UPDATE t SET blob = NULL WHERE __key = 'app:4'")
-	expect("SELECT n, blob IS NULL FROM t WHERE __key = 'app:4'", []int{4}, "4|true")
-}
-
-// The server-side size bound of a key that INKEYS doesn't match: exact at the
-// limit, resumable across calls, and refusing very wide HASHes from HLEN.
-func TestFlexHashSizeCheck(t *testing.T) {
-	h, raw, _ := newSnapshotHarnessOptions(t, false, false, nil)
-	s := snapshotTestStore(t, raw)
-	ctx := h.ctx
-	one := flexInkeysHashBytes - flexHashBytes(1, len("v"))
-	for key, value := range map[string]string{"size:under": strings.Repeat("x", one-1), "size:at": strings.Repeat("x", one)} {
-		if err := raw.HSet(ctx, key, "v", value).Err(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := raw.Set(ctx, "size:string", strings.Repeat("x", 9<<20), 0).Err(); err != nil {
-		t.Fatal(err)
-	}
-	// More fields than one call's budget: the check resumes from its cursor.
-	wide := make([]any, 0, 6000)
-	for i := 0; i < 3000; i++ {
-		wide = append(wide, fmt.Sprintf("f%d", i), "1")
-	}
-	if err := raw.HSet(ctx, "size:wide", wide...).Err(); err != nil {
-		t.Fatal(err)
-	}
-	// 32 + 24 per field reaches the limit at 349,524 fields, before any HSCAN.
-	pipe := raw.Pipeline()
-	for first := 0; first < 349524; first += 4096 {
-		fields := make([]any, 0, 8192)
-		for i := first; i < min(first+4096, 349524); i++ {
-			fields = append(fields, strconv.Itoa(i), "")
-		}
-		pipe.HSet(ctx, "size:fields", fields...)
-	}
-	if _, err := pipe.Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if n := raw.HLen(ctx, "size:fields").Val(); n != 349524 {
-		t.Fatalf("size:fields has %d fields", n)
-	}
-	if err := s.flexInkeysMisses(ctx, []string{"size:missing", "size:string", "size:under", "size:wide"}); err != nil {
-		t.Fatal("small or non-HASH keys:", err)
-	}
-	for _, key := range []string{"size:at", "size:fields"} {
-		err := s.flexInkeysMisses(ctx, []string{"size:under", key})
-		if err == nil || !strings.Contains(err.Error(), strconv.Quote(key)) {
-			t.Fatalf("%s: got %v, want the Flex limit error", key, err)
-		}
-	}
+	h.expectRows("SELECT n, blob IS NULL FROM t WHERE __key = 'app:4'", "4|true")
 }
 
 // The Flex UPDATE function refuses a change that would grow a HASH's bound to
@@ -315,9 +212,8 @@ func TestFlexKeyRowUpdateSizeCheck(t *testing.T) {
 	}
 }
 
-// A failed Flex membership proof must never replace an earlier managed copy
-// with a partial refresh. Use Search's reported membership to also exercise
-// successful capture on builds that fix the INKEYS limitation.
+// A complete Search key list can prove membership for managed foreign-index
+// refresh even when the singleton INKEYS check misses a source HASH.
 func TestFlexManagedForeignRefreshLargeHash(t *testing.T) {
 	if os.Getenv("REDIS_SNAPSHOT_FLEX") != "true" {
 		t.Skip("requires a disposable Redis Software Flex database")
@@ -356,25 +252,11 @@ func TestFlexManagedForeignRefreshLargeHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
-	err = h.setConnOption(OptionStringForeignIndexesRefresh, "true")
-	switch count {
-	case 0:
-		if err == nil || !strings.Contains(err.Error(), "Search on Flex FT.SEARCH INKEYS can miss") {
-			t.Fatalf("large HASH with uncertain membership: %v", err)
-		}
-		if current := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val(); current != root {
-			t.Fatal("incomplete refresh published a new generation")
-		}
-		h.expectRows("SELECT n FROM redis_foreign."+index, "1")
-	case 1:
-		if err != nil {
-			t.Fatal(err)
-		}
-		h.expectRows("SELECT n FROM redis_foreign."+index+" ORDER BY n", "1", "2")
-	default:
-		t.Fatalf("unexpected source membership count %d", count)
+	t.Logf("Native INKEYS count for the large source HASH: %d", count)
+	if err := h.setConnOption(OptionStringForeignIndexesRefresh, "true"); err != nil {
+		t.Fatal(err)
 	}
+	h.expectRows("SELECT n FROM redis_foreign."+index+" ORDER BY n", "1", "2")
 	if n, err := raw.HStrLen(h.ctx, key, "blob").Result(); err != nil || n != 9<<20 {
 		t.Fatalf("refresh changed source HASH: size=%d err=%v", n, err)
 	}

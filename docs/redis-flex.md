@@ -344,8 +344,9 @@ Managed foreign-index discovery and refresh use the same import contract on
 Flex and RAM. The driver captures HASHes belonging to the application index,
 including its filter and multiple prefixes, then publishes a private managed
 copy. Capture uses bounded SCAN pages and singleton Search membership counts.
-If Search returns a partial-result warning or an INKEYS miss cannot be verified
-for a large HASH, the driver stops and preserves any previously published copy.
+If Search returns a partial-result warning or the driver cannot verify an
+INKEYS miss against the source index, the import stops and preserves any
+previously published copy.
 The original binary source key remains available as `__key` and Flex evaluates
 its predicates against the copied HASH. Managed-copy HASH imports through
 `redis-adbc adopt` share this provenance behavior. See the
@@ -379,21 +380,17 @@ Unmanaged Arrow creation and dedicated replacement build their membership index
 with a `TAG` attribute on `__adbc_membership`, a field that no row has, since
 Search on Flex refuses `NOINDEX`.
 
-Search on Flex can miss a HASH over 8 MiB in FT.SEARCH INKEYS
-([#796](https://github.com/redis/redis-adbc-driver/issues/796)). The size is
-the HASH's serialized form: a length prefix and the bytes of each field name and
-value, plus TTL metadata when fields have TTLs; the key name doesn't count. The
-write that takes a HASH over 8 MiB leaves a document that INKEYS never matches,
-though queries without INKEYS still return it and FT.INFO counts it. A later
-write while the HASH stays over 8 MiB makes INKEYS match it again, and the index
-keeps the earlier document as a duplicate. So in Flex mode a count of 0 doesn't
-by itself exclude a key. The driver measures each such key with a bounded,
-read-only Redis Function (TYPE and HLEN, then HSCAN NOVALUES and HSTRLEN, at
-most 1,024 fields per call; no values are returned). A key that is no longer a
-HASH, or a HASH certainly under 8 MiB (its field names and values plus 24 bytes
-per field and 32 per HASH), stays excluded. Otherwise the read fails with
-NotImplemented, naming the key, instead of omitting it. An error or a malformed
-reply also fails the read. A HASH that INKEYS matches is read at any size.
+Search on Flex can miss indexed HASHes in `FT.SEARCH … INKEYS`, including
+HASHes below 8 MiB ([MOD-21916](https://redislabs.atlassian.net/browse/MOD-21916)).
+After a zero count, `TYPE` can rule out a missing key or a non-HASH. For an
+existing HASH, the driver checks a complete match-all key list from the same
+application index without INKEYS. The index's FILTER and prefixes still govern
+membership. The list must agree with the match-all count, be warning-free and
+have fewer than 4,096 results. Multiple documents for one HASH establish
+membership only once. If the driver cannot
+establish membership within that bound, it returns an error. Positive INKEYS
+matches need no fallback.
+
 Unmanaged INSERT refuses a row that would reach that bound, before sending it
 (InvalidArgument). Unmanaged UPDATE refuses a change that would grow a HASH's
 bound to 8 MiB or more (InvalidArgument), first with a read-only check of every
@@ -401,13 +398,11 @@ changed row before writing any, then again atomically as it writes each row. A
 change that doesn't grow a HASH is applied without measuring it, so a HASH
 already over 8 MiB still takes same-size and shrinking changes. A growing change
 to a HASH with more fields than one atomic check measures (about 8,000) is
-refused with NotImplemented. An application write can still take a HASH over
-8 MiB; reads that reach it then fail until a later write makes INKEYS match it.
+refused with NotImplemented. Application writes can still cross that bound.
 
 These rows remain live, without source snapshots or atomic multi-row writes.
 Native source ACLs and the unmanaged operation exclusions still apply. Readers
-need SCAN, FT.SEARCH and FT.INFO, and FCALL_RO with TYPE, HLEN, HSCAN and
-HSTRLEN for keys INKEYS doesn't match. Their key deduplication memory grows with
+need SCAN, FT.SEARCH and FT.INFO, plus TYPE for keys INKEYS doesn't match. Their key deduplication memory grows with
 source cardinality. See [current unmanaged validation](sdlc/changes/flex-unmanaged/validation.md)
 and the [8 MiB INKEYS limit](sdlc/changes/flex-inkeys-hash-limit/validation.md).
 
@@ -426,16 +421,11 @@ field there. The registration records that its index is plain. A default-mode
 connection refuses such a table, naming it and `adbc.redis.flex=true`, as it
 refuses managed tables created in Flex mode.
 
-A live read checks the full SQL predicate on every HASH it fetches; Search only
-narrows the candidates. In Flex mode, empty-string comparisons and `LIKE`
-prefixes are checked on the rows alone. Search on Flex INKEYS can miss a HASH
-over 8 MiB ([above](#unmanaged-application-tables)). A live read measures each
-key that INKEYS didn't match with the same bounded, read-only Redis Function,
-and keeps a HASH that may be over the limit as a candidate. So unlike an
-unmanaged read, a live read returns such a HASH whenever it matches, at the
-cost of fetching it. Live readers therefore need FCALL_RO with TYPE, HLEN,
-HSCAN and HSTRLEN too. Unlike unmanaged writes, live SQL INSERT, UPDATE, MERGE
-and Arrow append have no 8 MiB bound. Flex mode's 24 MiB ceiling on one row's
+A live read checks the full SQL predicate on every HASH it fetches. Flex uses
+the scanned HASHes under the registered prefix because a negative INKEYS
+result may omit a matching row. Live SQL INSERT, UPDATE, MERGE and Arrow
+append have no 8 MiB bound.
+Flex mode's 24 MiB ceiling on one row's
 Redis Function call ([below](#capabilities-and-scope)) still refuses a larger
 live INSERT or Arrow row before sending it; a SQL INSERT checks all its rows
 before writing any.
