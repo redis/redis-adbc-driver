@@ -338,8 +338,12 @@ with the catalog change. Readers pinned to an older generation retain its
 schema, rows and indexes. DROP INDEX removes the SQL name and keeps the
 table's Search attributes. See the [managed DDL change record](sdlc/changes/flex-managed-ddl/intent.md).
 
-Managed foreign imports and materialized views remain unsupported. Managed-copy
-HASH imports (`redis-adbc adopt` in its default mode) have focused coverage
+Permanent managed materialized views support creation, refresh (including
+`CONCURRENTLY` and `WITH NO DATA`), rename and drop. Refresh publishes a new
+plain index and row generation together. Readers pinned before a refresh
+retain the prior generation. See the [native validation follow-up](sdlc/changes/flex-native-followups/validation.md).
+
+Managed foreign imports remain unsupported. Managed-copy HASH imports (`redis-adbc adopt` in its default mode) have focused coverage
 with filtered reads. Unmanaged registrations have the separate live-source
 contract below. Cloud compatibility and current restart/failover coverage
 are outside the focused snapshot validation.
@@ -495,8 +499,8 @@ The following scope and limits apply:
 - Managed DDL applies to driver-owned tables created by SQL or Arrow
   ingestion, copied, or imported as managed copies. [Unmanaged registrations](#unmanaged-application-tables)
   and [live tables](live-hash-tables.md) have their own DDL rules.
-- Materialized views and managed foreign-index discovery return ADBC
-  NotImplemented with SQLSTATE `0A000` (feature_not_supported).
+- Managed foreign-index discovery returns ADBC NotImplemented with SQLSTATE
+  `0A000` (feature_not_supported).
   A single table rename with
   `adbc.redis.rename_rekey=true` uses the bounded Flex reader and copies HASH fields
   into a fresh physical generation, preserving the existing lease/recovery contract.

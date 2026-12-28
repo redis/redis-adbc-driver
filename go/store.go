@@ -1302,7 +1302,7 @@ func (s *store) hydrateTableMetadata(ctx context.Context, meta *tableMeta, readA
 	if (s.flex || meta.PlainIndex) && !meta.Unmanaged && (meta.Adopted || meta.KeyRows || meta.AppIndex || meta.Foreign) {
 		return flexUnsupported("adopted and application indexes")
 	}
-	if s.flex && meta.MaterializedSQL != "" {
+	if s.flex && !s.snapshots && meta.MaterializedSQL != "" {
 		return flexUnsupported("materialized views")
 	}
 	if meta.PlainIndex && !s.flex {

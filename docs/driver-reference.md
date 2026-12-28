@@ -604,8 +604,8 @@ On a Flex v2 database with Search on disk (Search on Flex), the driver runs
 managed tables in its [Flex mode](redis-flex.md), with
 statement snapshots. Flex mode uses plain indexes, reads exact row directories
 and evaluates SQL in the driver. Managed ALTER TABLE and CREATE INDEX use the
-snapshot publication path. Materialized views and managed foreign indexes
-remain unsupported in Flex mode.
+snapshot publication path, as do materialized-view creation and refresh.
+Managed foreign indexes remain unsupported in Flex mode.
 
 The driver detects Search on Flex when a connection opens, so no option is
 needed (`adbc.redis.flex=auto`); `true` and `false` force a mode. See

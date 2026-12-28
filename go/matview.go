@@ -92,7 +92,7 @@ func (e *executor) matView(ctx context.Context, t TableName) (*tableMeta, error)
 }
 
 func (e *executor) runCreateMatView(ctx context.Context, st *CreateViewStmt) (int64, error) {
-	if e.store.flexEnabled() {
+	if e.store.flexEnabled() && !e.store.snapshots {
 		return 0, flexUnsupported("materialized views")
 	}
 	if st.OrReplace || st.Temporary {
@@ -197,6 +197,7 @@ func (e *executor) refreshMatView(ctx context.Context, m *tableMeta, noData bool
 	for i := range stage.Columns {
 		stage.Columns[i].Missing = ""
 		stage.Columns[i].MissingThrough = 0
+		stage.Columns[i].TagValues, stage.Columns[i].TagsChecked, stage.Columns[i].NaNs = "", false, false
 	}
 	if _, err = e.store.createTable(ctx, stage, false); err != nil {
 		return 0, err
@@ -217,6 +218,12 @@ func (e *executor) refreshMatView(ctx context.Context, m *tableMeta, noData bool
 		}
 	}
 	n, err := e.store.insertRows(ctx, stage, rows)
+	if err != nil {
+		return 0, err
+	}
+	// Row writes record the new generation's Search value facts on its
+	// private descriptor. Publish them with its row and index references.
+	staged, err := e.store.getTableMetadata(ctx, stage.Schema, stage.Name)
 	if err != nil {
 		return 0, err
 	}
@@ -243,6 +250,9 @@ func (e *executor) refreshMatView(ctx context.Context, m *tableMeta, noData bool
 		for i := range cur.Columns {
 			cur.Columns[i].Missing = ""
 			cur.Columns[i].MissingThrough = 0
+			cur.Columns[i].TagValues = staged.Columns[i].TagValues
+			cur.Columns[i].TagsChecked = staged.Columns[i].TagsChecked
+			cur.Columns[i].NaNs = staged.Columns[i].NaNs
 		}
 		raw, err := marshalMeta(cur)
 		if err != nil {
@@ -284,7 +294,7 @@ func (e *executor) refreshMatView(ctx context.Context, m *tableMeta, noData bool
 }
 
 func (e *executor) runRefreshMatView(ctx context.Context, st *RefreshMatViewStmt) (int64, error) {
-	if e.store.flexEnabled() {
+	if e.store.flexEnabled() && !e.store.snapshots {
 		return 0, flexUnsupported("materialized view refresh")
 	}
 	m, err := e.matView(ctx, st.Name)

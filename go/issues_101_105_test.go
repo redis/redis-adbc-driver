@@ -61,12 +61,7 @@ func TestSQLNamedIndexAndMatView(t *testing.T) {
 	h.expectRows("SELECT is_indexed FROM information_schema.columns WHERE table_name='it_new_idx' AND column_name='label'", "YES")
 	h.expectRows("SELECT tablename FROM pg_indexes WHERE indexname='it_new_idx_label'", "it_new_idx")
 	h.expectRows("SELECT id FROM it_new_idx WHERE label='two'", "2")
-	if h.isFlex() {
-		h.exec("DROP INDEX it_new_idx_label")
-		h.expectRows("SELECT count(*) FROM pg_indexes WHERE indexname='it_new_idx_label'", "0")
-		h.expectRows("SELECT id FROM it_new_idx WHERE label='two'", "2")
-	}
-	h.execOrSkipFlex("CREATE MATERIALIZED VIEW it_new_mv AS SELECT count(*) AS n FROM it_new_idx", "materialized views")
+	h.exec("CREATE MATERIALIZED VIEW it_new_mv AS SELECT count(*) AS n FROM it_new_idx")
 	h.expectRows("SELECT n FROM it_new_mv", "2")
 	h.exec("INSERT INTO it_new_idx VALUES (3,'three')")
 	h.expectRows("SELECT n FROM it_new_mv", "2")
@@ -153,7 +148,7 @@ func TestSQLNewFeatureErrorsAndMetadata(t *testing.T) {
 	h.expectRows("INSERT INTO it_new_meta(u) VALUES (NULL) RETURNING id", "50")
 	h.expectRows("SELECT id FROM it_new_meta WHERE u='A0EEBC999C0B4EF8BB6D6BB9BD380A11'", "7")
 	independent()
-	h.execOrSkipFlex("CREATE MATERIALIZED VIEW it_new_empty AS SELECT * FROM it_new_meta WITH NO DATA", "materialized views")
+	h.exec("CREATE MATERIALIZED VIEW it_new_empty AS SELECT * FROM it_new_meta WITH NO DATA")
 	h.expectError("SELECT * FROM it_new_empty", "has not been populated")
 	h.expectError("INSERT INTO it_new_empty VALUES (1,NULL)", "cannot change materialized view")
 	h.exec("REFRESH MATERIALIZED VIEW it_new_empty")
@@ -236,14 +231,10 @@ func TestSQLAutoIngestOwnershipAndFailedRefresh(t *testing.T) {
 	}
 	h.expectRows("SELECT generated_id,id FROM it_new_bulk ORDER BY generated_id", "1|10", "2|20")
 	h.expectRows("SELECT pg_get_serial_sequence('it_new_bulk','generated_id')", "public.it_new_bulk_generated_id_seq")
-	if h.isFlex() {
-		checkFlexRefusal(t, "materialized view", h.execErr("CREATE MATERIALIZED VIEW it_new_refresh AS SELECT 100/id AS n FROM it_new_bulk"), "materialized views")
-	} else {
-		h.exec("CREATE MATERIALIZED VIEW it_new_refresh AS SELECT 100/id AS n FROM it_new_bulk")
-		h.exec("UPDATE it_new_bulk SET id=0")
-		h.expectError("REFRESH MATERIALIZED VIEW it_new_refresh", "division by zero")
-		h.expectRows("SELECT n FROM it_new_refresh ORDER BY n", "5", "10")
-	}
+	h.exec("CREATE MATERIALIZED VIEW it_new_refresh AS SELECT 100/id AS n FROM it_new_bulk")
+	h.exec("UPDATE it_new_bulk SET id=0")
+	h.expectError("REFRESH MATERIALIZED VIEW it_new_refresh", "division by zero")
+	h.expectRows("SELECT n FROM it_new_refresh ORDER BY n", "5", "10")
 	h.exec("ALTER TABLE it_new_bulk RENAME COLUMN generated_id TO serial_id")
 	h.exec("ALTER TABLE it_new_bulk RENAME TO it_new_bulk_renamed")
 	h.expectRows("SELECT pg_get_serial_sequence('it_new_bulk_renamed','serial_id')", "public.it_new_bulk_generated_id_seq")
@@ -276,13 +267,9 @@ func TestSQLNewFeatureSQLStatesAndDependencies(t *testing.T) {
 	h.exec("ALTER TABLE it_new_dependency DROP COLUMN v, ADD COLUMN x INTEGER")
 	h.expectRows("SELECT count(*) FROM pg_indexes WHERE indexname='it_new_dependency_v_idx'", "0")
 	h.exec("CREATE INDEX it_new_dependency_v_idx ON it_new_dependency(x)")
-	if h.isFlex() {
-		checkFlexRefusal(t, "materialized view", h.execErr("CREATE MATERIALIZED VIEW it_new_state_mv AS SELECT * FROM it_new_dependency WITH NO DATA"), "materialized views")
-	} else {
-		h.exec("CREATE MATERIALIZED VIEW it_new_state_mv AS SELECT * FROM it_new_dependency WITH NO DATA")
-		checkState(t, "unpopulated materialized view", h.stmtErr("SELECT * FROM it_new_state_mv", nil), adbc.StatusInvalidState, "55000", "has not been populated")
-		checkState(t, "materialized write", h.stmtErr("DELETE FROM it_new_state_mv", nil), adbc.StatusInvalidArgument, "42809", "cannot change materialized view")
-	}
+	h.exec("CREATE MATERIALIZED VIEW it_new_state_mv AS SELECT * FROM it_new_dependency WITH NO DATA")
+	checkState(t, "unpopulated materialized view", h.stmtErr("SELECT * FROM it_new_state_mv", nil), adbc.StatusInvalidState, "55000", "has not been populated")
+	checkState(t, "materialized write", h.stmtErr("DELETE FROM it_new_state_mv", nil), adbc.StatusInvalidArgument, "42809", "cannot change materialized view")
 	checkState(t, "invalid UUID", h.stmtErr("SELECT 'invalid'::uuid", nil), adbc.StatusInvalidData, "22P02", "invalid input syntax for type uuid")
 	checkState(t, "unique index", h.stmtErr("CREATE UNIQUE INDEX no_unique ON it_new_dependency(x)", nil), adbc.StatusNotImplemented, "0A000", "UNIQUE indexes")
 	h.exec("INSERT INTO it_new_dependency VALUES (1)")
