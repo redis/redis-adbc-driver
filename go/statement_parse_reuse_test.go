@@ -133,6 +133,6 @@ func TestStatementRepeatedSQLRebindsCatalog(t *testing.T) {
 	read(arrow.INT64, "42")
 	h.exec("UPDATE repeated_sql SET v=43")
 	read(arrow.INT64, "43")
-	h.execOrSkipFlex("ALTER TABLE repeated_sql ALTER COLUMN v TYPE TEXT", "ALTER TABLE")
+	h.exec("ALTER TABLE repeated_sql ALTER COLUMN v TYPE TEXT")
 	read(arrow.STRING, "43")
 }

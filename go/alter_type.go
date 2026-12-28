@@ -634,10 +634,11 @@ type rewrite struct {
 	notNull []int
 	// altered and added are the altered and added columns by field; added
 	// holds the value the rows get.
-	altered map[string]*alteredColumn
-	added   map[string]addedColumn
-	values  map[string]Value
-	// levels and nans are what the altered columns' new values need
+	altered  map[string]*alteredColumn
+	added    map[string]addedColumn
+	values   map[string]Value
+	promoted map[string]bool // copied fields gaining a Search attribute
+	// levels and nans are what the altered or newly indexed columns need
 	// recorded (see tags.go and nan.go).
 	levels map[string]string
 	nans   map[string]bool
@@ -662,6 +663,12 @@ func (rw *rewrite) prepare(ctx context.Context, e *executor) error {
 	}
 	for _, a := range rw.res.added {
 		rw.added[a.field()] = a
+	}
+	rw.promoted = map[string]bool{}
+	for _, c := range rw.start.Columns {
+		if !c.Indexed {
+			rw.promoted[c.field()] = true
+		}
 	}
 	for i, c := range rw.target.Columns {
 		_, alt := rw.altered[c.field()]
@@ -740,6 +747,9 @@ func (rw *rewrite) convert(raw aggRow) ([]any, error) {
 		}
 		if s, ok := raw[f]; ok {
 			fields = append(fields, f, s)
+			if rw.promoted[f] {
+				rw.note(c, row[c.Name], s)
+			}
 		}
 		if c.MissingThrough > 0 {
 			if s, ok := raw[nullMarker(f)]; ok {
@@ -787,6 +797,10 @@ func (rw *rewrite) next(cur *tableMeta) *tableMeta {
 			c.NaNs = c.Indexed && c.Type.Kind.isFloat() && rw.nans[f]
 		case add:
 			c.Missing, c.MissingThrough = "", 0
+		case c.Indexed && rw.promoted[f]:
+			c.initTags()
+			c.TagValues = rw.levels[f]
+			c.NaNs = rw.nans[f]
 		default:
 			if j := slices.IndexFunc(cur.Columns, func(k columnMeta) bool { return k.field() == f }); j >= 0 {
 				k := cur.Columns[j]

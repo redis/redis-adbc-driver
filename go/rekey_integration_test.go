@@ -258,7 +258,7 @@ func TestSQLRekeyDefaultOff(t *testing.T) {
 	h.exec(`CREATE TABLE it_rk_off (id INTEGER)`)
 	h.exec(`INSERT INTO it_rk_off VALUES (1), (2)`)
 	oldPrefix, oldIndex := h.tableNames(raw, "public", "it_rk_off")
-	h.execOrSkipFlex(`ALTER TABLE it_rk_off RENAME TO it_rk_off2`, "ALTER TABLE")
+	h.exec(`ALTER TABLE it_rk_off RENAME TO it_rk_off2`)
 	prefix, index := h.tableNames(raw, "public", "it_rk_off2")
 	if prefix != oldPrefix || index != oldIndex {
 		t.Errorf("names after a plain rename: %q, %q, want %q, %q", prefix, index, oldPrefix, oldIndex)
@@ -296,7 +296,7 @@ func TestSQLRekeyConnectionOption(t *testing.T) {
 	if err := other.setConnOption(OptionStringRenameRekey, "false"); err != nil {
 		t.Fatal(err)
 	}
-	other.execOrSkipFlex(`ALTER TABLE it_rk_conn2 RENAME TO it_rk_conn3`, "ALTER TABLE")
+	other.exec(`ALTER TABLE it_rk_conn2 RENAME TO it_rk_conn3`)
 	if prefix, _ := h.tableNames(raw, "public", "it_rk_conn3"); prefix != movedPrefix {
 		t.Errorf("connection option off: prefix %q, want %q", prefix, movedPrefix)
 	}
@@ -356,7 +356,7 @@ func TestSQLRekeyFieldsAndCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.execOrSkipFlex(`ALTER TABLE it_rk_fields DROP COLUMN kept`, "ALTER TABLE")
+	h.exec(`ALTER TABLE it_rk_fields DROP COLUMN kept`)
 	h.exec(`ALTER TABLE it_rk_fields RENAME TO it_rk_fields2`)
 	if f := h.rowFields(raw, defaultSchema, "it_rk_fields2"); f[rowIDField] != 3 || f["id"] != 3 || f["v"] != 3 || f["ghost"] != 3 || f["kept"] != 0 {
 		t.Fatal("fields after first drop/rekey", f)
@@ -682,7 +682,7 @@ func TestSQLRekeyInformationSchema(t *testing.T) {
 	h.expectRows(q, "it_rk_is|BASE TABLE|"+names("it_rk_is"), "it_rk_isv|VIEW|NULL|NULL")
 
 	// A plain rename keeps the names; a re-keying one changes them.
-	h.execOrSkipFlex(`ALTER TABLE it_rk_is RENAME TO it_rk_is2`, "ALTER TABLE")
+	h.exec(`ALTER TABLE it_rk_is RENAME TO it_rk_is2`)
 	if names("it_rk_is2") != original {
 		t.Fatal("plain rename changed physical identity")
 	}

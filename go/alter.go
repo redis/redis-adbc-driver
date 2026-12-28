@@ -112,7 +112,7 @@ func (e *executor) runAlter(ctx context.Context, st *AlterTableStmt) error {
 	if err := e.store.checkWritable(ctx, meta); err != nil {
 		return err
 	}
-	if e.store.flex && !(e.rekey && len(st.Cmds) == 1 && st.Cmds[0].Action == AlterRenameTable) {
+	if e.store.flexEnabled() && !e.store.snapshots {
 		return flexUnsupported("ALTER TABLE")
 	}
 	identity := slices.ContainsFunc(st.Cmds, func(c AlterCmd) bool {
@@ -792,7 +792,7 @@ func (e *executor) alterAddColumn(ctx context.Context, m *tableMeta, cmd AlterCm
 		}
 		return false, stateErrorf(stateDuplicateColumn, "column %q of relation %q already exists", def.Name, m.Name)
 	}
-	col := columnMeta{Name: def.Name, Type: def.Type, Nullable: !def.NotNull, Comment: def.Comment}
+	col := columnMeta{Name: def.Name, Type: def.Type, Nullable: !def.NotNull, Comment: def.Comment, PlainIndex: m.PlainIndex}
 	missing := false
 	if def.Default != nil {
 		if hasVolatile(def.Default) {

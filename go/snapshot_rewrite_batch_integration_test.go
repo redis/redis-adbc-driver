@@ -34,7 +34,7 @@ func TestSnapshotLargeRewriteBatches(t *testing.T) {
 				h.exec("DELETE FROM t")
 				h.expectRows("SELECT COUNT(*) FROM t", "0")
 			case "alter":
-				h.execOrSkipFlex("ALTER TABLE t ALTER COLUMN v TYPE VARCHAR", "ALTER TABLE")
+				h.exec("ALTER TABLE t ALTER COLUMN v TYPE VARCHAR")
 				h.expectRows("SELECT COUNT(*),MIN(v),MAX(v) FROM t", "100001|9007199254740993|9007199254740993")
 			}
 			if raw.Dump(h.ctx, old.prefix()+"1").Val() != before || raw.ZCard(h.ctx, snapshotMembers(snapshotDataID(old.prefix()))).Val() != 100001 {
@@ -115,7 +115,7 @@ func TestSnapshotRewriteBatchOutcomes(t *testing.T) {
 				addTestHook(s.client, observer)
 				query := map[string]string{"update": "UPDATE t SET v=v+1", "delete": "DELETE FROM t", "alter": "ALTER TABLE t ALTER COLUMN v TYPE BIGINT USING v+1"}[mode]
 				if mode == "alter" {
-					h.skipFlexStatement(query, "ALTER TABLE")
+
 				}
 				parsed, err := ParseScript(query)
 				if err != nil {

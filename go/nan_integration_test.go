@@ -285,8 +285,7 @@ func TestSQLNaNWritePaths(t *testing.T) {
 	// missing value, and rows written later have it in the index.
 	h.exec("CREATE TABLE it_nan_add (id INTEGER)")
 	h.exec("INSERT INTO it_nan_add VALUES (2)")
-	// Flex mode refuses ALTER TABLE: it checks the bulk ingest below first,
-	// and ends with that refusal.
+
 	addNaN := "ALTER TABLE it_nan_add ADD COLUMN x DOUBLE PRECISION DEFAULT 'NaN', ADD COLUMN n DOUBLE PRECISION DEFAULT 'NaN' NOINDEX, " +
 		"ADD COLUMN r REAL DEFAULT 'NaN', ADD COLUMN rn REAL DEFAULT 'NaN' NOINDEX"
 	if !h.isFlex() {
@@ -313,7 +312,7 @@ func TestSQLNaNWritePaths(t *testing.T) {
 	h.expectNaNs(raw, "it_nan_ing2", "x", "n", "r", "rn")
 	h.expectRows("SELECT id FROM it_nan_ing2 WHERE rn > 'Infinity'", "2")
 	h.expectNoOrphans(raw, defaultSchema, "it_nan_ing2")
-	h.skipFlexStatement(addNaN, "ALTER TABLE")
+
 }
 
 // nanIngest bulk-ingests rows 1 (1 everywhere) and 2 (NaN everywhere) as

@@ -266,7 +266,7 @@ func TestSQLTruncateDuringAddColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.execOrSkipFlex("ALTER TABLE it_tr_alt ADD COLUMN z INTEGER", "ALTER TABLE")
+	h.exec("ALTER TABLE it_tr_alt ADD COLUMN z INTEGER")
 	h.expectStagedTruncateConflict(raw, st, ctx, pin, work)
 	h.expectSnapshotReleased(raw, private.prefix(), private.index())
 	h.expectRows("SELECT id,z FROM it_tr_alt ORDER BY id", "1|NULL", "2|NULL")
@@ -286,7 +286,7 @@ func TestSQLAddColumnDuringTruncate(t *testing.T) {
 	raw := h.rawClient()
 	h.exec("CREATE TABLE it_tr_alt2 (id BIGINT)")
 	h.exec("INSERT INTO it_tr_alt2 VALUES (1),(2)")
-	h.skipFlexStatement("ALTER TABLE it_tr_alt2 ADD COLUMN z INTEGER DEFAULT 7", "ALTER TABLE")
+
 	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	ctx, pin, work := snapshotStageSQL(t, st, h.ctx, "", "ALTER TABLE it_tr_alt2 ADD COLUMN z INTEGER DEFAULT 7")
 	private, err := st.getTable(ctx, defaultSchema, "it_tr_alt2")

@@ -67,7 +67,7 @@ func TestSnapshotBuildsOnlySealedDDLAndIngestIndexes(t *testing.T) {
 			counter := &snapshotIndexBuildCounter{}
 			addTestHook(s.client, counter)
 			if strings.HasPrefix(sql, "ALTER TABLE") {
-				h.skipFlexStatement(sql, "ALTER TABLE")
+
 			}
 			snapshotExecuteTest(t, s, h.ctx, sql)
 			if n := counter.creates.Load(); n != 1 {

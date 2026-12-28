@@ -129,14 +129,8 @@ func TestTimestampTextOffsetSQL(t *testing.T) {
 	h.exec(`CREATE TABLE it_tso_alt (id INTEGER, s VARCHAR(40))`)
 	h.exec(`INSERT INTO it_tso_alt VALUES (1, '2024-01-05 10:00:00-05'), (2, '2024-01-05 10:00:00 Europe/Paris')`)
 	alter := `ALTER TABLE it_tso_alt ALTER COLUMN s TYPE TIMESTAMP USING CAST(s AS TIMESTAMP)`
-	if h.isFlex() {
-		// Flex mode refuses ALTER TABLE schema changes (docs/redis-flex.md);
-		// the checks after this one still run.
-		checkFlexRefusal(t, alter, h.execErr(alter), "ALTER TABLE")
-	} else {
-		h.exec(alter)
-		h.expectRows(`SELECT id, CAST(s AS VARCHAR) FROM it_tso_alt ORDER BY id`, "1|2024-01-05 10:00:00", "2|2024-01-05 10:00:00")
-	}
+	h.exec(alter)
+	h.expectRows(`SELECT id, CAST(s AS VARCHAR) FROM it_tso_alt ORDER BY id`, "1|2024-01-05 10:00:00", "2|2024-01-05 10:00:00")
 	h.exec(`CREATE TABLE it_tso_copy AS SELECT id, CAST(s AS TIMESTAMP) AS ts FROM it_tso WHERE id <= 3`)
 	h.exec(`INSERT INTO it_tso_copy SELECT 9, '2024-03-01 12:00:00-03'`)
 	h.expectRows(`INSERT INTO it_tso_copy (id, ts) VALUES (10, '2024-03-01 12:00:00-03') RETURNING id, CAST(ts AS VARCHAR)`,

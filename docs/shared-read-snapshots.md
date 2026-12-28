@@ -66,8 +66,9 @@ unmanaged tables on an unbound connection, with their per-statement semantics.
 ### Flex mode
 
 [Flex mode](redis-flex.md#snapshot-modes) supports the shared view on managed
-tables with this contract. Flex mode refuses ALTER TABLE whether or not a
-view is bound. A bound view refuses live tables, as in default mode. See the
+tables with this contract. A writer on another connection can alter a table
+while the view retains the original schema. A bound view refuses live tables.
+See the
 [Flex validation](sdlc/changes/flex-shared-snapshot-775/validation.md).
 
 ## Boundary, authority and bounds

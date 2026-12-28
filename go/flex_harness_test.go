@@ -147,17 +147,6 @@ func (h *sqlHarness) execOrSkipFlex(sql, operation string) int64 {
 	return 0
 }
 
-// skipFlexStatement checks, in Flex mode only, that sql is refused as
-// operation, and then skips the rest of the test. In default mode it runs
-// nothing: the test sends the statement its own way (through a store, staged
-// work or concurrent connections).
-func (h *sqlHarness) skipFlexStatement(sql, operation string) {
-	h.t.Helper()
-	if h.isFlex() {
-		skipFlexRefusal(h.t, true, h.execErr(sql), operation)
-	}
-}
-
 // openWithErr opens and closes a connection to uri with database options, and
 // returns the first error.
 func openWithErr(uri string, opts map[string]string) error {
@@ -232,19 +221,6 @@ func sourceImage(t testing.TB, ctx context.Context, raw goredis.UniversalClient,
 		fmt.Fprintf(&b, "%q=%q@%d\n", name, fields[name], expiry[i])
 	}
 	return b.String()
-}
-
-// flexRefusalOr returns want, or in Flex mode the error text (errText) of
-// Flex mode's refusal of operation. It is for a list of expected errors that
-// includes statements Flex mode refuses before checking them, such as an
-// ALTER TABLE with an invalid expression: the list's other statements keep
-// their checks in Flex mode.
-func (h *sqlHarness) flexRefusalOr(operation, want string) string {
-	h.t.Helper()
-	if h.isFlex() {
-		return "Flex mode does not support " + operation
-	}
-	return want
 }
 
 // indexAggregates reports whether the harness connection's mode runs an

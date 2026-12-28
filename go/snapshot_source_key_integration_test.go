@@ -76,7 +76,7 @@ func TestSnapshotImportedSourceKeyIdentity(t *testing.T) {
 		}
 	}
 	r.Release()
-	h.execOrSkipFlex("ALTER TABLE copied ADD COLUMN n BIGINT DEFAULT 9007199254740993", "ALTER TABLE")
+	h.exec("ALTER TABLE copied ADD COLUMN n BIGINT DEFAULT 9007199254740993")
 	h.exec("ALTER TABLE copied ALTER COLUMN v TYPE BIGINT")
 	h.expectRows("SELECT __key,v,n FROM copied WHERE __key='app:alice'", "app:alice|110|9007199254740993")
 	if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {

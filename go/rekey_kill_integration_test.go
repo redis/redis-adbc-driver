@@ -544,7 +544,7 @@ func TestSQLRekeyAbandonedMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened.execOrSkipFlex("ALTER TABLE "+from+" ADD COLUMN v INTEGER", "ALTER TABLE")
+	reopened.exec("ALTER TABLE " + from + " ADD COLUMN v INTEGER")
 	root = raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	err = st.publishSnapshot(ctx, pin, id)
 	if !isStatus(err, adbc.StatusIO) || sqlState(err) != "40001" {

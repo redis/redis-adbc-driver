@@ -111,7 +111,7 @@ func TestSnapshotSubstraitRetainsGeneration(t *testing.T) {
 				snapshotDrainCompactionTest(t, maintenance)
 				h.exec("DROP TABLE t")
 			case "alter":
-				h.execOrSkipFlex("ALTER TABLE t ADD COLUMN extra INTEGER DEFAULT 7", "ALTER TABLE")
+				h.exec("ALTER TABLE t ADD COLUMN extra INTEGER DEFAULT 7")
 			case "truncate":
 				h.exec("TRUNCATE t")
 			case "drop":

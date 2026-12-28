@@ -30,13 +30,6 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		defs = append(defs, fmt.Sprintf("p%d BIGINT DEFAULT 9007199254740993", i))
 		outputs = append(outputs, fmt.Sprintf("p%d", i))
 	}
-	if flex {
-		// Flex mode refuses ALTER TABLE: stamp, which default mode adds
-		// after the rows, is created with the table, and the INSERTs write
-		// its DEFAULT, as that ALTER materializes it. Flex mode doesn't
-		// cover rows written before stamp existed.
-		defs = append(defs, stampColumn)
-	}
 	h.exec("CREATE TABLE " + table + " (" + strings.Join(defs, ",") + ")")
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	for start := 1; start <= 5000; start += 250 {
@@ -51,9 +44,7 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		h.exec("INSERT INTO " + table + " (id,label) VALUES " + strings.Join(rows, ","))
 	}
 	h.exec("DELETE FROM " + table + " WHERE __rowid IN (4,4000)")
-	if !flex {
-		h.exec("ALTER TABLE " + table + " ADD COLUMN " + stampColumn)
-	}
+	h.exec("ALTER TABLE " + table + " ADD COLUMN " + stampColumn)
 	h.exec("UPDATE " + table + " SET p0=NULL,stamp=NULL WHERE __rowid=3")
 	var nulls []string
 	for _, field := range append([]string{"id", "label", "stamp"}, outputs[2:]...) {

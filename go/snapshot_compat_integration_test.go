@@ -28,7 +28,7 @@ func TestSnapshotAlterCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.execOrSkipFlex("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7 NOT NULL", "ALTER TABLE")
+	h.exec("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7 NOT NULL")
 	h.expectRows("SELECT * FROM t ORDER BY id", "1|10|7", "2|30|7")
 	h.exec("ALTER TABLE t ALTER COLUMN v TYPE VARCHAR USING 'v=' || v")
 	h.expectRows("SELECT * FROM t ORDER BY id", "1|v=10|7", "2|v=30|7")
@@ -283,7 +283,7 @@ func TestSnapshotTemporaryCompatibility(t *testing.T) {
 	h2 := &sqlHarness{t: t, ctx: h.ctx, conn: other}
 	h2.expectRows("SELECT * FROM t", "1")
 	h2.expectError("SELECT * FROM pg_temp.t", "does not exist")
-	h.execOrSkipFlex("ALTER TABLE pg_temp.t ADD COLUMN x INTEGER DEFAULT 3", "ALTER TABLE")
+	h.exec("ALTER TABLE pg_temp.t ADD COLUMN x INTEGER DEFAULT 3")
 	h.expectRows("SELECT * FROM t", "2|3")
 	h.exec("DROP VIEW pg_temp.tv")
 	h.exec("DROP TABLE pg_temp.t")

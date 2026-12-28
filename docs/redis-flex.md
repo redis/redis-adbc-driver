@@ -328,21 +328,28 @@ writes isn't copied again into the same output: the driver retires that output
 and copies the retained sources into a fresh prefix and index. See the
 [change record](sdlc/changes/flex-managed-large-hashes/intent.md).
 
-Managed foreign imports, materialized views, CREATE INDEX and general ALTER
-remain unsupported. Managed-copy HASH imports (`redis-adbc adopt` in its default
-mode) aren't refused; Flex coverage is one small import with filtered reads.
-Unmanaged registrations have the separate live-source contract below. Explicit
-rename/rekey, TRUNCATE, Arrow ingestion and live snapshot partitions retain
-snapshot semantics. Reader-only retained-result replay keeps its independent
-contract. Cloud compatibility and current restart/failover coverage are not
-established by the focused snapshot validation.
+Managed tables support general ALTER TABLE and named CREATE INDEX using the
+[managed snapshot contract](snapshots.md). Rename and other definition-only
+changes can share existing row and index segments. Column changes that require
+conversion, field removal, or constraint validation rebuild from the pinned
+rows. CREATE INDEX rebuilds when it adds a new Search attribute. The driver
+builds a plain Search index for the new layout, verifies it, and publishes it
+with the catalog change. Readers pinned to an older generation retain its
+schema, rows and indexes. DROP INDEX removes the SQL name and keeps the
+table's Search attributes. See the [managed DDL change record](sdlc/changes/flex-managed-ddl/intent.md).
+
+Managed foreign imports and materialized views remain unsupported. Managed-copy
+HASH imports (`redis-adbc adopt` in its default mode) have focused coverage
+with filtered reads. Unmanaged registrations have the separate live-source
+contract below. Cloud compatibility and current restart/failover coverage
+are outside the focused snapshot validation.
 
 ## Snapshot modes
 
 | Mode | In Flex mode |
 |---|---|
 | [Statement snapshots](snapshots.md) on managed tables | Always on, as in default mode. |
-| Connection-scoped [shared read snapshots](shared-read-snapshots.md) | Supported on managed tables, with the default mode's contract: acquire, reads of several tables and their metadata from one generation, DML and compaction on other connections while bound, lease renewal, expiry and release. ALTER TABLE is refused in Flex mode whether or not a view is bound. See the [validation](sdlc/changes/flex-shared-snapshot-775/validation.md) ([#775](https://github.com/redis/redis-adbc-driver/issues/775)). |
+| Connection-scoped [shared read snapshots](shared-read-snapshots.md) | Supported on managed tables, with the default mode's contract: acquire, reads of several tables and their metadata from one generation, DML and compaction on other connections while bound, lease renewal, expiry and release. A writer on another connection can also change the schema while the view is pinned. See the [validation](sdlc/changes/flex-shared-snapshot-775/validation.md) ([#775](https://github.com/redis/redis-adbc-driver/issues/775)). |
 | [Unmanaged registrations](#unmanaged-application-tables) | No snapshot: reads are live. A bound shared view lists them but refuses SELECT on them, as in default mode. |
 | [Live HASH tables](live-hash-tables.md) | No snapshot: reads and writes are live, as in default mode, and shared read views refuse them. See [live HASH tables](#live-hash-tables). |
 
@@ -483,17 +490,13 @@ visible rows. A live table's are the HASHes directly under its prefix that a
 SCAN returns, each read from its HASH
 ([change record](sdlc/changes/pg-stat-user-tables-flex-unmanaged/spec.md)).
 
-The initial restrictions are deliberate:
+The following scope and limits apply:
 
-- Driver-owned tables only: created by SQL or Arrow ingestion, copied, or
-  imported as a managed copy. Application indexes, managed foreign-index
-  discovery and schema rewrites are rejected. Unmanaged registrations have
-  their own contract ([above](#unmanaged-application-tables)).
-- ALTER TABLE schema changes, CREATE INDEX and materialized views are unsupported.
-  Rejected SQL operations, like Flex mode's other refusals ("Flex mode does
-  not support …": foreign indexes, adopted-index range reads,
-  row IDs beyond 2^53), return ADBC NotImplemented with SQLSTATE `0A000`
-  (feature_not_supported), as the driver's other unsupported features do.
+- Managed DDL applies to driver-owned tables created by SQL or Arrow
+  ingestion, copied, or imported as managed copies. [Unmanaged registrations](#unmanaged-application-tables)
+  and [live tables](live-hash-tables.md) have their own DDL rules.
+- Materialized views and managed foreign-index discovery return ADBC
+  NotImplemented with SQLSTATE `0A000` (feature_not_supported).
   A single table rename with
   `adbc.redis.rename_rekey=true` uses the bounded Flex reader and copies HASH fields
   into a fresh physical generation, preserving the existing lease/recovery contract.
@@ -501,8 +504,9 @@ The initial restrictions are deliberate:
   remove source Search memberships while source HASHes still existed.
 - TRUNCATE switches to a fresh empty prefix/index and cleans canonical owned rows
   without DD. Unrelated keys remain intact; RESTART IDENTITY resets the row sequence.
-- No validation of indexing documents that predate an index: new indexes use
-  SKIPINITIALSCAN and new driver-owned prefixes.
+- New managed indexes use SKIPINITIALSCAN on fresh driver-owned prefixes.
+  Before publication, the driver populates any deferred index and verifies its
+  prefix, cardinality and row coverage.
 - Row IDs must be positive integers at most 2^53. This limit applies to hidden
   IDs, not user BIGINT/DECIMAL values, which retain their exact HASH values.
   Allocation beyond the limit fails atomically before advancing the sequence
@@ -678,10 +682,9 @@ dimension that crosses it, and the fact, to hash partitions joined one at a time
 ([join spill](sdlc/changes/join-spill/spec.md), #654); other joins keep their
 in-memory paths.
 
-- [#325](https://github.com/redis/redis-adbc-driver/issues/325) and
-  [#326](https://github.com/redis/redis-adbc-driver/issues/326) remain open and
-  intentionally skipped: the existing ALTER/CREATE INDEX paths require FT.ALTER,
-  unavailable on the tested Software Flex build.
+- The original stopgap skipped [ALTER TABLE #325](https://github.com/redis/redis-adbc-driver/issues/325)
+  and [CREATE INDEX #326](https://github.com/redis/redis-adbc-driver/issues/326).
+  Those results predate the managed DDL rebuild path.
 - Cloud-only [#329](https://github.com/redis/redis-adbc-driver/issues/329) (closed
   2026-11-10, citing PR #323) was excluded from Software Flex work. An earlier disposable Cloud Pro target
   authenticated but rejected FT._LIST, so Cloud SQL was not established. Its

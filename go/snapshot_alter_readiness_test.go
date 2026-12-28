@@ -65,17 +65,23 @@ func TestSnapshotIndexReadinessTerminalErrors(t *testing.T) {
 		name, message string
 		transport     bool
 		code          adbc.Status
+		createIndex   bool
 	}{
-		{"permission", "NOPERM no FT.INFO permission", false, adbc.StatusUnauthorized},
-		{"missing", "Unknown index name", false, adbc.StatusIO},
-		{"transport", "Inconsistent index state", true, adbc.StatusIO},
-		{"other_server_error", "SEARCH_VALUE_BAD Inconsistent index state: another failure", false, adbc.StatusIO},
+		{"permission", "NOPERM no FT.INFO permission", false, adbc.StatusUnauthorized, false},
+		{"missing", "Unknown index name", false, adbc.StatusIO, false},
+		{"transport", "Inconsistent index state", true, adbc.StatusIO, false},
+		{"other_server_error", "SEARCH_VALUE_BAD Inconsistent index state: another failure", false, adbc.StatusIO, false},
+		{"named_index", "NOPERM no FT.INFO permission", false, adbc.StatusUnauthorized, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newSQLHarness(t)
 			const table = "it_readiness_terminal"
 			h.dropTables(table)
-			h.exec("CREATE TABLE " + table + "(id INTEGER)")
+			column := "id INTEGER"
+			if tc.createIndex {
+				column += " NOINDEX"
+			}
+			h.exec("CREATE TABLE " + table + "(" + column + ")")
 			h.exec("INSERT INTO " + table + " VALUES(1)")
 			raw := h.rawClient()
 			root, err := raw.HGet(h.ctx, snapshotCatalogKey, "root").Result()
@@ -86,8 +92,12 @@ func TestSnapshotIndexReadinessTerminalErrors(t *testing.T) {
 			st := &store{client: h.rawClient(hook), snapshots: true, flex: h.isFlex()}
 			ctx, cancel := context.WithCancel(h.ctx)
 			defer cancel()
-			h.skipFlexStatement("ALTER TABLE "+table+" ADD COLUMN extra INTEGER DEFAULT 7", "ALTER TABLE")
-			wctx, pin, work := snapshotStageSQL(t, st, ctx, "", "ALTER TABLE "+table+" ADD COLUMN extra INTEGER DEFAULT 7")
+
+			ddl := "ALTER TABLE " + table + " ADD COLUMN extra INTEGER DEFAULT 7"
+			if tc.createIndex {
+				ddl = "CREATE INDEX it_readiness_idx ON " + table + "(id)"
+			}
+			wctx, pin, work := snapshotStageSQL(t, st, ctx, "", ddl)
 			private, err := st.getTable(wctx, defaultSchema, table)
 			if err != nil {
 				t.Fatal(err)
@@ -122,6 +132,10 @@ func TestSnapshotIndexReadinessTerminalErrors(t *testing.T) {
 				h.expectSnapshotReleased(raw, private.prefix(), *index)
 			}
 			h.expectColumns("SELECT * FROM "+table, "id", "1")
+			if tc.createIndex {
+				h.expectRows("SELECT count(*) FROM pg_indexes WHERE indexname='it_readiness_idx'", "0")
+				h.expectRows("SELECT is_indexed FROM information_schema.columns WHERE table_name='"+table+"' AND column_name='id'", "NO")
+			}
 		})
 	}
 }
@@ -154,7 +168,7 @@ func testSnapshotAlterReadinessCase(t *testing.T, stateError string, cancelWait 
 	}
 	hook := &snapshotAlterReadyHook{stateError: stateError, waiting: make(chan struct{})}
 	st := &store{client: h.rawClient(hook), snapshots: true, flex: h.isFlex()}
-	h.skipFlexStatement("ALTER TABLE "+table+" ADD COLUMN extra INTEGER DEFAULT 7", "ALTER TABLE")
+
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
 	wctx, pin, work := snapshotStageSQL(t, st, ctx, "", "ALTER TABLE "+table+" ADD COLUMN extra INTEGER DEFAULT 7")

@@ -483,6 +483,11 @@ with `SHOW redis_adbc.undo_handle`.
   Earlier readers keep their old schema and values. DDL rewrites remain subject
   to statement budgets; ordinary DML continues to append deltas without copying
   existing rows.
+- CREATE INDEX on existing Search attributes only adds a catalog name. Adding
+  Search attributes rebuilds a private segment from the visible HASH rows and
+  publishes it with the catalog name after the new index passes readiness
+  checks. The old indexes and row segments remain available to pinned readers.
+  DROP INDEX removes the catalog name and retains the table's Search attributes.
 - Temporary tables/views belong to their connection and shadow unqualified names.
   Their metadata and references survive other connections' publications. Close
   and abandoned-session sweep publish removal, preserving pinned storage.

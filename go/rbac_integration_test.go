@@ -322,12 +322,6 @@ func TestSQLRBACSelect(t *testing.T) {
 	}
 	waitRows(`SELECT id FROM it_rbac_allowed`, "42")
 	t.Run("grants_survive_dml_ddl_and_compaction", func(t *testing.T) { checkSnapshotGrantedGenerations(t, admin, reader) })
-	if admin.isFlex() {
-		// In Flex mode that subtest can end at the refusal of its ALTER
-		// TABLE, after it set id to 43 and before it set it back to 42.
-		admin.exec(`UPDATE it_rbac_allowed SET id=42`)
-		waitRows(`SELECT id FROM it_rbac_allowed`, "42")
-	}
 	reader.expectError(`SELECT * FROM it_rbac_denied`, "NOPERM")
 	if err := reader.execErr(`INSERT INTO it_rbac_allowed VALUES (7)`); err == nil {
 		t.Fatal("reader could write")
@@ -336,7 +330,7 @@ func TestSQLRBACSelect(t *testing.T) {
 		admin.expectRows(`SELECT grantee, privilege_type FROM information_schema.`+view+` WHERE table_schema='public' AND table_name='it_rbac_allowed'`, roleName+"|SELECT")
 	}
 	if admin.isFlex() {
-		// Flex mode renames only with rename_rekey, which moves the rows to
+		// Exercise rename_rekey on Flex, which moves the rows to
 		// new keys; the grant must follow the table there too.
 		if err := admin.setConnOption(OptionStringRenameRekey, "true"); err != nil {
 			t.Fatal(err)

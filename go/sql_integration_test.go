@@ -1127,7 +1127,7 @@ func TestSQLAlterTable(t *testing.T) {
 	h.exec(`INSERT INTO it_alter VALUES (1, 'a', 10), (2, 'b', 20), (3, 'c', NULL)`)
 
 	// RENAME COLUMN: SQL name changes, data and index attribute stay.
-	h.execOrSkipFlex(`ALTER TABLE it_alter RENAME COLUMN name TO label`, "ALTER TABLE")
+	h.exec(`ALTER TABLE it_alter RENAME COLUMN name TO label`)
 	h.expectRows(`SELECT id, label FROM it_alter WHERE label = 'b'`, "2|b")
 	h.expectError(`SELECT name FROM it_alter`, "does not exist")
 	if f := h.rowFields(raw, "public", "it_alter"); f["name"] != 3 || f["label"] != 0 {
@@ -1195,14 +1195,7 @@ func TestSQLAlterCleanupResumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.isFlex() {
-		// Flex mode refuses the ALTER and the test ends there, before the
-		// reopened connection below registers the final DROP. h is still
-		// open then; later it is closed on purpose, so this cleanup is
-		// registered only on that path.
-		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
-	}
-	h.execOrSkipFlex("ALTER TABLE "+table+" DROP COLUMN ghost", "ALTER TABLE")
+	h.exec("ALTER TABLE " + table + " DROP COLUMN ghost")
 	if n := h.rowFields(raw, defaultSchema, table)["ghost"]; n != 0 {
 		t.Fatal("dropped field remains in current output", n)
 	}
@@ -1322,17 +1315,9 @@ func TestSQLInformationSchema(t *testing.T) {
 		"BASE TABLE|5", "VIEW|2")
 
 	// It reflects ALTER TABLE.
-	if h.isFlex() {
-		// Flex mode refuses RENAME COLUMN, and the columns stay as they were.
-		// The read-only checks below don't depend on the rename.
-		checkFlexRefusal(t, "RENAME COLUMN", h.execErr(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`), "ALTER TABLE")
-		h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
-			"id", "name", "country")
-	} else {
-		h.exec(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`)
-		h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
-			"id", "full_name", "country")
-	}
+	h.exec(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`)
+	h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
+		"id", "full_name", "country")
 
 	// Read-only.
 	h.expectError(`CREATE TABLE information_schema.x (a INT)`, "read-only")
@@ -1883,22 +1868,12 @@ func TestSQLTruncate(t *testing.T) {
 	t.Cleanup(drop)
 	raw := h.rawClient()
 
-	if h.isFlex() {
-		// Flex mode refuses ALTER TABLE, so the table starts with its final
-		// columns, and the first rows get the NULL qty that ADD COLUMN gives
-		// them in default mode. Flex mode doesn't cover what the ALTERs make:
-		// rows written before qty existed, label stored in its original
-		// field (name), and the index rebuilt with those columns.
-		h.exec("CREATE TABLE it_trunc (id BIGINT NOT NULL, label VARCHAR, note VARCHAR NOINDEX, qty INTEGER)")
-		h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x', NULL), (2, 'b', NULL, NULL), (3, 'c', 'z', NULL)")
-	} else {
-		h.exec("CREATE TABLE it_trunc (id BIGINT NOT NULL, name VARCHAR, note VARCHAR NOINDEX)")
-		h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x'), (2, 'b', NULL), (3, 'c', 'z')")
-		// The index is rebuilt from metadata, so columns added or renamed by
-		// ALTER TABLE must still be indexed afterwards.
-		h.exec("ALTER TABLE it_trunc ADD COLUMN qty INTEGER")
-		h.exec("ALTER TABLE it_trunc RENAME COLUMN name TO label")
-	}
+	h.exec("CREATE TABLE it_trunc (id BIGINT NOT NULL, name VARCHAR, note VARCHAR NOINDEX)")
+	h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x'), (2, 'b', NULL), (3, 'c', 'z')")
+	// The index is rebuilt from metadata, so columns added or renamed by
+	// ALTER TABLE must still be indexed afterwards.
+	h.exec("ALTER TABLE it_trunc ADD COLUMN qty INTEGER")
+	h.exec("ALTER TABLE it_trunc RENAME COLUMN name TO label")
 	h.exec("INSERT INTO it_trunc (id, label, qty) VALUES (4, 'd', 7)")
 	h.exec("CREATE TABLE it_trunc2 (k VARCHAR)")
 	h.exec("INSERT INTO it_trunc2 VALUES ('p'), ('q')")
@@ -2114,15 +2089,8 @@ func TestSQLDropBehaviorKeywords(t *testing.T) {
 	// CASCADE; the keywords are accepted (dependencies aren't tracked).
 	h.exec("CREATE TABLE it_dropkw (a BIGINT, b VARCHAR)")
 	h.exec("CREATE VIEW it_dropkw_v AS SELECT a FROM it_dropkw")
-	if h.isFlex() {
-		// Flex mode refuses DROP COLUMN, after parsing CASCADE, and keeps
-		// the column. The DROP VIEW and DROP TABLE keywords don't depend on it.
-		checkFlexRefusal(t, "DROP COLUMN … CASCADE", h.execErr("ALTER TABLE it_dropkw DROP COLUMN b CASCADE"), "ALTER TABLE")
-		h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw' ORDER BY ordinal_position", "a", "b")
-	} else {
-		h.exec("ALTER TABLE it_dropkw DROP COLUMN b CASCADE")
-		h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw'", "a")
-	}
+	h.exec("ALTER TABLE it_dropkw DROP COLUMN b CASCADE")
+	h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw'", "a")
 	h.exec("DROP VIEW IF EXISTS it_dropkw_v RESTRICT")
 	h.exec("DROP TABLE IF EXISTS it_dropkw CASCADE")
 	h.expectRows("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'it_dropkw%'", "0")
@@ -2174,21 +2142,7 @@ func TestSQLAlterViewRename(t *testing.T) {
 	// Tables and views share one namespace.
 	h.expectError("ALTER VIEW it_av_m RENAME TO it_av_other", `view "public"."it_av_other" already exists`)
 	h.expectError("ALTER VIEW it_av_m RENAME TO it_av_table", "already exists as a table")
-	if h.isFlex() {
-		// Flex mode refuses a plain RENAME TO of a table before it looks at
-		// the new name. With rename_rekey, the rename Flex mode supports, the
-		// shared namespace refuses it.
-		checkFlexRefusal(t, "plain RENAME TO", h.execErr("ALTER TABLE it_av_table RENAME TO it_av_other"), "ALTER TABLE")
-		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
-			t.Fatal(err)
-		}
-		h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
-		if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
-	}
+	h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
 	h.expectError("ALTER VIEW it_av_m RENAME TO secondary.it_av_m", "cannot move a view to another schema")
 
 	// Missing objects, wrong object kinds, and unsupported ALTER VIEW actions.
