@@ -371,6 +371,10 @@ SCAN enumerates candidate keys; singleton FT.SEARCH INKEYS counts establish
 application index membership, including FILTERs and multiple prefixes, before
 HASH retrieval. Direct key lookups also check membership. Registration creates
 or rebuilds no source index, and no managed row-ID directory is required.
+After membership is verified, a known-key SQL read on a directly adopted
+unmanaged table can fetch only the needed HASH fields. This also applies to
+the read phase of `UPDATE` and `DELETE`. An all-NULL projected reply falls
+back to a complete HASH read to distinguish missing fields from a vanished row.
 Unmanaged Arrow creation and dedicated replacement build their membership index
 with a `TAG` attribute on `__adbc_membership`, a field that no row has, since
 Search on Flex refuses `NOINDEX`.

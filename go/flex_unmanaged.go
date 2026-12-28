@@ -56,6 +56,7 @@ func (s *store) unmanagedMembershipAttr(meta *tableMeta, attrs []indexAttr) (sha
 // per observed key; source values remain live and do not acquire snapshots.
 type flexUnmanagedScan struct {
 	partition      *unmanagedPartitionBucket
+	pointRead      *unmanagedProjectionRead
 	store          *store
 	meta           *tableMeta
 	scan           *keyScan
@@ -171,6 +172,8 @@ func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []agg
 	d.pending = d.pending[end:]
 	if d.partition != nil {
 		rows, err = d.store.fetchUnmanagedPartitionRows(ctx, keys)
+	} else if d.pointRead != nil {
+		rows, err = d.pointRead.read(ctx, keys)
 	} else {
 		rows, err = d.store.fetchKeyRows(ctx, keys, nil)
 	}
