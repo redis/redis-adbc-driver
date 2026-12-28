@@ -389,11 +389,25 @@ func TestSnapshotDeltaExactRowIDsBeyondDoublePrecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.exec("INSERT INTO t VALUES(1)")
-	// Flex mode allocates row IDs only up to 2^53, the last exact double.
-	h.execOrSkipFlex("INSERT INTO t VALUES(2)", "row IDs beyond 2^53")
+	h.exec("INSERT INTO t VALUES(2)")
 	h.expectRows("SELECT __rowid,v FROM t", "9007199254740992|1", "9007199254740993|2")
+	h.expectRows("SELECT __rowid FROM t WHERE __rowid > 9007199254740992 ORDER BY __rowid", "9007199254740993")
+	h.expectRows("SELECT COUNT(*), SUM(v) FROM t WHERE v >= 1", "2|3")
 	h.exec("UPDATE t SET v=22 WHERE __rowid=9007199254740993")
 	h.exec("DELETE FROM t WHERE __rowid=9007199254740992")
 	h.expectRows("SELECT __rowid,v FROM t", "9007199254740993|22")
 	h.expectRows("SELECT COUNT(*) FROM t WHERE __rowid=9007199254740992", "0")
+
+	maxWork, maxPin, maxID := snapshotStageSQL(t, s, h.ctx, "t", "UPDATE t SET v=v WHERE v=22")
+	defer maxPin.release()
+	if err := s.redis(maxWork).Set(maxWork, seqKey("public", "t"), "9223372036854775806", 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.publishSnapshot(maxWork, maxPin, maxID); err != nil {
+		t.Fatal(err)
+	}
+	h.exec("INSERT INTO t VALUES(3)")
+	h.expectRows("SELECT __rowid,v FROM t WHERE __rowid > 9007199254740993 ORDER BY __rowid", "9223372036854775807|3")
+	h.expectError("INSERT INTO t VALUES(4)", "overflow")
+	h.expectRows("SELECT COUNT(*), SUM(v) FROM t WHERE v >= 0", "2|25")
 }

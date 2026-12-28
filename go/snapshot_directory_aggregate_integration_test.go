@@ -91,9 +91,6 @@ func TestSnapshotDirectoryAggregateExactAndPinned(t *testing.T) {
 }
 
 func TestSnapshotDirectoryAggregateHighRowIDs(t *testing.T) {
-	if os.Getenv("REDIS_SNAPSHOT_FLEX") == "true" {
-		t.Skip("Flex allocator retains its 2^53 ceiling")
-	}
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	h.exec("CREATE TABLE t(id BIGINT,v BIGINT)")
 	s := snapshotTestStore(t, raw)

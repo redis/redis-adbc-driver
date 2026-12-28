@@ -104,8 +104,14 @@ func (s *store) flexCandidatesOverBudget(ctx context.Context, m *tableMeta, quer
 //
 // Windows already being counted finish before it returns.
 func flexWindowsOverBudget(ctx context.Context, segments []snapshotSegment, query string, budget flexCandidateBudget, last int64, count flexWindowCount) (flexWindowOutcome, error) {
-	windows := (last + flexWindowRows - 1) / flexWindowRows
-	if len(segments) == 0 || windows < flexWindowMin || flexWindowUnion(query) {
+	if last <= 0 || last >= exactDoubleLimit {
+		return flexWindowOutcome{}, nil
+	}
+	windows := (last-1)/flexWindowRows + 1
+	// A sparse row-ID space can outgrow the window planner even before IDs
+	// exceed Search's numeric precision. Count the complete query instead.
+	const maxWindows = 65536
+	if len(segments) == 0 || windows < flexWindowMin || windows > maxWindows || flexWindowUnion(query) {
 		return flexWindowOutcome{}, nil
 	}
 	type job struct {

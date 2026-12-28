@@ -52,7 +52,6 @@ return 0
 	snapshotCatalogWriteProbeLua,
 	snapshotCompactionCopyLua,
 	snapshotControl,
-	snapshotDataEdges + snapshotDescriptorRefs + snapshotMutationAdmission + snapshotMutationPrepare + snapshotFlexRowLimit + snapshotMutationApply,
 	snapshotGCRowBatchLua,
 	snapshotImportCaptureLua,
 	snapshotIndexNotifyLua,

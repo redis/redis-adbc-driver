@@ -245,6 +245,8 @@ func TestFlexWindowsKeepTheExactCountOtherwise(t *testing.T) {
 	}{
 		{"a union", "@a:{x|y}", 100_000, nil, 0},
 		{"fewer than flexWindowMin windows", "@a:[1 2]", 3_000, nil, 0},
+		{"sparse counter below the precision boundary", "@a:[1 2]", exactDoubleLimit - 1, nil, 0},
+		{"maximum row ID", "@a:[1 2]", math.MaxInt64, nil, 0},
 		{"a warning", "@a:[1 2]", 100_000, func(int64) (bool, error) { return false, nil }, flexUnionWorkers},
 		{"an error", "@a:[1 2]", 100_000, func(int64) (bool, error) { return false, errors.New("ERR syntax") }, flexUnionWorkers},
 	} {

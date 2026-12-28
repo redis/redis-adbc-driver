@@ -45,11 +45,7 @@ func (s *store) allocateSnapshotAppendRows(ctx context.Context, m *tableMeta, co
 		if err := ctx.Err(); err != nil {
 			return 0, cancelled(ctx)
 		}
-		limit := int64(math.MaxInt64)
-		if s.flex {
-			limit = exactDoubleLimit
-		}
-		if seed < 0 || seed > limit-int64(count) {
+		if seed < 0 || seed > math.MaxInt64-int64(count) {
 			return 0, errorf(adbc.StatusNotImplemented, "append row ID limit reached")
 		}
 		next := seed + int64(count)
