@@ -426,7 +426,11 @@ Boolean predicates with false or NULL defaults. The original expression
 still determines which branches run and how NULL affects the result.
 Positive uncorrelated membership
 subqueries can supply exact keys from cached rows or a small, read-only
-projection, including under `OR`. Row-valued `IN` and equality `ANY` can
+projection, including under `OR`. This also covers negated `NOT IN`
+and tests that require `NOT IN` to be false. Scalar equality `ALL` and
+negated inequality `ANY` over subqueries can use the same bounded
+read and equality proof as their array counterparts.
+Row-valued `IN` and equality `ANY` can
 use a non-NULL byte-exact `__key` from any tuple position. The driver rechecks
 the full tuple and accepts simple column or literal operands for this proof.
 Literal row `IN` lists and row equality can also use a leading byte-exact

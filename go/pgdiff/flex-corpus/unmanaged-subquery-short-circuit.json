@@ -28,6 +28,9 @@
     "CREATE SEQUENCE truth_equal_seq START WITH 100",
     "CREATE SEQUENCE prior_false_seq START WITH 100",
     "CREATE SEQUENCE not_true_seq START WITH 100",
+    "CREATE SEQUENCE subquery_all_null_seq START WITH 100",
+    "CREATE SEQUENCE subquery_any_prior_seq START WITH 100",
+    "CREATE SEQUENCE negated_membership_body_seq START WITH 100",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -183,6 +186,31 @@
     {
       "id": "boolean-distinct-accepts-unknown",
       "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE FALSE IS DISTINCT FROM (__key IN ('{{schema}}:app:absent', NULL))"
+    },
+    {
+      "id": "subquery-all-null-keeps-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ALL (SELECT k FROM wanted) AND nextval('subquery_all_null_seq') > 0"},
+        {"sql": "SELECT nextval('subquery_all_null_seq')"}
+      ]
+    },
+    {
+      "id": "negated-any-subquery-keeps-earlier-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE nextval('subquery_any_prior_seq') > 0 AND NOT (__key <> ANY (VALUES ('{{schema}}:app:absent')))"},
+        {"sql": "SELECT nextval('subquery_any_prior_seq')"}
+      ]
+    },
+    {
+      "id": "negated-membership-does-not-probe-volatile-body",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR (__key NOT IN (SELECT nextval('negated_membership_body_seq')::TEXT FROM wanted)) IS FALSE"},
+        {"sql": "SELECT nextval('negated_membership_body_seq')"}
+      ]
+    },
+    {
+      "id": "empty-equality-all-subquery-matches-every-key",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ALL (SELECT k FROM wanted WHERE FALSE)"
     },
     {
       "id": "nullable-guard-still-evaluates-residual",

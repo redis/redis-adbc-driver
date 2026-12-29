@@ -205,8 +205,12 @@ func (set *flexUnmanagedKeySet) arrayKeys(env *evalEnv, f *Func, negated bool) (
 	if !all {
 		return set.addValues(values, false)
 	}
+	return set.addAllValues(values)
+}
+
+func (set *flexUnmanagedKeySet) addAllValues(values []Value) (bool, bool) {
 	if len(values) == 0 || len(values) > flexUnmanagedKeyTerms {
-		return false, false // ALL over an empty array is true for every key.
+		return false, false // ALL over an empty input is true for every key.
 	}
 	// A non-NULL equality rules out every other key, even if another
 	// element makes the result NULL or false for the candidate itself.
@@ -469,10 +473,7 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 			return set.arrayKeys(env, x, false)
 		}
 	case *Subquery:
-		values, ok = set.subqueryKeys(env, x)
-		if !ok {
-			return false, false
-		}
+		return set.subqueryKeys(env, x, false)
 	default:
 		return false, false
 	}
@@ -483,6 +484,8 @@ func (set *flexUnmanagedKeySet) negatedKeys(env *evalEnv, expr Expr) (bool, bool
 	switch x := expr.(type) {
 	case *Func:
 		return set.arrayKeys(env, x, true)
+	case *Subquery:
+		return set.subqueryKeys(env, x, true)
 	case *Binary:
 		positive := *x
 		switch x.Op {
@@ -604,47 +607,78 @@ func flexFalseOrNull(expr Expr) (nullable, ok bool) {
 	return lit.V.Null, lit.V.Null || lit.V.I == 0
 }
 
-// subqueryKeys reuses positive IN's already materialized rows or proves that
-// an unread simple body is safe to materialize for candidate discovery.
-func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery) ([]Value, bool) {
+// subqueryKeys reuses the original subquery's materialized rows. An unread
+// body must be safe to evaluate before the ordinary SQL predicate runs.
+func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery, negated bool) (bool, bool) {
 	e := env.exec
-	if sq.Not || e == nil || e.cache == nil || e.planOnly {
-		return nil, false
+	if e == nil || e.cache == nil || e.planOnly {
+		return false, false
 	}
 	if sq.Kind == SubqueryExists {
-		return set.existsKeys(env, sq)
+		if sq.Not || negated {
+			return false, false
+		}
+		values, ok := set.existsKeys(env, sq)
+		if !ok {
+			return false, false
+		}
+		return set.addValues(values, false)
 	}
-	if sq.Kind != SubqueryIn || sq.correlated || sq.semi != nil || sq.rowCompare {
-		return nil, false
+	if sq.correlated || sq.semi != nil || sq.rowCompare {
+		return false, false
+	}
+	all := false
+	switch sq.Kind {
+	case SubqueryIn:
+		// Negating NOT IN also covers negated <> ALL, represented as NOT IN.
+		if sq.Not != negated {
+			return false, false
+		}
+	case SubqueryAll:
+		if sq.Not || negated || sq.Op != "=" {
+			return false, false
+		}
+		all = true
+	case SubqueryAny:
+		if sq.Not || !negated || sq.Op != "<>" {
+			return false, false
+		}
+		all = true // NOT (key <> ANY (...)) has the same truth value as equality ALL.
+	default:
+		return false, false
 	}
 	keyColumn, width, ok := flexMembershipKeyColumn(sq.X)
-	if !ok {
-		return nil, false
+	if !ok || all && width != 1 {
+		return false, false
 	}
+	set.orderedGuard = set.orderedGuard || negated || all
 	rows, cached := e.cache.sub[sq]
 	if !cached {
 		if !set.allowSubquery(env.ctx, sq.plan, keyColumn) {
-			return nil, false
+			return false, false
 		}
 		var err error
 		rows, err = e.subqueryRows(env.ctx, sq, env)
 		if err != nil {
-			return nil, false // only the ordinary residual decides if the branch reports an error
+			return false, false // only the ordinary residual decides if the branch reports an error
 		}
 	}
-	if len(rows) > flexUnmanagedKeyTerms-len(set.values) {
-		return nil, false
+	if len(rows) > flexUnmanagedKeyTerms || !all && len(rows) > flexUnmanagedKeyTerms-len(set.values) {
+		return false, false
 	}
 	values := make([]Value, 0, len(rows))
 	for _, row := range rows {
 		if len(row) != width || (width > 1 && row[keyColumn].Null) {
 			// A NULL key in a tuple can leave the comparison unknown
 			// outside the candidate set, where other predicates may run.
-			return nil, false
+			return false, false
 		}
 		values = append(values, row[keyColumn])
 	}
-	return values, true
+	if all {
+		return set.addAllValues(values)
+	}
+	return set.addValues(values, false)
 }
 
 // existsKeys uses the complete key set of a single equality correlation to
