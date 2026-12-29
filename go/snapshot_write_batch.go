@@ -24,8 +24,16 @@ const snapshotWriteBatchLua = snapshotRowLayoutLua + snapshotImportCaptureProof 
 local catalog,graph,directory=KEYS[1],KEYS[2],KEYS[3]
 local workspace,token,data,operation,mode=ARGV[1],ARGV[2],ARGV[3],ARGV[4],ARGV[5]
 local importing=mode=='import'
+local staged=mode=='staged_insert' or mode=='staged_replace'
 local lastrow=#KEYS
 if importing then lastrow=#KEYS-3;mode='insert' end
+if staged then
+ lastrow=#KEYS-1
+ mode=string.sub(mode,8)
+ if lastrow~=4 or KEYS[5]~='` + snapshotPrefix + `wide:'..workspace..':'..operation then
+  return redis.error_reply('invalid snapshot wide row staging key')
+ end
+end
 if catalog~='` + snapshotCatalogKey + `' or graph~='` + snapshotMetadataGraph + `' or
  directory~='` + snapshotPrefix + `members:'..data or lastrow<4 or lastrow>259 or
  #operation~=32 or string.find(operation,'[^0-9a-f]') or (mode~='insert' and mode~='replace') then
@@ -122,6 +130,15 @@ for i=4,lastrow do
   source_seen[source]=true;sources[#sources+1]=source
  end
  if fields[1]~='` + rowIDField + `' or fields[2]~=suffix then return redis.error_reply('invalid snapshot insert row ID') end
+ if staged then
+  if count~=2 or redis.call('TYPE',KEYS[5]).ok~='hash' or
+     redis.call('HGET',KEYS[5],fields[1])~=suffix then
+   return redis.error_reply('snapshot wide row staging image is unavailable')
+  end
+  if not redis.acl_check_cmd('RENAME',KEYS[5],KEYS[i]) or not redis.acl_check_cmd('PERSIST',KEYS[i]) then
+   return redis.error_reply('NOPERM snapshot wide row publication requires RENAME and PERSIST')
+  end
+ end
  if not redis.acl_check_cmd('HSET',KEYS[i],unpack(fields)) then
   return redis.error_reply('NOPERM snapshot insert batch requires HSET')
  end
@@ -164,8 +181,13 @@ end
 -- row image discoverable by ownership-aware cleanup; it cannot publish.
 redis.call('ZADD',directory,unpack(registration))
 for i,fields in ipairs(rows) do
- if mode=='replace' then redis.call('DEL',KEYS[i+3]) end
- redis.call('HSET',KEYS[i+3],unpack(fields))
+ if staged then
+  redis.call('RENAME',KEYS[5],KEYS[i+3])
+  redis.call('PERSIST',KEYS[i+3])
+ else
+  if mode=='replace' then redis.call('DEL',KEYS[i+3]) end
+  redis.call('HSET',KEYS[i+3],unpack(fields))
+ end
 end
 if importing then
  redis.call('HDEL',journal,unpack(sources));redis.call('ZREM',inputs,unpack(sources))
@@ -229,11 +251,23 @@ func (s *store) snapshotRowBatch(ctx context.Context, prefix string, rows []snap
 		args = append(args, row.member, len(row.fields))
 		args = append(args, row.fields...)
 	}
-	// The function applies the 64 MiB ceiling itself. Flex accepts less, so
-	// refuse a larger call here: nothing is sent and no outcome needs reading.
 	if s.flexEnabled() {
 		if bytes := functionArgBytes(args[3:]); bytes > flexRowCallBytes {
-			return errorf(adbc.StatusInvalidArgument, "snapshot insert batch byte limit exceeded: %d bytes of keys and arguments; Flex mode sends at most %d MiB per call", bytes, flexRowCallBytes>>20)
+			wideSQL, _ := ctx.Value(snapshotWideSQLKey{}).(bool)
+			if !wideSQL || journal != nil || len(rows) != 1 || bytes > snapshotMaxBytes {
+				return errorf(adbc.StatusInvalidArgument, "snapshot insert batch byte limit exceeded: %d bytes of keys and arguments; Flex mode sends at most %d MiB per call", bytes, flexRowCallBytes>>20)
+			}
+			row := rows[0]
+			if len(row.fields) < 2 || len(row.fields)%2 != 0 {
+				return errorf(adbc.StatusInvalidArgument, "invalid wide snapshot row image")
+			}
+			scratch := snapshotPrefix + "wide:" + scope.id + ":" + operation
+			defer s.cleanupSnapshotWideRow(ctx, scratch)
+			if err := s.stageSnapshotWideRow(ctx, scratch, row.fields); err != nil {
+				return err
+			}
+			args = []any{"FCALL", snapshotWriteBatchDigest, 5, snapshotCatalogKey, snapshotMetadataGraph, snapshotMembers(data), row.key, scratch,
+				scope.id, scope.pin.token, data, operation, "staged_" + mode, row.member, 2, row.fields[0], row.fields[1]}
 		}
 	}
 	n, err := s.rowBatchScript.runScript(ctx, s.client, snapshotWriteBatchDigest, args).Int64()
