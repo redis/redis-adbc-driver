@@ -73,6 +73,76 @@ func (d *flexUnmanagedScan) close() {
 	d.seen = nil
 }
 
+const flexUnmanagedBatchRows = 128
+const flexUnmanagedBatchBytes = 1 << 20
+
+func unmanagedExactKeyType(t ColType) bool {
+	// SQL equality can ignore CHAR padding or normalize typed aliases.
+	return t.Kind == KindString && !t.isChar() && t.Alias == "" && !t.taggedNested()
+}
+
+func unmanagedKeyInScope(meta *tableMeta, key string) bool {
+	if !unmanagedSourceKey(key) {
+		return false
+	}
+	if !meta.UnmanagedForeign {
+		return isRowKey(meta.prefix(), key)
+	}
+	return slices.ContainsFunc(meta.UnmanagedPrefixes, func(prefix string) bool {
+		return strings.HasPrefix(key, prefix)
+	})
+}
+
+// The parser represents an IN list as an OR of equalities. Read one batch of
+// explicit keys when every arm has byte-exact string equality semantics.
+// The application index still proves membership and the full SQL predicate
+// still runs on fetched rows.
+func flexExplicitUnmanagedKeys(meta *tableMeta, env *evalEnv, expr Expr) ([]string, bool) {
+	b, ok := expr.(*Binary)
+	if !ok || b.Op != "OR" || b.keyDemand {
+		return nil, false
+	}
+	var keys []string
+	seen := make(map[string]bool)
+	bytes := 0
+	pending := []Expr{expr}
+	for visited := 0; len(pending) > 0; visited++ {
+		// A binary OR of N equalities has 2*N-1 nodes.
+		if visited >= 2*flexUnmanagedBatchRows-1 {
+			return nil, false
+		}
+		arm := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if b, ok := arm.(*Binary); ok && b.Op == "OR" && !b.nested && !b.keyDemand {
+			pending = append(pending, b.R, b.L)
+			continue
+		}
+		ref, op, other, ok := comparison(arm)
+		if !ok || op != "=" || ref.Name != keyField || ref.Outer != 0 || ref.item != "" || ref.whole != nil || ref.outerAgg != nil {
+			return nil, false
+		}
+		switch other.(type) {
+		case *Literal, *Param:
+		default:
+			return nil, false
+		}
+		value, err := env.eval(other)
+		if err != nil || !value.Null && !unmanagedExactKeyType(value.T) {
+			return nil, false
+		}
+		if value.Null || seen[value.S] || !unmanagedKeyInScope(meta, value.S) {
+			continue
+		}
+		bytes += len(value.S) + len(meta.index()) + 128
+		if bytes > flexUnmanagedBatchBytes {
+			return nil, false
+		}
+		seen[value.S] = true
+		keys = append(keys, value.S)
+	}
+	return keys, true
+}
+
 func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []aggRow, err error) {
 	defer func() {
 		if err != nil {
@@ -154,18 +224,18 @@ func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []agg
 	// Bound both command count and request bytes. Redis SCAN COUNT is a hint;
 	// consume a potentially larger scan reply in small membership/fetch batches.
 	end, bytes := 0, 0
-	for end < len(d.pending) && end < 128 {
+	for end < len(d.pending) && end < flexUnmanagedBatchRows {
 		size := len(d.pending[end]) + len(d.meta.index()) + 128
 		if size > 64<<20 {
 			return nil, nil, errorf(adbc.StatusInvalidData, "unmanaged source key exceeds 64 MiB request limit")
 		}
-		if end > 0 && bytes+size > 1<<20 {
+		if end > 0 && bytes+size > flexUnmanagedBatchBytes {
 			break
 		}
 		bytes += size
 		end++
 	}
-	keys, err = d.store.flexUnmanagedMembers(ctx, d.meta, d.pending[:end], d.direct && len(d.pending) == 1)
+	keys, err = d.store.flexUnmanagedMembers(ctx, d.meta, d.pending[:end], d.direct && end == len(d.pending))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -204,7 +274,7 @@ func (d *flexUnmanagedScan) checkIndex(ctx context.Context) error {
 	return nil
 }
 
-func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys []string, point bool) ([]string, error) {
+func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys []string, explicitKeys bool) ([]string, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -255,5 +325,5 @@ func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys 
 	if !s.flexEnabled() || len(misses) == 0 {
 		return members, nil
 	}
-	return s.resolveFlexInkeysMisses(ctx, node, meta.index(), members, misses, point)
+	return s.resolveFlexInkeysMisses(ctx, node, meta.index(), members, misses, explicitKeys)
 }

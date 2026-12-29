@@ -228,7 +228,7 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 			return wp, invalidArg(err)
 		}
 		if meta.KeyRows {
-			if foreignPoint && v.T.Kind != KindString {
+			if meta.Unmanaged && !v.Null && !unmanagedExactKeyType(v.T) {
 				continue
 			}
 			if v, err = Coerce(v, typeString); err != nil || v.Null {
@@ -236,12 +236,7 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 			}
 			inScope := isRowKey(meta.prefix(), v.S)
 			if foreignPoint {
-				// The Flex path checks the application index before fetching
-				// any HASH. Foreign indexes can cover multiple prefixes and
-				// nested keys, so use the registered prefix scope here.
-				inScope = unmanagedSourceKey(v.S) && slices.ContainsFunc(meta.UnmanagedPrefixes, func(prefix string) bool {
-					return strings.HasPrefix(v.S, prefix)
-				})
+				inScope = unmanagedKeyInScope(meta, v.S)
 			}
 			if !inScope {
 				// Not a key of the table's rows.
@@ -267,6 +262,22 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 		}
 		wp.residual = andAll(residual)
 		return wp, nil
+	}
+
+	if meta.Unmanaged && e.store.flexEnabled() {
+		for _, part := range parts {
+			keys, ok := flexExplicitUnmanagedKeys(meta, env, part)
+			if !ok {
+				continue
+			}
+			if len(keys) == 0 {
+				wp.query, wp.none = noMatchQuery, true
+			} else {
+				wp.keys = keys
+			}
+			wp.residual = where
+			return wp, nil
+		}
 	}
 
 	if meta.SnapshotOverlay && !e.snapshotIndexable(ctx, meta) || len(meta.PendingCleanup) > 0 {

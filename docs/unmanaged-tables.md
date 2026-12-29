@@ -333,9 +333,12 @@ On Flex, `FT.SEARCH … INKEYS` can miss indexed HASHes below or above 8 MiB
 can use `TYPE` to skip missing and non-HASH keys. An existing HASH or a key
 whose `TYPE` command was denied requires a complete, warning-free
 key list from the same index without INKEYS. This preserves the index's
-FILTER and prefixes. A miss returns an error if the driver cannot verify the
-list of fewer than 4,096 results against the reported total and a separate
-match-all count. Duplicate document keys are counted once for SQL membership. A positive INKEYS match still needs no fallback.
+FILTER and prefixes. The driver verifies the complete list against the
+reported total and a separate match-all count. Scans allow up to 4,095
+results. Byte-exact key equality and bounded `IN` or `OR` key sets can
+check up to 16,383 results in one reply. Comparisons that ignore CHAR
+padding still scan and apply the SQL predicate. Duplicate document keys
+count once for SQL membership. A positive INKEYS match needs no fallback.
 
 Flex unmanaged INSERT retains the write-side 8 MiB guard and refuses an
 oversized row before sending it.

@@ -189,6 +189,33 @@ func TestSQLUnmanagedPointReadAboveMembershipLimit(t *testing.T) {
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'app:2'", "91")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'other:nested:included'", "92")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'other:nested:excluded'")
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key IN ('app:2', 'app:2', 'other:nested:excluded', 'other:nested:included', 'outside:scope', NULL) ORDER BY n", "91", "92")
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE (__key = 'app:2' OR 'other:nested:included' = __key) AND n > 91 ORDER BY n", "92")
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key IN (NULL, NULL)")
+	if n := h.exec("UPDATE redis_foreign.app_idx SET n = n + 1 WHERE __key IN ('app:2', 'app:2', 'other:nested:included', 'other:nested:excluded')"); n != 2 {
+		t.Fatalf("UPDATE affected %d rows, want 2", n)
+	}
+	for key, want := range map[string]string{"app:2": "92", "other:nested:included": "93", "other:nested:excluded": "-1"} {
+		if got := raw.HGet(h.ctx, key, "n").Val(); got != want {
+			t.Fatalf("UPDATE left %s at %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestSQLUnmanagedKeyCharEquality(t *testing.T) {
+	h, raw, _ := unmanagedIngestFixture(t, true)
+	for key, n := range map[string]int{"app:pad": 91, "app:pad ": 92} {
+		if err := raw.HSet(h.ctx, key, "n", n).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := &store{client: raw}
+	waitFor(t, "padded keys indexed", func() bool {
+		n, err := source.countMatches(h.ctx, "app_idx", "*")
+		return err == nil && n == 3
+	})
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = CAST('app:pad' AS CHAR(8)) ORDER BY n", "91", "92")
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key IN (CAST('app:pad' AS CHAR(8)), 'app:seed') ORDER BY n", "10", "91", "92")
 }
 
 type flexWideHashWatchHook struct {

@@ -395,9 +395,12 @@ After a zero count, `TYPE` can rule out a missing key or a non-HASH. For an
 existing HASH, the driver checks a complete match-all key list from the same
 application index without INKEYS. The index's FILTER and prefixes still govern
 membership. The list must agree with the match-all count, be warning-free and
-have fewer than 4,096 results for scans. A single explicit key lookup can
-check one complete list with up to 16,383 results. Multiple documents for
-one HASH establish membership only once. If the driver cannot
+have fewer than 4,096 results for scans. An explicit byte-exact key equality,
+or an `IN` list or `OR` of such equalities that fits one batch of 128 terms
+and 1 MiB of key requests, can check one complete list with up to 16,383
+results. SQL comparisons that ignore CHAR padding use the ordinary scan
+with SQL predicate evaluation. Multiple documents for one HASH establish
+membership only once. If the driver cannot
 establish membership within that bound, it returns an error. Positive INKEYS
 matches need no fallback.
 
