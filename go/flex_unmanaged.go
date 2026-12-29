@@ -357,7 +357,7 @@ func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery) ([]Valu
 			return nil, false // only the ordinary residual decides if the branch reports an error
 		}
 	}
-	if len(rows) > flexUnmanagedBatchRows {
+	if len(rows) > flexUnmanagedKeyTerms-len(set.values) {
 		return nil, false
 	}
 	values := make([]Value, 0, len(rows))
@@ -396,7 +396,7 @@ func (set *flexUnmanagedKeySet) existsKeys(env *evalEnv, sq *Subquery) ([]Value,
 		b.finish()
 		e.cache.semi[sq] = r
 	}
-	if len(r.distinct) != 1 || len(r.distinct[0]) > min(maxUnionTerms, flexUnmanagedBatchRows) {
+	if len(r.distinct) != 1 || len(r.distinct[0]) > flexUnmanagedKeyTerms-len(set.values) {
 		return nil, false
 	}
 	return r.distinct[0], true
@@ -406,18 +406,27 @@ func (set *flexUnmanagedKeySet) existsKeys(env *evalEnv, sq *Subquery) ([]Value,
 // rows or immutable snapshot counts. Limit speculation to a plain projection
 // and predicates that cannot touch session state or execute another query.
 func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan) bool {
-	if p == nil || p.meta == nil || len(p.items) != 1 || !unmanagedExactKeyType(p.items[0].typ) ||
+	if p == nil || p.sel == nil || p.meta == nil || len(p.items) != 1 || !unmanagedExactKeyType(p.items[0].typ) ||
 		p.setop != nil || p.recursive != nil || p.aggregate || p.grouping != nil || p.windowed() ||
 		len(p.order) != 0 || p.having != nil || p.distinct || len(p.distinctOn) != 0 || len(p.sel.With) != 0 {
 		return false
 	}
+	for _, expr := range []Expr{p.sel.LimitExpr, p.sel.OffsetExpr} {
+		switch expr.(type) {
+		case nil, *Literal, *Param:
+		default:
+			return false
+		}
+	}
 	col, ok := p.items[0].expr.(*ColumnRef)
+	readsOtherColumn := false
 	if !ok || col.Outer != 0 || col.whole != nil || col.outerAgg != nil ||
 		exprContains(p.sel.Where, func(x Expr) bool {
 			switch n := x.(type) {
 			case *Literal, *IsNull:
 				return false
 			case *ColumnRef:
+				readsOtherColumn = readsOtherColumn || n.Name != col.Name
 				return n.Outer != 0 || n.whole != nil || n.outerAgg != nil
 			case *Binary:
 				return n.Op != "AND" && n.Op != "OR"
@@ -431,11 +440,20 @@ func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan
 	if m.lazy != nil || m.join != nil || m.group != nil || m.view != nil {
 		return false
 	}
-	remaining := int64(flexUnmanagedBatchRows - set.probeRows)
+	remaining := int64(flexUnmanagedKeyTerms - set.probeRows)
 	rows := int64(0)
 	if m.isMem {
 		rows = int64(m.memLen())
 	} else {
+		// Allow multiple request batches when the only fetched column has a
+		// declared width that keeps the total new projected bytes under 1 MiB.
+		// Unbounded projections and filters needing other columns keep the
+		// existing one-batch speculative read budget.
+		maxWidth := flexUnmanagedBatchBytes / (utf8.UTFMax * flexUnmanagedKeyTerms)
+		width := int(p.items[0].typ.Length)
+		if readsOtherColumn || width <= 0 || width > maxWidth {
+			remaining = int64(flexUnmanagedBatchRows - set.probeRows)
+		}
 		scope := snapshotOf(ctx)
 		if scope == nil || scope.pin == nil || !managedRowIDTable(m) || m.SnapshotRows == nil ||
 			snapshotOwns(ctx, m.prefix()) || validateSnapshotDescriptor(ctx, m) != nil {

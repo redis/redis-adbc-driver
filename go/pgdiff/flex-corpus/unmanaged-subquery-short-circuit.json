@@ -9,6 +9,8 @@
   ],
   "setup": [
     "CREATE SEQUENCE probe_seq START WITH 100",
+    "CREATE SEQUENCE limit_seq START WITH 100",
+    "CREATE SEQUENCE offset_seq START WITH 100",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -23,6 +25,20 @@
     {
       "id": "short-circuit-error",
       "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR __key IN (SELECT (1/0)::TEXT FROM wanted)"
+    },
+    {
+      "id": "short-circuit-subquery-limit",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR __key IN (SELECT k FROM wanted LIMIT nextval('limit_seq'))"},
+        {"sql": "SELECT nextval('limit_seq')"}
+      ]
+    },
+    {
+      "id": "short-circuit-subquery-offset",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR __key IN (SELECT k FROM wanted OFFSET nextval('offset_seq'))"},
+        {"sql": "SELECT nextval('offset_seq')"}
+      ]
     },
     {
       "id": "nullable-guard-still-evaluates-residual",

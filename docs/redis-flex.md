@@ -409,9 +409,12 @@ Positive uncorrelated membership
 subqueries can supply exact keys from cached rows or a small, read-only
 projection, including under `OR`. A decorrelated `EXISTS` with one byte-exact
 correlation to `__key` can use the keys of its bounded inner relation. The
-driver limits early reads to already materialized rows or small managed
-snapshots and keeps volatile projections and complex predicates on the
-ordinary evaluation path. A leading key guard can bound a
+driver can use up to 512 keys from already materialized rows or a bounded
+managed snapshot. Reading more than 128 snapshot rows ahead of ordinary
+evaluation requires a width-limited text column that also supplies any
+filter, with at most 1 MiB of projected text. Volatile projections,
+computed LIMIT or OFFSET expressions, and complex predicates use ordinary
+evaluation. A leading key guard can bound a
 branch with extra filters when it is false outside the explicit keys.
 The driver still evaluates the full predicate. SQL comparisons that ignore
 CHAR padding use ordinary scan evaluation. Multiple documents for one HASH
