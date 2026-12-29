@@ -1,0 +1,35 @@
+{
+  "area": "unmanaged key discovery",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4098,
+      "rows": {
+        "wide": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "other": {"n": 9002},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "singleton-positive",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:wide'"
+    },
+    {
+      "id": "in-and-null",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key IN ('{{schema}}:app:wide', '{{schema}}:app:wide', '{{schema}}:app:other', '{{schema}}:app:excluded', NULL) ORDER BY n"
+    },
+    {
+      "id": "array-any",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ANY(ARRAY['{{schema}}:app:wide', '{{schema}}:app:wide', '{{schema}}:app:other', '{{schema}}:app:excluded', NULL]) ORDER BY n"
+    },
+    {
+      "id": "or-with-arm-residuals",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE (__key = '{{schema}}:app:wide' AND n = 9001) OR (__key = '{{schema}}:app:other' AND n > 9002) ORDER BY n"
+    }
+  ]
+}

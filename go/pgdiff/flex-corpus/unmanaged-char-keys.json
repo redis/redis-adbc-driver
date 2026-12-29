@@ -1,0 +1,20 @@
+{
+  "area": "unmanaged string comparisons",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "rows": {"pad": {"n": 91}, "pad ": {"n": 92}, "other": {"n": 93}}
+    }
+  ],
+  "cases": [
+    {
+      "id": "char-key-equality",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = CAST('{{schema}}:app:pad' AS CHAR(64)) ORDER BY n"
+    },
+    {
+      "id": "char-key-in",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key IN (CAST('{{schema}}:app:pad' AS CHAR(64)), '{{schema}}:app:other') ORDER BY n"
+    }
+  ]
+}
