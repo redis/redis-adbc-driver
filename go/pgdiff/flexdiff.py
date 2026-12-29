@@ -6,7 +6,10 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -160,18 +163,42 @@ def run_fixture(driver, uri, ca, flex, schema, corpus):
             stack.callback(control, conn, f'DROP TABLE IF EXISTS redis_foreign."{index}"')
         for sql in reversed(corpus.get("cleanup", [])):
             stack.callback(control, conn, render_sql(sql, schema, False))
-        control(conn, f'SET search_path TO "{schema}", pg_catalog')
-        control(conn, "SET TIME ZONE 'UTC'")
+        def configure(session):
+            control(session, f'SET search_path TO "{schema}", pg_catalog')
+            control(session, "SET TIME ZONE 'UTC'")
+            if corpus.get("pgdiff"):
+                control(session, "SET datestyle = 'ISO, MDY'")
+                control(session, "SET intervalstyle = 'postgres'")
+
+        configure(conn)
         for sql in corpus.get("setup", []):
             control(conn, render_sql(sql, schema, False))
         rows = []
-        for case in corpus["cases"]:
-            steps = case.get("steps", [case])
-            rows.append([
-                execute(conn, render_sql(step["sql"], schema, False),
-                        params=step.get("params"), update=step.get("update", False))
-                for step in steps
-            ])
+        with ExitStack() as named:
+            sessions = {"default": conn}
+            try:
+                for case in corpus["cases"]:
+                    outcomes = []
+                    for step in case.get("steps", [case]):
+                        label = step.get("connection", "default")
+                        if label not in sessions:
+                            session = named.enter_context(adbc.connect(
+                                driver=str(driver), db_kwargs=opts, autocommit=True,
+                            ))
+                            configure(session)
+                            sessions[label] = session
+                        outcomes.append(execute(
+                            sessions[label], render_sql(step["sql"], schema, False),
+                            params=step.get("params"), update=step.get("update", False),
+                        ))
+                    rows.append(outcomes)
+                    if corpus.get("pgdiff") and "steps" in case:
+                        for session in sessions.values():
+                            execute(session, "ROLLBACK", update=True)
+            finally:
+                if corpus.get("pgdiff") or len(sessions) > 1:
+                    for session in sessions.values():
+                        execute(session, "ROLLBACK", update=True)
         return rows
 
 
@@ -188,42 +215,31 @@ def compare_case(case, ram, flex):
             "outcomes": outcomes}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    suffix = {"darwin": "dylib", "win32": "dll"}.get(sys.platform, "so")
-    parser.add_argument("--driver", type=Path, default=ROOT.parent / f"build/libadbc_driver_redis.{suffix}")
-    parser.add_argument("--corpus", type=Path, default=ROOT / "flex-corpus")
-    parser.add_argument("--filter", default="", help="only run corpus paths containing this string")
-    parser.add_argument("--report", type=Path, default=ROOT.parent / "build/flexdiff-report.json")
-    args = parser.parse_args()
-    endpoints = []
-    addresses = []
-    for name in ("RAM", "FLEX"):
-        uri = os.getenv(f"REDIS_{name}_URI", "")
-        target = urlsplit(uri)
-        ca = os.getenv(f"REDIS_{name}_CA_FILE", "")
-        if target.scheme != "rediss" or not target.hostname or not target.username or not target.password or not ca:
-            parser.error(f"set REDIS_{name}_URI and REDIS_{name}_CA_FILE from a verified Redis Software fixture")
-        endpoints.append((uri, Path(ca).resolve()))
-        addresses.append((target.hostname, target.port or 6379))
-    if addresses[0] == addresses[1]:
-        parser.error("RAM and Flex must use distinct endpoints")
-    files = [p for p in sorted(args.corpus.rglob("*.json")) if args.filter in p.relative_to(args.corpus).as_posix()]
-    if not files:
-        parser.error("no matching corpus files")
+def corpus_cases(corpus):
+    cases = list(corpus.get("cases", []))
+    if matrix := corpus.get("probe_matrix"):
+        queries, predicates = matrix["queries"], matrix["predicates"]
+        if not queries or not predicates:
+            raise ValueError("probe_matrix requires queries and predicates")
+        for query_id, template in queries.items():
+            if "{{predicate}}" not in template:
+                raise ValueError(f"probe query {query_id} is missing {{{{predicate}}}}")
+            for predicate_id, predicate in predicates.items():
+                cases.append({"id": f"{query_id}-{predicate_id}",
+                              "sql": template.replace("{{predicate}}", predicate)})
+    ids = [case["id"] for case in cases]
+    if not ids or len(ids) != len(set(ids)):
+        raise ValueError("requires unique case IDs")
+    return cases
+
+
+def run_corpus(driver, fixtures, endpoints):
     results, errors = [], []
     with ThreadPoolExecutor(max_workers=2) as pool:
-        for path in files:
-            file = path.relative_to(args.corpus).as_posix()
-            try:
-                corpus = json.loads(path.read_text())
-                ids = [case["id"] for case in corpus["cases"]]
-            except (OSError, ValueError, TypeError, KeyError) as exc:
-                parser.error(f"{file}: {exc}")
-            if not ids or len(ids) != len(set(ids)):
-                parser.error(f"{file} requires unique case IDs")
-            schema = "flexdiff_" + uuid.uuid4().hex
-            tasks = [pool.submit(run_fixture, args.driver.resolve(), uri, ca, flex, schema, corpus)
+        for i, (file, schema, corpus) in enumerate(fixtures, 1):
+            if len(fixtures) > 20 and (i == 1 or i % 20 == 0):
+                print(f"Running fixture {i}/{len(fixtures)}: {file}", flush=True)
+            tasks = [pool.submit(run_fixture, driver, uri, ca, flex, schema, corpus)
                      for flex, (uri, ca) in zip((False, True), endpoints)]
             outcomes = []
             for lane, task in zip(("ram", "flex"), tasks):
@@ -241,7 +257,125 @@ def main():
                     "file": file, "area": corpus["area"], "tier": corpus.get("tier", "parity"),
                     "id": case["id"], **compare_case(case, left, right),
                 })
-    return write_report(args, {"reference": "Redis Software RAM", "candidate": "Redis Software Flex"}, results, errors)
+    return results, errors
+
+
+def transitions(baseline, candidate):
+    prior = {(r["file"], r["id"]): r for r in baseline}
+    report = {kind: [] for kind in ("fixed", "regressed", "still_different", "ram_changed")}
+    for result in candidate:
+        key = result["file"], result["id"]
+        old = prior.get(key)
+        if old is None:
+            continue  # A lane had an infrastructure error.
+        label = ":".join(key)
+        ram = compare_case({"steps": result["outcomes"]},
+                           [o["ram"] for o in old["outcomes"]],
+                           [o["ram"] for o in result["outcomes"]])
+        if ram["status"] != "pass":
+            report["ram_changed"].append(label)
+        if result["status"] == "fail":
+            report["regressed" if old["status"] == "pass" else "still_different"].append(label)
+        elif old["status"] == "fail" and ram["status"] == "pass":
+            report["fixed"].append(label)
+    return report
+
+
+def build_baseline(ref, workdir, library_name):
+    repo = ROOT.parent.parent
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+        cwd=repo, text=True,
+    ).strip()
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["git", "archive", sha], cwd=repo, stdout=archive, check=True)
+        archive.seek(0)
+        with tarfile.open(fileobj=archive, mode="r:") as files:
+            files.extractall(workdir, filter="data")
+    print(f"Building baseline {sha}", flush=True)
+    subprocess.run(["make", "-C", str(workdir / "go"), "build"], check=True)
+    return workdir / "go" / "build" / library_name, sha
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    suffix = {"darwin": "dylib", "win32": "dll"}.get(sys.platform, "so")
+    library_name = f"libadbc_driver_redis.{suffix}"
+    parser.add_argument("--driver", type=Path, default=ROOT.parent / "build" / library_name)
+    baseline_args = parser.add_mutually_exclusive_group()
+    baseline_args.add_argument("--baseline-driver", type=Path, help="compare against an existing driver library")
+    baseline_args.add_argument("--baseline-ref", help="build and compare against a local Git ref")
+    parser.add_argument("--corpus", type=Path, default=ROOT / "flex-corpus")
+    parser.add_argument("--include-pgdiff", action="store_true",
+                        help="also run the checked-in pgdiff SQL corpus on both Redis backends")
+    parser.add_argument("--filter", default="", help="only run corpus paths containing this string")
+    parser.add_argument("--report", type=Path, default=ROOT.parent / "build/flexdiff-report.json")
+    args = parser.parse_args()
+    endpoints = []
+    addresses = []
+    for name in ("RAM", "FLEX"):
+        uri = os.getenv(f"REDIS_{name}_URI", "")
+        target = urlsplit(uri)
+        ca = os.getenv(f"REDIS_{name}_CA_FILE", "")
+        if target.scheme != "rediss" or not target.hostname or not target.username or not target.password or not ca:
+            parser.error(f"set REDIS_{name}_URI and REDIS_{name}_CA_FILE from a verified Redis Software fixture")
+        endpoints.append((uri, Path(ca).resolve()))
+        addresses.append((target.hostname, target.port or 6379))
+    if addresses[0] == addresses[1]:
+        parser.error("RAM and Flex must use distinct endpoints")
+    roots = [(args.corpus, "")]
+    if args.include_pgdiff:
+        roots.append((ROOT / "corpus", "pgdiff/"))
+    fixtures = []
+    for root, prefix in roots:
+        for path in sorted(root.rglob("*.json")):
+            file = prefix + path.relative_to(root).as_posix()
+            if args.filter not in file:
+                continue
+            try:
+                corpus = json.loads(path.read_text())
+                corpus["cases"] = corpus_cases(corpus)
+                corpus["pgdiff"] = bool(prefix)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                parser.error(f"{file}: {exc}")
+            fixtures.append((file, "flexdiff_" + uuid.uuid4().hex, corpus))
+    if not fixtures:
+        parser.error("no matching corpus files")
+
+    metadata = {"reference": "Redis Software RAM", "candidate": "Redis Software Flex"}
+    baseline_status = 0
+    prior = None
+    if args.baseline_ref or args.baseline_driver:
+        with ExitStack() as stack:
+            if args.baseline_ref:
+                workdir = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="flexdiff-baseline-")))
+                try:
+                    baseline_driver, label = build_baseline(args.baseline_ref, workdir, library_name)
+                except (OSError, subprocess.CalledProcessError, tarfile.TarError) as exc:
+                    parser.error(f"baseline build failed: {exc}")
+            else:
+                baseline_driver = args.baseline_driver.resolve()
+                label = baseline_driver.name
+            print(f"Baseline driver {label}", flush=True)
+            prior, baseline_errors = run_corpus(baseline_driver, fixtures, endpoints)
+            baseline_report = args.report.with_stem(args.report.stem + "-baseline")
+            baseline_status = write_report(argparse.Namespace(report=baseline_report),
+                                           {**metadata, "driver": label}, prior, baseline_errors)
+            metadata["baseline_report"] = str(baseline_report)
+    results, errors = run_corpus(args.driver.resolve(), fixtures, endpoints)
+    ram_changed = False
+    if prior is not None:
+        metadata["transitions"] = changes = transitions(prior, results)
+        ram_changed = bool(changes["ram_changed"])
+        for kind, cases in changes.items():
+            print(f"{kind.replace('_', ' ')} ({len(cases)}): {', '.join(cases)}")
+    metadata["shared_sql_error_cases"] = sum(
+        any(o["status"] == "pass" and "sqlstate" in o["ram"] for o in r["outcomes"])
+        for r in results
+    )
+    print(f"Cases with a matching SQL error: {metadata['shared_sql_error_cases']}")
+    status = write_report(args, metadata, results, errors)
+    return max(status, int(ram_changed), 2 if baseline_status == 2 else 0)
 
 
 if __name__ == "__main__":

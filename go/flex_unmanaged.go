@@ -98,8 +98,8 @@ func localUnmanagedKey(expr Expr) bool {
 	return ok && ref.Name == keyField && ref.Outer == 0 && ref.item == "" && ref.whole == nil && ref.outerAgg == nil
 }
 
-// Accept only literal or bound expressions and their text casts. Never
-// evaluate functions or subqueries just to discover an explicit key.
+// Accept literal or bound values, text casts, concatenation and array
+// constructors. Do not start a function call or subquery to discover keys.
 func flexKeyConstant(expr Expr) bool {
 	switch x := expr.(type) {
 	case *Literal, *Param:
@@ -108,6 +108,8 @@ func flexKeyConstant(expr Expr) bool {
 		return x.OnError == nil &&
 			(unmanagedExactKeyType(x.T) || x.T.Kind == KindArray && unmanagedExactKeyType(x.T.element())) &&
 			flexKeyConstant(x.X)
+	case *Binary:
+		return x.Op == "||" && flexKeyConstant(x.L) && flexKeyConstant(x.R)
 	case *Func:
 		if x.Name != "__ARRAY" || len(x.Args) > flexUnmanagedBatchRows {
 			return false
@@ -205,6 +207,11 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		if !ok {
 			return false, false
 		}
+	case *Subquery:
+		values, ok = flexCachedUnmanagedKeys(env, x)
+		if !ok {
+			return false, false
+		}
 	default:
 		return false, false
 	}
@@ -219,6 +226,28 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	}
 	set.values = append(set.values, values...)
 	return nullable, true
+}
+
+// The WHERE planner already materializes positive uncorrelated membership
+// conjuncts to check for an empty set. Reuse their rows and leave a nested
+// subquery that has not run to normal SQL evaluation and short-circuiting.
+func flexCachedUnmanagedKeys(env *evalEnv, sq *Subquery) ([]Value, bool) {
+	if sq.Kind != SubqueryIn || sq.Not || sq.correlated || sq.semi != nil || sq.rowCompare ||
+		!localUnmanagedKey(sq.X) || env.exec == nil || env.exec.cache == nil {
+		return nil, false
+	}
+	rows, cached := env.exec.cache.sub[sq]
+	if !cached || len(rows) > flexUnmanagedBatchRows {
+		return nil, false
+	}
+	values := make([]Value, 0, len(rows))
+	for _, row := range rows {
+		if len(row) != 1 {
+			return nil, false
+		}
+		values = append(values, row[0])
+	}
+	return values, true
 }
 
 // Read one bounded batch of byte-exact keys for an explicit key predicate.

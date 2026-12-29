@@ -3,7 +3,7 @@
 
 import unittest
 
-from flexdiff import compare_case
+from flexdiff import compare_case, corpus_cases, transitions
 
 
 def rows(values, field=("n", "int64", True)):
@@ -46,3 +46,41 @@ class CompareCaseTests(unittest.TestCase):
         report = compare_case(case, [{"affected": 2}, rows([3])], [{"affected": 1}, rows([3])])
         self.assertEqual(report["status"], "fail")
         self.assertEqual([o["status"] for o in report["outcomes"]], ["fail", "pass"])
+
+    def test_baseline_transitions_require_unchanged_ram_for_a_fix(self):
+        sql = "SELECT n FROM sample"
+
+        def result(case_id, ram, flex):
+            return {"file": "probe.json", "id": case_id,
+                    **compare_case({"sql": sql}, [rows(ram)], [rows(flex)])}
+
+        prior = [
+            result("fixed", [1], []),
+            result("lost-row", [1], []),
+            result("regression", [1], [1]),
+            result("open", [1], []),
+        ]
+        candidate = [
+            result("fixed", [1], [1]),
+            result("lost-row", [], []),
+            result("regression", [1], []),
+            result("open", [1], []),
+        ]
+        self.assertEqual(transitions(prior, candidate), {
+            "fixed": ["probe.json:fixed"],
+            "regressed": ["probe.json:regression"],
+            "still_different": ["probe.json:open"],
+            "ram_changed": ["probe.json:lost-row"],
+        })
+
+    def test_probe_matrix_expands_and_preserves_schema_template(self):
+        matrix = {"queries": {
+            "rows": "SELECT n FROM {{schema}}_app WHERE {{predicate}}",
+            "count": "SELECT count(*) FROM {{schema}}_app WHERE {{predicate}}",
+        }, "predicates": {"equal": "n = 1", "set": "n IN (1, 2)"}}
+        generated = corpus_cases({"probe_matrix": matrix})
+        self.assertEqual([c["id"] for c in generated],
+                         ["rows-equal", "rows-set", "count-equal", "count-set"])
+        self.assertEqual(generated[-1]["sql"], "SELECT count(*) FROM {{schema}}_app WHERE n IN (1, 2)")
+        with self.assertRaisesRegex(ValueError, "unique case IDs"):
+            corpus_cases({"cases": [{"id": "rows-equal", "sql": "SELECT 1"}], "probe_matrix": matrix})
