@@ -255,11 +255,49 @@ func flexLiteralLikeKey(env *evalEnv, f *Func) (Value, bool) {
 	return stringValue(key.String()), !escaped
 }
 
-func flexUnmanagedKeyBound(env *evalEnv, expr Expr) (op, key string, ok bool) {
+func flexUnmanagedKeyBound(env *evalEnv, expr Expr) (string, string, bool) {
 	b, ok := expr.(*Binary)
-	if !ok || b.nested || b.keyDemand || (b.Op != ">=" && b.Op != "<=") {
+	if !ok || b.nested || b.keyDemand {
 		return "", "", false
 	}
+	switch b.Op {
+	case ">=", "<=":
+		return flexUnmanagedKeyComparison(env, b)
+	case "OR":
+		return flexUnmanagedRowKeyBound(env, b)
+	default:
+		return "", "", false
+	}
+}
+
+// The row comparison rewrite has the form k > bound OR
+// (k = bound AND tail), or the corresponding '<' form. The tail
+// can affect the result only for the boundary key.
+func flexUnmanagedRowKeyBound(env *evalEnv, b *Binary) (string, string, bool) {
+	order, ok := b.L.(*Binary)
+	if !ok || !order.nested || order.keyDemand || (order.Op != "<" && order.Op != ">") {
+		return "", "", false
+	}
+	tie, ok := b.R.(*Binary)
+	if !ok || tie.Op != "AND" || tie.nested || tie.keyDemand {
+		return "", "", false
+	}
+	equal, ok := tie.L.(*Binary)
+	if !ok || !equal.nested || equal.keyDemand || equal.Op != "=" {
+		return "", "", false
+	}
+	op, key, ok := flexUnmanagedKeyComparison(env, order)
+	if !ok {
+		return "", "", false
+	}
+	_, equalKey, ok := flexUnmanagedKeyComparison(env, equal)
+	if !ok || equalKey != key {
+		return "", "", false
+	}
+	return op + "=", key, true
+}
+
+func flexUnmanagedKeyComparison(env *evalEnv, b *Binary) (string, string, bool) {
 	op, ref, bound := b.Op, b.L, b.R
 	if localUnmanagedKey(bound) {
 		op, ref, bound = flipOp[op], bound, ref

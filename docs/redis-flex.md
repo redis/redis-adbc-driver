@@ -408,6 +408,9 @@ predicate, and negated inequality or distinctness that proves equality.
 Two leading inclusive bounds with the same non-NULL byte-exact endpoint
 also identify a single key, including equal-endpoint `BETWEEN` and
 `BETWEEN SYMMETRIC` predicates.
+Ordered row bounds can use the same proof when both bounds start with
+the same exact `__key`. The remaining row fields still decide whether
+that row matches.
 Positive uncorrelated membership
 subqueries can supply exact keys from cached rows or a small, read-only
 projection, including under `OR`. Row-valued `IN` and equality `ANY` can

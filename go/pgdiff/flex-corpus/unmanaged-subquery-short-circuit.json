@@ -15,6 +15,8 @@
     "CREATE SEQUENCE tuple_seq START WITH 100",
     "CREATE SEQUENCE literal_row_seq START WITH 100",
     "CREATE SEQUENCE nullable_row_seq START WITH 100",
+    "CREATE SEQUENCE ordered_row_seq START WITH 100",
+    "CREATE SEQUENCE matched_row_seq START WITH 100",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -70,6 +72,20 @@
       "steps": [
         {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ROW(__key, nextval('nullable_row_seq')) = ROW(NULL::TEXT, 100) OR __key = '{{schema}}:app:one'"},
         {"sql": "SELECT nextval('nullable_row_seq')"}
+      ]
+    },
+    {
+      "id": "short-circuit-ordered-row-key",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ROW(__key, nextval('ordered_row_seq')) BETWEEN ROW('{{schema}}:app:absent', 99) AND ROW('{{schema}}:app:absent', 101) OR __key = '{{schema}}:app:one'"},
+        {"sql": "SELECT nextval('ordered_row_seq')"}
+      ]
+    },
+    {
+      "id": "matched-ordered-row-key-tail",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ROW(__key, nextval('matched_row_seq')) BETWEEN ROW('{{schema}}:app:one', 100) AND ROW('{{schema}}:app:one', 101)"},
+        {"sql": "SELECT nextval('matched_row_seq')"}
       ]
     },
     {
