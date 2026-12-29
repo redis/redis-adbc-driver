@@ -33,6 +33,7 @@ var auditedReadOnlyRedisFunctions = map[string]string{
 	"flex probe permission":      flexProbePermissionLua,
 	"flex capability permission": flexCapabilityPermissionLua,
 	"flex UPDATE size check":     flexKeyRowCheckLua,
+	"flex wide HASH size page":   flexWideHashPageLua,
 }
 
 // Commands without the write or may-replicate flag; Redis refuses either kind

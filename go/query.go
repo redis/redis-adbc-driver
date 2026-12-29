@@ -216,7 +216,8 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 		if !ok || op != "=" || !isSystemColumn(col.Name) {
 			continue
 		}
-		if meta.Foreign {
+		foreignPoint := e.store.flexEnabled() && meta.UnmanagedForeign
+		if meta.Foreign && !foreignPoint {
 			continue
 		}
 		if (meta.KeyRows && col.Name != keyField) || (!meta.KeyRows && col.Name != rowIDField) {
@@ -227,10 +228,22 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 			return wp, invalidArg(err)
 		}
 		if meta.KeyRows {
+			if foreignPoint && v.T.Kind != KindString {
+				continue
+			}
 			if v, err = Coerce(v, typeString); err != nil || v.Null {
 				continue
 			}
-			if !isRowKey(meta.prefix(), v.S) {
+			inScope := isRowKey(meta.prefix(), v.S)
+			if foreignPoint {
+				// The Flex path checks the application index before fetching
+				// any HASH. Foreign indexes can cover multiple prefixes and
+				// nested keys, so use the registered prefix scope here.
+				inScope = unmanagedSourceKey(v.S) && slices.ContainsFunc(meta.UnmanagedPrefixes, func(prefix string) bool {
+					return strings.HasPrefix(v.S, prefix)
+				})
+			}
+			if !inScope {
 				// Not a key of the table's rows.
 				wp.none, wp.residual = true, where
 				return wp, nil

@@ -395,8 +395,9 @@ After a zero count, `TYPE` can rule out a missing key or a non-HASH. For an
 existing HASH, the driver checks a complete match-all key list from the same
 application index without INKEYS. The index's FILTER and prefixes still govern
 membership. The list must agree with the match-all count, be warning-free and
-have fewer than 4,096 results. Multiple documents for one HASH establish
-membership only once. If the driver cannot
+have fewer than 4,096 results for scans. A single explicit key lookup can
+check one complete list with up to 16,383 results. Multiple documents for
+one HASH establish membership only once. If the driver cannot
 establish membership within that bound, it returns an error. Positive INKEYS
 matches need no fallback.
 
@@ -405,9 +406,11 @@ Unmanaged INSERT refuses a row that would reach that bound, before sending it
 bound to 8 MiB or more (InvalidArgument), first with a read-only check of every
 changed row before writing any, then again atomically as it writes each row. A
 change that doesn't grow a HASH is applied without measuring it, so a HASH
-already over 8 MiB still takes same-size and shrinking changes. A growing change
-to a HASH with more fields than one atomic check measures (about 8,000) is
-refused with NotImplemented. Application writes can still cross that bound.
+already over 8 MiB still takes same-size and shrinking changes. When the
+atomic size check runs out of its field budget, the driver measures the HASH
+in bounded pages under WATCH. EXEC applies the change only if the source
+HASH stayed unchanged throughout measurement. A watch conflict returns
+SQLSTATE 40001. Application writes can still cross the size bound.
 
 These rows remain live, without source snapshots or atomic multi-row writes.
 Native source ACLs and the unmanaged operation exclusions still apply. Readers
