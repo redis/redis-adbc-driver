@@ -98,109 +98,141 @@ func localUnmanagedKey(expr Expr) bool {
 	return ok && ref.Name == keyField && ref.Outer == 0 && ref.item == "" && ref.whole == nil && ref.outerAgg == nil
 }
 
+// Accept only literal or bound expressions and their text casts. Never
+// evaluate functions or subqueries just to discover an explicit key.
 func flexKeyConstant(expr Expr) bool {
-	switch expr.(type) {
+	switch x := expr.(type) {
 	case *Literal, *Param:
+		return true
+	case *Cast:
+		return x.OnError == nil &&
+			(unmanagedExactKeyType(x.T) || x.T.Kind == KindArray && unmanagedExactKeyType(x.T.element())) &&
+			flexKeyConstant(x.X)
+	case *Func:
+		if x.Name != "__ARRAY" || len(x.Args) > flexUnmanagedBatchRows {
+			return false
+		}
+		for _, arg := range x.Args {
+			if !flexKeyConstant(arg) {
+				return false
+			}
+		}
 		return true
 	default:
 		return false
 	}
 }
 
-func flexUnmanagedArrayKeys(env *evalEnv, f *Func) ([]Value, bool) {
+func flexUnmanagedArrayKeys(env *evalEnv, f *Func) ([]Value, bool, bool) {
 	if f.Name != "__ARRAY_COMPARE" || len(f.Args) != 4 || !localUnmanagedKey(f.Args[0]) {
-		return nil, false
+		return nil, false, false
 	}
 	op, opOK := f.Args[2].(*Literal)
 	all, allOK := f.Args[3].(*Literal)
-	if !opOK || op.V.S != "=" || !allOK || all.V.I != 0 {
-		return nil, false
+	if !opOK || op.V.S != "=" || !allOK || all.V.I != 0 || !flexKeyConstant(f.Args[1]) {
+		return nil, false, false
 	}
-	array := f.Args[1]
-	if list, ok := array.(*Func); ok && list.Name == "__ARRAY" {
-		if len(list.Args) > flexUnmanagedBatchRows {
-			return nil, false
-		}
-		for _, arg := range list.Args {
-			if !flexKeyConstant(arg) {
-				return nil, false
-			}
-		}
-	} else if !flexKeyConstant(array) {
-		return nil, false
-	}
-	v, err := env.eval(array)
+	v, err := env.eval(f.Args[1])
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
 	if v.Null {
-		return nil, true
+		return nil, true, true
 	}
 	if v.T.Kind != KindArray || !unmanagedExactKeyType(v.T.element()) {
-		return nil, false
+		return nil, false, false
 	}
-	return v.fields(), true
+	return v.fields(), false, true
 }
 
-func flexUnmanagedORKeys(env *evalEnv, expr Expr) ([]Value, bool) {
-	b, ok := expr.(*Binary)
-	if !ok || b.Op != "OR" || b.keyDemand {
-		return nil, false
+type flexUnmanagedKeySet struct {
+	values []Value
+	nodes  int
+}
+
+// collect proves that the expression cannot match outside the collected keys.
+// It also reports whether the predicate could be NULL outside those keys, in
+// which case a leading AND operand cannot safely short-circuit its right side.
+func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok bool) {
+	set.nodes++
+	if set.nodes >= 3*flexUnmanagedBatchRows {
+		return false, false
 	}
 	var values []Value
-	pending := []Expr{expr}
-	for visited := 0; len(pending) > 0; visited++ {
-		// A binary OR of N arms has 2*N-1 nodes.
-		if visited >= 2*flexUnmanagedBatchRows-1 {
-			return nil, false
+	nullSafe := false
+	switch x := expr.(type) {
+	case *Binary:
+		if x.nested || x.keyDemand {
+			return false, false
 		}
-		arm := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		if b, ok := arm.(*Binary); ok && b.Op == "OR" && !b.nested && !b.keyDemand {
-			pending = append(pending, b.R, b.L)
-			continue
+		switch x.Op {
+		case "OR":
+			leftNull, ok := set.collect(env, x.L)
+			if !ok {
+				return false, false
+			}
+			rightNull, ok := set.collect(env, x.R)
+			return leftNull || rightNull, ok
+		case "AND":
+			// Follow the leading guard without charging residual conjuncts
+			// against the number of key branches we can inspect.
+			guard := x.L
+			for b, ok := guard.(*Binary); ok && b.Op == "AND" && !b.nested && !b.keyDemand; b, ok = guard.(*Binary) {
+				guard = b.L
+			}
+			leftNull, ok := set.collect(env, guard)
+			return false, ok && !leftNull
+		case "IS NOT DISTINCT FROM":
+			nullSafe = true
+		case "=":
+		default:
+			return false, false
 		}
-		// A leading false equality short-circuits the rest of this arm.
-		// A NULL equality does not short-circuit, so keep the scan in that case.
-		hasResidual := false
-		for b, ok := arm.(*Binary); ok && b.Op == "AND"; b, ok = arm.(*Binary) {
-			arm = b.L
-			hasResidual = true
+		key, other := x.L, x.R
+		if localUnmanagedKey(other) {
+			key, other = other, key
 		}
-		ref, op, other, ok := comparison(arm)
-		if !ok || op != "=" || !localUnmanagedKey(ref) || !flexKeyConstant(other) {
-			return nil, false
+		if !localUnmanagedKey(key) || !flexKeyConstant(other) {
+			return false, false
 		}
 		v, err := env.eval(other)
-		if err != nil || v.Null && hasResidual {
-			return nil, false
+		if err != nil {
+			return false, false
 		}
-		values = append(values, v)
+		values = []Value{v}
+	case *Func:
+		values, nullable, ok = flexUnmanagedArrayKeys(env, x)
+		if !ok {
+			return false, false
+		}
+	default:
+		return false, false
 	}
-	return values, true
+	if len(values) > flexUnmanagedBatchRows-len(set.values) {
+		return false, false
+	}
+	for _, v := range values {
+		if !v.Null && !unmanagedExactKeyType(v.T) {
+			return false, false
+		}
+		nullable = nullable || v.Null && !nullSafe
+	}
+	set.values = append(set.values, values...)
+	return nullable, true
 }
 
-// Read one bounded batch of byte-exact keys for an IN list, equality ANY,
-// or an OR of key-guarded arms. The application index still proves membership
-// and the full SQL predicate still runs on fetched rows.
+// Read one bounded batch of byte-exact keys for an explicit key predicate.
+// The application index still proves membership and the full SQL predicate
+// still runs on fetched rows.
 func flexExplicitUnmanagedKeys(meta *tableMeta, env *evalEnv, expr Expr) ([]string, bool) {
-	var values []Value
-	var ok bool
-	if f, isFunc := expr.(*Func); isFunc {
-		values, ok = flexUnmanagedArrayKeys(env, f)
-	} else {
-		values, ok = flexUnmanagedORKeys(env, expr)
-	}
-	if !ok || len(values) > flexUnmanagedBatchRows {
+	var set flexUnmanagedKeySet
+	if _, ok := set.collect(env, expr); !ok {
 		return nil, false
 	}
 	var keys []string
 	seen := make(map[string]bool)
 	bytes := 0
-	for _, value := range values {
-		if !value.Null && !unmanagedExactKeyType(value.T) {
-			return nil, false
-		}
+	for _, value := range set.values {
 		if value.Null || seen[value.S] || !unmanagedKeyInScope(meta, value.S) {
 			continue
 		}
