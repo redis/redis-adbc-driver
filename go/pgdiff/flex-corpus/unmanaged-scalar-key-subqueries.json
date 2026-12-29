@@ -1,0 +1,46 @@
+{
+  "area": "unmanaged exact key proofs from scalar SQL subqueries",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "setup": [
+    "CREATE TABLE wanted (k TEXT)",
+    "INSERT INTO wanted VALUES ('{{schema}}:app:wide_first'), ('{{schema}}:app:wide_last'), ('{{schema}}:app:wide_first'), ('{{schema}}:app:excluded'), (NULL)",
+    "CREATE TABLE one_key (k VARCHAR(128))",
+    "INSERT INTO one_key VALUES ('{{schema}}:app:wide_first'), ('{{schema}}:app:wide_first'), (NULL)",
+    "CREATE TABLE wanted_pairs (n BIGINT, k VARCHAR(128))",
+    "INSERT INTO wanted_pairs VALUES (9001, '{{schema}}:app:wide_first'), (9002, '{{schema}}:app:wide_last'), (-1, '{{schema}}:app:excluded')"
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "scalar-equality": "__key = (SELECT k FROM one_key WHERE k IS NOT NULL LIMIT 1)",
+      "mirrored-scalar-equality": "(SELECT k FROM wanted_pairs WHERE n = 9002) = __key::TEXT",
+      "scalar-null-safe": "__key IS NOT DISTINCT FROM (SELECT k FROM wanted_pairs WHERE n = 9001)",
+      "scalar-inequality-is-false": "(__key <> (SELECT k FROM wanted_pairs WHERE n = 9002)) IS FALSE",
+      "scalar-distinct-is-not-true": "((SELECT k FROM wanted_pairs WHERE n = 9001) IS DISTINCT FROM __key) IS NOT TRUE",
+      "scalar-null-under-or": "__key = (SELECT k FROM wanted WHERE k IS NULL LIMIT 1) OR __key = '{{schema}}:app:wide_last'",
+      "scalar-empty-under-or": "__key IS NOT DISTINCT FROM (SELECT k FROM wanted WHERE FALSE) OR __key = '{{schema}}:app:wide_first'",
+      "scalar-case": "CASE __key WHEN (SELECT k FROM wanted_pairs WHERE n = 9001) THEN n = 9001 ELSE FALSE END",
+      "scalar-coalesce": "COALESCE(__key = (SELECT k FROM wanted_pairs WHERE n = 9002), FALSE) AND n > 0",
+      "scalar-or": "__key = (SELECT k FROM wanted_pairs WHERE n = 9001) OR __key = (SELECT k FROM wanted_pairs WHERE n = -1)",
+      "row-scalar-equality": "ROW(__key, n) = (SELECT k, n FROM wanted_pairs WHERE n = 9002)",
+      "row-scalar-null-safe": "ROW(__key, n) IS NOT DISTINCT FROM (SELECT k, n FROM wanted_pairs WHERE n = 9001)"
+    }
+  }
+}

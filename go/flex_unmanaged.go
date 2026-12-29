@@ -450,8 +450,16 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		if localUnmanagedKey(other) {
 			key, other = other, key
 		}
-		if !localUnmanagedKey(key) || !flexKeyConstant(other) {
+		if !localUnmanagedKey(key) {
 			return false, false
+		}
+		if !flexKeyConstant(other) {
+			v, ok := set.scalarKeyValue(env, other)
+			if !ok {
+				return false, false
+			}
+			set.orderedGuard = true
+			return set.addValues([]Value{v}, nullSafe)
 		}
 		v, err := env.eval(other)
 		if err != nil {
@@ -652,16 +660,9 @@ func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery, negated
 		return false, false
 	}
 	set.orderedGuard = set.orderedGuard || negated || all
-	rows, cached := e.cache.sub[sq]
-	if !cached {
-		if !set.allowSubquery(env.ctx, sq.plan, keyColumn) {
-			return false, false
-		}
-		var err error
-		rows, err = e.subqueryRows(env.ctx, sq, env)
-		if err != nil {
-			return false, false // only the ordinary residual decides if the branch reports an error
-		}
+	rows, ok := set.keySubqueryRows(env, sq, keyColumn)
+	if !ok {
+		return false, false
 	}
 	if len(rows) > flexUnmanagedKeyTerms || !all && len(rows) > flexUnmanagedKeyTerms-len(set.values) {
 		return false, false
@@ -679,6 +680,65 @@ func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery, negated
 		return set.addAllValues(values)
 	}
 	return set.addValues(values, false)
+}
+
+// A scalar subquery supplies a key only after its row count is known.
+// The ordinary predicate still owns cardinality errors.
+func (set *flexUnmanagedKeySet) scalarKeyValue(env *evalEnv, expr Expr) (Value, bool) {
+	var sq *Subquery
+	column, width := 0, 1
+	switch x := expr.(type) {
+	case *Subquery:
+		sq = x
+		if sq.Width != 0 || sq.rowCompare {
+			return Value{}, false
+		}
+	case *RowColumn:
+		sq = x.Sub
+		if !sq.rowCompare {
+			return Value{}, false
+		}
+		column, width = x.Index, sq.Width
+	default:
+		return Value{}, false
+	}
+	if sq.Kind != SubqueryScalar || sq.Not || sq.semi != nil || sq.plan == nil ||
+		len(sq.plan.items) != width || column < 0 || column >= width {
+		return Value{}, false
+	}
+	typ := sq.plan.items[column].typ
+	if !unmanagedExactKeyType(typ) {
+		return Value{}, false
+	}
+	rows, ok := set.keySubqueryRows(env, sq, column)
+	if !ok || len(rows) > 1 {
+		return Value{}, false
+	}
+	if len(rows) == 0 {
+		return nullValue(typ), true
+	}
+	if len(rows[0]) != width {
+		return Value{}, false
+	}
+	return rows[0][column], true
+}
+
+func (set *flexUnmanagedKeySet) keySubqueryRows(env *evalEnv, sq *Subquery, keyColumn int) ([][]Value, bool) {
+	e := env.exec
+	if e == nil || e.cache == nil || e.planOnly || sq.correlated {
+		return nil, false
+	}
+	if rows, ok := e.cache.sub[sq]; ok {
+		return rows, true
+	}
+	if !set.allowSubquery(env.ctx, sq.plan, keyColumn) {
+		return nil, false
+	}
+	rows, err := e.subqueryRows(env.ctx, sq, env)
+	if err != nil {
+		return nil, false // only the ordinary residual decides if the branch reports an error
+	}
+	return rows, true
 }
 
 // existsKeys uses the complete key set of a single equality correlation to
@@ -756,7 +816,12 @@ func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan
 			readsOtherColumn = readsOtherColumn || !columns[n.Name]
 			return !flexLocalColumn(n)
 		case *Binary:
-			return n.Op != "AND" && n.Op != "OR"
+			switch n.Op {
+			case "AND", "OR", "=", "IS NOT DISTINCT FROM":
+				return false
+			default:
+				return true
+			}
 		default:
 			return true
 		}

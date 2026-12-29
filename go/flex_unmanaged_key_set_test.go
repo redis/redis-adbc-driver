@@ -213,6 +213,45 @@ func TestFlexUnmanagedQuantifiedSubqueryKeys(t *testing.T) {
 	}
 }
 
+func TestFlexUnmanagedScalarSubqueryKeys(t *testing.T) {
+	meta := &tableMeta{UnmanagedForeign: true, UnmanagedPrefixes: []string{"app:"}}
+	a, b := stringValue("app:a"), stringValue("app:b")
+	for _, tt := range []struct {
+		name      string
+		rows      [][]Value
+		keys      []string
+		ok        bool
+		projected bool
+	}{
+		{"singleton", [][]Value{{a}}, []string{"app:a"}, true, false},
+		{"empty scalar", nil, nil, true, false},
+		{"null scalar", [][]Value{{nullValue(typeString)}}, nil, true, false},
+		{"duplicate rows still violate scalar cardinality", [][]Value{{a}, {a}}, nil, false, false},
+		{"malformed scalar result", [][]Value{{a, b}}, nil, false, false},
+		{"selected row column", [][]Value{{intValue(typeInt32, 5), b}}, []string{"app:b"}, true, true},
+		{"row cardinality", [][]Value{{intValue(typeInt32, 5), a}, {intValue(typeInt32, 6), b}}, nil, false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sq := &Subquery{Kind: SubqueryScalar, plan: &selectPlan{items: []planItem{{typ: typeString}}}}
+			var operand Expr = sq
+			if tt.projected {
+				sq.rowCompare, sq.Width = true, 2
+				sq.plan.items = []planItem{{typ: typeInt32}, {typ: typeString}}
+				operand = &RowColumn{Sub: sq, Index: 1}
+			}
+			e := &executor{}
+			e.ensureCache()
+			e.cache.sub[sq] = tt.rows
+			env := &evalEnv{ctx: t.Context(), exec: e}
+			predicate := &Binary{Op: "=", L: &ColumnRef{Name: keyField}, R: operand}
+			keys, ok := flexExplicitUnmanagedKeys(meta, env, predicate)
+			if ok != tt.ok || !slices.Equal(keys, tt.keys) {
+				t.Fatalf("explicit plan = (%v, %t), want (%v, %t)", keys, ok, tt.keys, tt.ok)
+			}
+		})
+	}
+}
+
 func TestFlexUnmanagedCachedRowMembershipKeys(t *testing.T) {
 	parsed, err := ParseScript("SELECT n FROM app WHERE (n, __key::TEXT) IN (SELECT expected, k FROM wanted)")
 	if err != nil {
@@ -263,6 +302,11 @@ func TestFlexUnmanagedUncachedKeyBodyBudget(t *testing.T) {
 		t.Fatal("a sequence read in OFFSET cannot be evaluated to discover keys")
 	}
 	body.sel.OffsetExpr = nil
+	body.sel.Where = &Binary{Op: "=", L: col, R: &Literal{V: stringValue("app:a")}}
+	if !keys.allowSubquery(t.Context(), body, 0) {
+		t.Fatal("read-only equality on a local column should fit the probe budget")
+	}
+	keys = flexUnmanagedKeySet{}
 	body.items[0].expr = &Cast{X: &Func{Name: "NEXTVAL", Args: []Expr{&Literal{V: stringValue("seq")}}}, T: typeString}
 	if keys.allowSubquery(t.Context(), body, 0) {
 		t.Fatal("a sequence read cannot be evaluated to discover a candidate set")
