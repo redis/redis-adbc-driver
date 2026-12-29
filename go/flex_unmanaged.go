@@ -52,9 +52,9 @@ func (s *store) unmanagedMembershipAttr(meta *tableMeta, attrs []indexAttr) (sha
 
 // Flex has no driver-owned row-ID directory for unmanaged data. Enumerate HASH
 // candidates with SCAN, but let the application index decide membership using
-// singleton INKEYS counts. This preserves FILTERs without cursors, offsets,
-// sortable attributes or a server result cap. Deduplication retains one entry
-// per observed key; source values remain live and do not acquire snapshots.
+// singleton INKEYS counts. A large bounded proof can replace the rest of
+// an ordinary scan with the complete Search key inventory. Source values
+// remain live and do not acquire snapshots.
 type flexUnmanagedScan struct {
 	partition      *unmanagedPartitionBucket
 	pointRead      *unmanagedProjectionRead
@@ -1088,7 +1088,7 @@ func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []agg
 					continue
 				}
 			}
-			if d.seen[key] {
+			if _, seen := d.seen[key]; seen {
 				continue
 			}
 			if d.partition != nil {
@@ -1096,7 +1096,7 @@ func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []agg
 					return nil, nil, err
 				}
 			}
-			d.seen[key] = true
+			d.seen[key] = false
 			if !d.meta.UnmanagedForeign && !isRowKey(d.meta.prefix(), key) {
 				continue
 			}
@@ -1116,9 +1116,29 @@ func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []agg
 	keys = d.pending[:end]
 	d.pending = d.pending[end:]
 	if !d.direct {
-		keys, err = d.store.flexUnmanagedMembers(ctx, d.meta, keys, false)
+		var inventory []string
+		var inventoryTarget *[]string
+		if d.partition == nil {
+			inventoryTarget = &inventory
+		}
+		keys, err = d.store.flexUnmanagedMembersWithInventory(ctx, d.meta, keys, false, inventoryTarget)
 		if err != nil {
 			return nil, nil, err
+		}
+		if inventory != nil {
+			d.useIndexInventory(inventory)
+			if len(d.pending) == 0 {
+				return nil, nil, io.EOF
+			}
+			end, err = flexUnmanagedBatchLen(d.meta.index(), d.pending)
+			if err != nil {
+				return nil, nil, err
+			}
+			keys, d.pending = d.pending[:end], d.pending[end:]
+		} else if inventoryTarget != nil {
+			for _, key := range keys {
+				d.seen[key] = true
+			}
 		}
 	}
 	if d.partition != nil {
@@ -1139,6 +1159,23 @@ func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []agg
 		return nil, nil, err
 	}
 	return keys, rows, nil
+}
+
+func (d *flexUnmanagedScan) useIndexInventory(keys []string) {
+	// A seen value of false identifies a key that was discovered by SCAN
+	// but has not been returned. Include it if the index lists it now.
+	pending := keys[:0]
+	for _, key := range keys {
+		if unmanagedKeyInScope(d.meta, key) && !d.seen[key] {
+			pending = append(pending, key)
+			d.seen[key] = true
+		}
+	}
+	d.pending = pending
+	d.scan = nil
+	d.seen = nil
+	d.direct = true
+	d.membersReady = true
 }
 
 func (d *flexUnmanagedScan) checkIndex(ctx context.Context) error {
@@ -1172,6 +1209,10 @@ func flexUnmanagedBatchLen(index string, keys []string) (int, error) {
 }
 
 func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys []string, explicitKeys bool) ([]string, error) {
+	return s.flexUnmanagedMembersWithInventory(ctx, meta, keys, explicitKeys, nil)
+}
+
+func (s *store) flexUnmanagedMembersWithInventory(ctx context.Context, meta *tableMeta, keys []string, explicitKeys bool, inventory *[]string) ([]string, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -1198,7 +1239,7 @@ func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys 
 	if !s.flexEnabled() || len(misses) == 0 {
 		return members, nil
 	}
-	return s.resolveFlexInkeysMisses(ctx, node, meta.index(), members, misses, explicitKeys)
+	return s.resolveFlexInkeysMisses(ctx, node, meta.index(), members, misses, explicitKeys, inventory)
 }
 
 func flexUnmanagedInkeys(ctx context.Context, node searchConn, index string, keys []string) (members, misses []string, err error) {

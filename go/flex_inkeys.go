@@ -24,11 +24,11 @@ func flexHashBytes(fields, bytes int) int { return 32 + 24*fields + bytes }
 // even if the server reports its total as the page size.
 const flexInkeysProofLimit = 4096
 
-// A bounded explicit key set may read a larger proof once. Source scans
-// retain the smaller bound because each scan page can require its own proof.
+// An explicit key set or a scan that switches to one complete inventory
+// may read a larger proof. Per-page proofs retain the smaller bound.
 const flexInkeysPointProofLimit = 16384
 
-func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string, explicitKeys bool) ([]string, error) {
+func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string, explicitKeys bool, inventory *[]string) ([]string, error) {
 	var unresolved []string
 	for len(misses) > 0 {
 		end, err := flexUnmanagedBatchLen(index, misses)
@@ -53,7 +53,8 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 		return nil, err
 	}
 	limit := flexInkeysProofLimit
-	if explicitKeys {
+	useInventory := inventory != nil && expected >= flexInkeysProofLimit
+	if explicitKeys || useInventory {
 		limit = flexInkeysPointProofLimit
 	}
 	if expected < 0 || expected >= int64(limit) {
@@ -75,11 +76,17 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 	if count != expected || count != int64(len(keys)) {
 		return nil, errorf(adbc.StatusIO, "cannot verify Flex INKEYS miss for %.256q: application index %q did not return the expected complete key list", unresolved[0], index)
 	}
-	indexed := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		if key == "" {
 			return nil, errorf(adbc.StatusIO, "empty key in Flex INKEYS membership fallback")
 		}
+	}
+	if useInventory {
+		*inventory = keys
+		return nil, nil
+	}
+	indexed := make(map[string]bool, len(keys))
+	for _, key := range keys {
 		// Search can retain two documents for one HASH after a large write.
 		// The counts above account for documents. SQL membership is per key.
 		indexed[key] = true

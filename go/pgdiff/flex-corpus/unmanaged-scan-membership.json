@@ -1,0 +1,81 @@
+{
+  "area": "unmanaged query scan membership",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [
+        [
+          "n",
+          "NUMERIC"
+        ]
+      ],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {
+          "n": 9001,
+          "extra": {
+            "repeat": "x",
+            "count": 9437184
+          }
+        },
+        "wide_last": {
+          "n": 9002,
+          "extra": {
+            "repeat": "y",
+            "count": 9437184
+          }
+        },
+        "other": {
+          "n": 9003
+        },
+        "excluded": {
+          "n": -1
+        }
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "full-index-count",
+      "sql": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app"
+    },
+    {
+      "id": "numeric-range",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE n BETWEEN 9001 AND 9002 ORDER BY n"
+    },
+    {
+      "id": "key-range",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key BETWEEN '{{schema}}:app:wide_first' AND '{{schema}}:app:wide_last' ORDER BY n"
+    },
+    {
+      "id": "wildcard-key",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key LIKE '{{schema_escaped}}:app:wide!_%' ESCAPE '!' ORDER BY n"
+    },
+    {
+      "id": "key-function",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE right(__key, 5) = 'first'"
+    },
+    {
+      "id": "mixed-disjunction",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:wide_first' OR n = 9003 ORDER BY n"
+    },
+    {
+      "id": "distinct-key-shape",
+      "sql": "SELECT DISTINCT right(__key, 4) AS k FROM redis_foreign.{{schema}}_app WHERE n >= 9001 ORDER BY k"
+    },
+    {
+      "id": "group",
+      "sql": "SELECT n > 9000 AS wide, count(*) FROM redis_foreign.{{schema}}_app GROUP BY 1 ORDER BY 1"
+    },
+    {
+      "id": "top",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app ORDER BY n DESC LIMIT 3 OFFSET 1"
+    },
+    {
+      "id": "derived",
+      "sql": "SELECT count(*) FROM (SELECT n FROM redis_foreign.{{schema}}_app WHERE n >= 9001) AS s"
+    }
+  ]
+}
