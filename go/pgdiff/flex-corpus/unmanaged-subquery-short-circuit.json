@@ -13,6 +13,8 @@
     "CREATE SEQUENCE offset_seq START WITH 100",
     "CREATE SEQUENCE range_seq START WITH 100",
     "CREATE SEQUENCE tuple_seq START WITH 100",
+    "CREATE SEQUENCE literal_row_seq START WITH 100",
+    "CREATE SEQUENCE nullable_row_seq START WITH 100",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -54,6 +56,20 @@
       "steps": [
         {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR (__key, nextval('tuple_seq')) IN (SELECT k, 1 FROM wanted)"},
         {"sql": "SELECT nextval('tuple_seq')"}
+      ]
+    },
+    {
+      "id": "short-circuit-literal-row-key",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ROW(__key, nextval('literal_row_seq')) = ROW('{{schema}}:app:absent', 100) OR __key = '{{schema}}:app:one'"},
+        {"sql": "SELECT nextval('literal_row_seq')"}
+      ]
+    },
+    {
+      "id": "nullable-literal-row-key",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ROW(__key, nextval('nullable_row_seq')) = ROW(NULL::TEXT, 100) OR __key = '{{schema}}:app:one'"},
+        {"sql": "SELECT nextval('nullable_row_seq')"}
       ]
     },
     {

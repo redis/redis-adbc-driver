@@ -1,0 +1,31 @@
+{
+  "area": "unmanaged physical keys in literal row comparisons",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "row-in-list": "(__key, n) IN (('{{schema}}:app:wide_first', 9001), ('{{schema}}:app:wide_last', 9002), ('{{schema}}:app:wide_first', NULL), ('{{schema}}:app:other', 9999), ('{{schema}}:app:excluded', -1))",
+      "long-row-in-list": "(__key, n) IN (('{{schema}}:app:0', 0), ('{{schema}}:app:1', 1), ('{{schema}}:app:2', 2), ('{{schema}}:app:3', 3), ('{{schema}}:app:4', 4), ('{{schema}}:app:5', 5), ('{{schema}}:app:6', 6), ('{{schema}}:app:7', 7), ('{{schema}}:app:8', 8), ('{{schema}}:app:9', 9), ('{{schema}}:app:10', 10), ('{{schema}}:app:11', 11), ('{{schema}}:app:12', 12), ('{{schema}}:app:13', 13), ('{{schema}}:app:14', 14), ('{{schema}}:app:15', 15), ('{{schema}}:app:wide_first', 9001), ('{{schema}}:app:wide_last', 9002), ('{{schema}}:app:excluded', -1))",
+      "null-safe-row-equality": "ROW(__key::TEXT, n) IS NOT DISTINCT FROM ROW('{{schema}}:app:wide_first', 9001) OR ROW(__key, n) IS NOT DISTINCT FROM ROW('{{schema}}:app:excluded', -1)",
+      "row-equality-guard": "((__key, n) = ('{{schema}}:app:wide_first', 9001) AND n >= 0) OR (__key, n) = ('{{schema}}:app:wide_last', 9002)",
+      "mirrored-row-equality": "ROW('{{schema}}:app:wide_last', 9002) = ROW(__key, n) OR ROW('{{schema}}:app:other', 9999) = ROW(__key, n)"
+    }
+  }
+}
