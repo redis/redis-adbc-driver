@@ -411,6 +411,11 @@ also identify a single key, including equal-endpoint `BETWEEN` and
 Ordered row bounds can use the same proof when both bounds start with
 the same exact `__key`. The remaining row fields still decide whether
 that row matches.
+`CASE` can use this path when every `WHEN` is bounded by exact keys and
+the default is false or NULL. A simple `CASE __key` can use literal or
+bound exact keys as its `WHEN` values. `COALESCE` can combine bounded
+Boolean predicates with false or NULL defaults. The original expression
+still determines which branches run and how NULL affects the result.
 Positive uncorrelated membership
 subqueries can supply exact keys from cached rows or a small, read-only
 projection, including under `OR`. Row-valued `IN` and equality `ANY` can

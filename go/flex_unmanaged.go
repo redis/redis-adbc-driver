@@ -327,9 +327,10 @@ func flexSingletonUnmanagedRange(env *evalEnv, first, second Expr) (Value, bool)
 }
 
 type flexUnmanagedKeySet struct {
-	values    []Value
-	nodes     int
-	probeRows int
+	values      []Value
+	nodes       int
+	probeRows   int
+	conditional bool
 }
 
 // collect proves that the expression cannot match outside the collected keys.
@@ -343,6 +344,9 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	var values []Value
 	nullSafe := false
 	switch x := expr.(type) {
+	case *Case:
+		set.conditional = true
+		return set.caseKeys(env, x)
 	case *Unary:
 		switch x.Op {
 		case "IS TRUE":
@@ -420,13 +424,17 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		}
 		values = []Value{v}
 	case *Func:
-		if x.Name == "LIKE" {
+		switch x.Name {
+		case "COALESCE":
+			set.conditional = true
+			return set.coalesceKeys(env, x)
+		case "LIKE":
 			v, ok := flexLiteralLikeKey(env, x)
 			if !ok {
 				return false, false
 			}
 			values = []Value{v}
-		} else {
+		default:
 			values, nullable, ok = flexUnmanagedArrayKeys(env, x)
 			if !ok {
 				return false, false
@@ -451,6 +459,54 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	}
 	set.values = append(set.values, values...)
 	return nullable, true
+}
+
+// Outside the keys of all WHEN conditions, CASE skips every THEN branch.
+func (set *flexUnmanagedKeySet) caseKeys(env *evalEnv, c *Case) (bool, bool) {
+	nullable, ok := flexFalseOrNull(c.Else)
+	if !ok || c.Operand != nil && !localUnmanagedKey(c.Operand) {
+		return false, false
+	}
+	for _, branch := range c.Whens {
+		guard := branch.When
+		if c.Operand != nil {
+			guard = &Binary{Op: "=", L: c.Operand, R: guard}
+		}
+		if _, ok := set.collect(env, guard); !ok {
+			return false, false
+		}
+	}
+	return nullable, true
+}
+
+// Outside all candidate keys, the first non-NULL COALESCE argument is false.
+func (set *flexUnmanagedKeySet) coalesceKeys(env *evalEnv, f *Func) (bool, bool) {
+	if len(f.Args) > flexUnmanagedKeyTerms {
+		return false, false
+	}
+	nullable := true
+	for _, arg := range f.Args {
+		argNull, ok := flexFalseOrNull(arg)
+		if !ok {
+			argNull, ok = set.collect(env, arg)
+			if !ok {
+				return false, false
+			}
+		}
+		nullable = nullable && argNull
+	}
+	return nullable, true
+}
+
+func flexFalseOrNull(expr Expr) (nullable, ok bool) {
+	if expr == nil { // CASE with no ELSE
+		return true, true
+	}
+	lit, ok := expr.(*Literal)
+	if !ok || lit.V.T.Kind != KindBool && lit.V.T.Kind != KindNull {
+		return false, false
+	}
+	return lit.V.Null, lit.V.Null || lit.V.I == 0
 }
 
 // subqueryKeys reuses positive IN's already materialized rows or proves that
@@ -619,14 +675,24 @@ func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan
 // The application index still proves membership and the full SQL predicate
 // still runs on fetched rows.
 func flexExplicitUnmanagedKeys(meta *tableMeta, env *evalEnv, expr Expr) ([]string, bool) {
+	return flexUnmanagedKeysForConjunct(meta, env, expr, true, true)
+}
+
+func flexUnmanagedKeysForConjunct(meta *tableMeta, env *evalEnv, expr Expr, first, last bool) ([]string, bool) {
 	var set flexUnmanagedKeySet
-	if _, ok := set.collect(env, expr); !ok {
+	nullable, ok := set.collect(env, expr)
+	// A conditional proof must not skip earlier conjuncts or a conjunct
+	// following a NULL. The ordinary evaluator visits those expressions.
+	if !ok || set.conditional && (!first || nullable && !last) {
 		return nil, false
 	}
 	return flexUnmanagedKeysInScope(meta, set.values)
 }
 
 func flexPlanUnmanagedKeys(meta *tableMeta, env *evalEnv, parts []Expr) ([]string, bool) {
+	if len(parts) == 1 {
+		return flexExplicitUnmanagedKeys(meta, env, parts[0])
+	}
 	// The planner has flattened top-level conjunctions. Only the first
 	// two can restrict a range without skipping an earlier SQL predicate.
 	if len(parts) >= 2 {
@@ -634,8 +700,8 @@ func flexPlanUnmanagedKeys(meta *tableMeta, env *evalEnv, parts []Expr) ([]strin
 			return flexUnmanagedKeysInScope(meta, []Value{key})
 		}
 	}
-	for _, part := range parts {
-		if keys, ok := flexExplicitUnmanagedKeys(meta, env, part); ok {
+	for i, part := range parts {
+		if keys, ok := flexUnmanagedKeysForConjunct(meta, env, part, i == 0, i == len(parts)-1); ok {
 			return keys, true
 		}
 	}

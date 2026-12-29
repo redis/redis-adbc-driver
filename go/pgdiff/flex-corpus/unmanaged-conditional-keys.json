@@ -1,0 +1,34 @@
+{
+  "area": "unmanaged exact key proofs from SQL conditional predicates",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "searched-case": "CASE WHEN __key = '{{schema}}:app:wide_first' THEN n = 9001 ELSE FALSE END",
+      "simple-case": "CASE __key::TEXT WHEN '{{schema}}:app:wide_first' THEN n > 0 WHEN '{{schema}}:app:wide_last' THEN n = 9002 WHEN '{{schema}}:app:excluded' THEN TRUE ELSE FALSE END",
+      "case-first-match": "CASE WHEN __key = '{{schema}}:app:wide_first' THEN FALSE WHEN __key IN ('{{schema}}:app:wide_first', '{{schema}}:app:wide_last') THEN n > 0 WHEN __key = '{{schema}}:app:other' THEN FALSE ELSE FALSE END",
+      "case-null-fallback": "(CASE WHEN __key IN ('{{schema}}:app:wide_first', NULL) THEN n > 0 END) OR __key = '{{schema}}:app:wide_last'",
+      "case-leading-and": "(CASE WHEN __key IS NOT DISTINCT FROM '{{schema}}:app:wide_first' THEN TRUE ELSE FALSE END) AND n = 9001",
+      "coalesce-false": "COALESCE(__key = ANY(ARRAY['{{schema}}:app:wide_first', NULL]::TEXT[]), FALSE)",
+      "coalesce-key-fallback": "COALESCE(__key = ANY(ARRAY['{{schema}}:app:wide_first', NULL]::TEXT[]), __key = '{{schema}}:app:wide_last', FALSE) AND n > 0",
+      "coalesce-false-first": "COALESCE(__key = '{{schema}}:app:wide_first', __key = '{{schema}}:app:wide_last', FALSE) OR __key IS NOT DISTINCT FROM '{{schema}}:app:excluded'"
+    }
+  }
+}
