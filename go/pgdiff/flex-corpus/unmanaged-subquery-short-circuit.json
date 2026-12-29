@@ -1,0 +1,35 @@
+{
+  "area": "unmanaged subquery short-circuit semantics",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "rows": {"one": {"n": 5}}
+    }
+  ],
+  "setup": [
+    "CREATE SEQUENCE probe_seq START WITH 100",
+    "CREATE TABLE wanted (k TEXT)",
+    "INSERT INTO wanted VALUES (NULL)"
+  ],
+  "cases": [
+    {
+      "id": "short-circuit-sequence",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR __key IN (SELECT nextval('probe_seq')::TEXT FROM wanted)"},
+        {"sql": "SELECT nextval('probe_seq')"}
+      ]
+    },
+    {
+      "id": "short-circuit-error",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR __key IN (SELECT (1/0)::TEXT FROM wanted)"
+    },
+    {
+      "id": "nullable-guard-still-evaluates-residual",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE (__key IN (SELECT k FROM wanted) AND nextval('probe_seq') > 0) OR __key = '{{schema}}:app:absent'"},
+        {"sql": "SELECT nextval('probe_seq')"}
+      ]
+    }
+  ]
+}

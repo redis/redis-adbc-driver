@@ -194,6 +194,10 @@ func TestSQLUnmanagedPointReadAboveMembershipLimit(t *testing.T) {
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = ANY(ARRAY['app:2', 'app:2', 'other:nested:included', 'other:nested:excluded', NULL]) ORDER BY n", "91", "92")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE (__key = 'app:2' AND n = 91) OR (__key = 'other:nested:included' AND n > 92) ORDER BY n", "91")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE (__key = ANY(ARRAY['app:2', 'other:nested:included', 'other:nested:excluded']::TEXT[]) AND n > 91) OR 'app:2' IS NOT DISTINCT FROM __key ORDER BY n", "91", "92")
+	h.exec("CREATE TABLE it_flex_wanted (k TEXT)")
+	h.exec("INSERT INTO it_flex_wanted VALUES ('app:2'), ('other:nested:included'), ('other:nested:excluded'), (NULL)")
+	h.expectRows("SELECT n FROM redis_foreign.app_idx AS a WHERE EXISTS (SELECT 1 FROM it_flex_wanted WHERE k = a.__key) ORDER BY n", "91", "92")
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'app:2' OR __key IN (VALUES ('other:nested:included'), ('other:nested:excluded'), (NULL)) ORDER BY n", "91", "92")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key IN (NULL, NULL)")
 	if n := h.exec("UPDATE redis_foreign.app_idx SET n = n + 1 WHERE __key IN (VALUES ('app:2'), ('app:2'), ('other:nested:included'), ('other:nested:excluded'), (NULL))"); n != 2 {
 		t.Fatalf("UPDATE affected %d rows, want 2", n)
