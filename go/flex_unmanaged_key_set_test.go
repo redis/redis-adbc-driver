@@ -52,6 +52,13 @@ func TestFlexUnmanagedExplicitKeyPredicate(t *testing.T) {
 		{"null key range", "__key BETWEEN NULL::TEXT AND 'app:a'", nil, false},
 		{"padded range", "__key BETWEEN 'app:a'::CHAR(10) AND 'app:a'::CHAR(10)", nil, false},
 		{"out-of-scope range", "__key BETWEEN 'other:a' AND 'other:a'", nil, true},
+		{"literal row IN", "(__key, n) IN (('app:a', 1), ('app:b', NULL))", []string{"app:a", "app:b"}, true},
+		{"literal row union", "((__key, n) = ('app:a', 1) AND n > 0) OR ('app:b', 2) = (__key, n)", []string{"app:a", "app:b"}, true},
+		{"literal row null-safe equality", "(__key, n) IS NOT DISTINCT FROM ('app:a', NULL) OR (__key, n) IS NOT DISTINCT FROM (NULL, 2)", []string{"app:a"}, true},
+		{"nullable literal row key", "(__key, n) IN ((NULL, 1), ('app:a', 1))", nil, false},
+		{"padded literal row key", "(__key, n) IN (('app:a'::CHAR(10), 1), ('app:b', 2))", nil, false},
+		{"earlier literal row expression", "(10/n, __key) = (10, 'app:a') OR __key = 'app:b'", nil, false},
+		{"non-equality literal row comparison", "(__key, n) >= ('app:a', 1)", nil, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			parsed, err := ParseScript("SELECT n FROM app WHERE " + tt.where)

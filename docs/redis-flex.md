@@ -413,6 +413,8 @@ subqueries can supply exact keys from cached rows or a small, read-only
 projection, including under `OR`. Row-valued `IN` and equality `ANY` can
 use a non-NULL byte-exact `__key` from any tuple position. The driver rechecks
 the full tuple and accepts simple column or literal operands for this proof.
+Literal row `IN` lists and row equality can also use a leading byte-exact
+`__key` comparison, including null-safe equality.
 A decorrelated `EXISTS` with one byte-exact
 correlation to `__key` can use the keys of its bounded inner relation. The
 driver can use up to 512 keys from already materialized rows or a bounded

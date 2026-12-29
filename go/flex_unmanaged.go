@@ -329,7 +329,10 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 			return false, false
 		}
 	case *Binary:
-		if x.nested || x.keyDemand {
+		// Row comparisons can mark their scalar items as nested. A leading
+		// equality on the physical key still bounds that row comparison.
+		// The checks below require a scalar key and a byte-exact value.
+		if x.keyDemand || (x.nested && x.Op != "=" && x.Op != "IS NOT DISTINCT FROM") {
 			return false, false
 		}
 		switch x.Op {
