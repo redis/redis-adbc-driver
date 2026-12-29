@@ -153,15 +153,12 @@ func (s *store) writeKeyRows(ctx context.Context, meta *tableMeta, rows [][]Valu
 		return s.writeUnmanagedKeyRows(ctx, meta, rows)
 	}
 	ki, _ := meta.resolve(keyField)
-	// Flex mode bounds one row's Redis Function call (rowCallBytes), as the
-	// shared source writer does for live Arrow append. Check every live row
-	// before writing any.
+	// Validate the entire SQL input before sending any live rows. A Flex row
+	// that exceeds the function budget can use a guarded native HSET.
 	if meta.Live && s.flexEnabled() {
-		limit := s.rowCallBytes()
 		for _, row := range rows {
-			command := append([]any{"FCALL", redisFunctionName(keyRowInsertLua), 1, row[ki].S}, keyRowInsertFields(meta, ki, row)...)
-			if rowCallSize(command) > limit {
-				return 0, errorf(adbc.StatusInvalidArgument, "live INSERT row exceeds %d MiB", limit>>20)
+			if liveInsertCallSize(row[ki].S, keyRowInsertFields(meta, ki, row)) > liveNativeWriteMaxBytes {
+				return 0, errorf(adbc.StatusInvalidArgument, "live INSERT row exceeds %d MiB", liveNativeWriteMaxBytes>>20)
 			}
 		}
 	}
@@ -189,6 +186,13 @@ func (s *store) writeKeyRows(ctx context.Context, meta *tableMeta, rows [][]Valu
 			return written, err
 		}
 		fields := keyRowInsertFields(meta, ki, row)
+		if meta.Live && s.flexEnabled() && liveInsertCallSize(row[ki].S, fields) > s.rowCallBytes() {
+			if err := s.writeLiveWideHash(ctx, meta, row[ki].S, fields, true); err != nil {
+				return written, err
+			}
+			written++
+			continue
+		}
 		n, err := keyRowInsertScript.Run(ctx, s.client, []string{row[ki].S}, fields...).Int()
 		if err != nil {
 			return written, wrapRedis(err, "failed to insert adopted row")

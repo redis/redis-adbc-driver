@@ -441,12 +441,13 @@ result may omit a matching row. Live SQL and live HASH partition reads can
 also use those HASHes when Search accounts for all reported indexing failures
 as TAG failures on the driver's live index. The index definition must still
 match the registration. Other indexing errors remain visible.
-Live SQL INSERT, UPDATE, MERGE and Arrow
-append have no 8 MiB bound.
-Flex mode's 24 MiB ceiling on one row's
-Redis Function call ([below](#capabilities-and-scope)) still refuses a larger
-live INSERT or Arrow row before sending it; a SQL INSERT checks all its rows
-before writing any.
+Live SQL INSERT, UPDATE, MERGE and Arrow append have no 8 MiB bound.
+When a live SQL INSERT or an UPDATE that only sets HASH fields exceeds the
+24 MiB function budget, Flex can use one native HSET under WATCH within the
+64 MiB row packet budget. SQL INSERT checks every row's size before writing
+any. A watched conflict returns SQLSTATE 40001. Changes that also delete
+fields still use the shared Redis Function, and live Arrow writes keep their
+24 MiB per-row function budget.
 
 Each live table's index counts toward the shard's disk-index cap. See the
 [change record](sdlc/changes/flex-live-tables/validation.md).
@@ -540,8 +541,9 @@ The following scope and limits apply:
   heap can still hold the previous call's arguments: back-to-back 30 MiB calls
   were refused, while 28 MiB calls passed. So two calls at the ceiling must fit
   together. Flex mode refuses a larger call before sending it: managed SQL DML
-  and Arrow row batches, rekeying and import output, unmanaged and live source
-  INSERT, and import journal pages.
+  and Arrow row batches, rekeying and import output, unmanaged INSERT, live
+  Arrow writes, and import journal pages. Eligible live SQL writes use the
+  native path described above. [MOD-22441](https://redislabs.atlassian.net/browse/MOD-22441)
   A heap that other scripts fill can still make Redis refuse a smaller call;
   that refusal is a direct error and the input is not replayed.
 - Unmanaged source HASHes over 8 MiB can be missed by Search on Flex's
