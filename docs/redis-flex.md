@@ -405,6 +405,9 @@ equality `ANY` with exact string arrays, `IS NOT DISTINCT FROM`, and
 unbounded text casts on `__key`, case-sensitive `LIKE`
 patterns that decode to one byte-exact key, `IS TRUE` around a bounded
 predicate, and negated inequality or distinctness that proves equality.
+Two leading inclusive bounds with the same non-NULL byte-exact endpoint
+also identify a single key, including equal-endpoint `BETWEEN` and
+`BETWEEN SYMMETRIC` predicates.
 Positive uncorrelated membership
 subqueries can supply exact keys from cached rows or a small, read-only
 projection, including under `OR`. A decorrelated `EXISTS` with one byte-exact

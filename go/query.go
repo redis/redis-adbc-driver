@@ -265,11 +265,7 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 	}
 
 	if meta.Unmanaged && e.store.flexEnabled() {
-		for _, part := range parts {
-			keys, ok := flexExplicitUnmanagedKeys(meta, env, part)
-			if !ok {
-				continue
-			}
+		if keys, ok := flexPlanUnmanagedKeys(meta, env, parts); ok {
 			if len(keys) == 0 {
 				wp.query, wp.none = noMatchQuery, true
 			} else {

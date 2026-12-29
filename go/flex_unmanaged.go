@@ -220,6 +220,39 @@ func flexLiteralLikeKey(env *evalEnv, f *Func) (Value, bool) {
 	return stringValue(key.String()), !escaped
 }
 
+func flexUnmanagedKeyBound(env *evalEnv, expr Expr) (op, key string, ok bool) {
+	b, ok := expr.(*Binary)
+	if !ok || b.nested || b.keyDemand || (b.Op != ">=" && b.Op != "<=") {
+		return "", "", false
+	}
+	op, ref, bound := b.Op, b.L, b.R
+	if localUnmanagedKey(bound) {
+		op, ref, bound = flipOp[op], bound, ref
+	}
+	if !localUnmanagedKey(ref) || !flexKeyConstant(bound) {
+		return "", "", false
+	}
+	value, err := env.eval(bound)
+	if err != nil || value.Null || !unmanagedExactKeyType(value.T) {
+		return "", "", false
+	}
+	return op, value.S, true
+}
+
+// Two leading, inclusive, opposing bounds on the same byte string prove
+// that only that key can reach the rest of the AND expression.
+func flexSingletonUnmanagedRange(env *evalEnv, first, second Expr) (Value, bool) {
+	firstOp, firstKey, ok := flexUnmanagedKeyBound(env, first)
+	if !ok {
+		return Value{}, false
+	}
+	secondOp, secondKey, ok := flexUnmanagedKeyBound(env, second)
+	if !ok || firstOp == secondOp || firstKey != secondKey {
+		return Value{}, false
+	}
+	return stringValue(firstKey), true
+}
+
 type flexUnmanagedKeySet struct {
 	values    []Value
 	nodes     int
@@ -275,11 +308,22 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		case "AND":
 			// Follow the leading guard without charging residual conjuncts
 			// against the number of key branches we can inspect.
-			guard := x.L
-			for b, ok := guard.(*Binary); ok && b.Op == "AND" && !b.nested && !b.keyDemand; b, ok = guard.(*Binary) {
-				guard = b.L
+			guard := x
+			for b, ok := guard.L.(*Binary); ok && b.Op == "AND" && !b.nested && !b.keyDemand; b, ok = guard.L.(*Binary) {
+				guard = b
 			}
-			leftNull, ok := set.collect(env, guard)
+			second := guard.R
+			for b, ok := second.(*Binary); ok && b.Op == "AND" && !b.nested && !b.keyDemand; b, ok = second.(*Binary) {
+				second = b.L
+			}
+			if key, ok := flexSingletonUnmanagedRange(env, guard.L, second); ok {
+				if len(set.values) >= flexUnmanagedKeyTerms {
+					return false, false
+				}
+				set.values = append(set.values, key)
+				return false, true
+			}
+			leftNull, ok := set.collect(env, guard.L)
 			return false, ok && !leftNull
 		case "IS NOT DISTINCT FROM":
 			nullSafe = true
@@ -481,10 +525,30 @@ func flexExplicitUnmanagedKeys(meta *tableMeta, env *evalEnv, expr Expr) ([]stri
 	if _, ok := set.collect(env, expr); !ok {
 		return nil, false
 	}
+	return flexUnmanagedKeysInScope(meta, set.values)
+}
+
+func flexPlanUnmanagedKeys(meta *tableMeta, env *evalEnv, parts []Expr) ([]string, bool) {
+	// The planner has flattened top-level conjunctions. Only the first
+	// two can restrict a range without skipping an earlier SQL predicate.
+	if len(parts) >= 2 {
+		if key, ok := flexSingletonUnmanagedRange(env, parts[0], parts[1]); ok {
+			return flexUnmanagedKeysInScope(meta, []Value{key})
+		}
+	}
+	for _, part := range parts {
+		if keys, ok := flexExplicitUnmanagedKeys(meta, env, part); ok {
+			return keys, true
+		}
+	}
+	return nil, false
+}
+
+func flexUnmanagedKeysInScope(meta *tableMeta, values []Value) ([]string, bool) {
 	var keys []string
 	seen := make(map[string]bool)
 	bytes := 0
-	for _, value := range set.values {
+	for _, value := range values {
 		if value.Null || seen[value.S] || !unmanagedKeyInScope(meta, value.S) {
 			continue
 		}
