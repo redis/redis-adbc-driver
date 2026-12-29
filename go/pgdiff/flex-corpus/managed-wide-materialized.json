@@ -1,0 +1,25 @@
+{
+  "area": "wide managed materialized views",
+  "setup": [
+    "CREATE TABLE wide_mv_source (id BIGINT, payload BYTEA)",
+    "INSERT INTO wide_mv_source VALUES (1, 'old'::BYTEA)",
+    "CREATE MATERIALIZED VIEW wide_refresh AS SELECT id, payload FROM wide_mv_source",
+    "UPDATE wide_mv_source SET payload = repeat('r', 26214400)::BYTEA WHERE id = 1"
+  ],
+  "cases": [
+    {
+      "id": "wide-managed-create-materialized-view",
+      "steps": [
+        {"sql": "CREATE MATERIALIZED VIEW wide_created AS SELECT id, payload FROM wide_mv_source", "update": true},
+        {"sql": "SELECT id, octet_length(payload) FROM wide_created"}
+      ]
+    },
+    {
+      "id": "wide-managed-refresh-materialized-view",
+      "steps": [
+        {"sql": "REFRESH MATERIALIZED VIEW wide_refresh", "update": true},
+        {"sql": "SELECT id, octet_length(payload) FROM wide_refresh"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "area": "wide managed SQL table rewrites",
+  "setup": [
+    "CREATE TABLE wide_alter (id INTEGER, payload TEXT NOINDEX, label TEXT)",
+    "INSERT INTO wide_alter VALUES (1, repeat('a', 26214400), 'keep'), (2, 'small', NULL)",
+    "CREATE TABLE wide_index (id BIGINT, code INTEGER NOINDEX, payload TEXT NOINDEX)",
+    "INSERT INTO wide_index VALUES (1, 17, repeat('i', 26214400)), (2, 19, 'small')"
+  ],
+  "cases": [
+    {
+      "id": "wide-managed-create-table-as",
+      "steps": [
+        {"sql": "CREATE TABLE wide_copy AS SELECT 1 AS id, repeat('c', 26214400)::BYTEA AS payload", "update": true},
+        {"sql": "SELECT id, octet_length(payload) FROM wide_copy"}
+      ]
+    },
+    {
+      "id": "wide-managed-alter-column-type",
+      "steps": [
+        {"sql": "ALTER TABLE wide_alter ALTER COLUMN id TYPE BIGINT USING id + 10", "update": true},
+        {"sql": "SELECT id, length(payload), label FROM wide_alter ORDER BY id"}
+      ]
+    },
+    {
+      "id": "wide-managed-create-index",
+      "steps": [
+        {"sql": "CREATE INDEX wide_code_idx ON wide_index (code)", "update": true},
+        {"sql": "SELECT id, code, length(payload) FROM wide_index WHERE code = 17"}
+      ]
+    }
+  ]
+}

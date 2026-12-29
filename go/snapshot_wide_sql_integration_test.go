@@ -78,3 +78,16 @@ func TestSnapshotWideSQLStatementRollback(t *testing.T) {
 		t.Fatalf("failed statement left scratch images: %v, %v", keys, err)
 	}
 }
+
+func TestSnapshotWideSQLRefreshRollback(t *testing.T) {
+	h, raw, _ := newSnapshotHarness(t)
+	h.exec("CREATE TABLE wide_source (id INTEGER, size INTEGER)")
+	h.exec("INSERT INTO wide_source VALUES (1, 3), (2, 5)")
+	h.exec("CREATE MATERIALIZED VIEW wide_view AS SELECT id, repeat('a', size)::BYTEA AS payload FROM wide_source ORDER BY id")
+	h.exec("UPDATE wide_source SET size = CASE WHEN id = 1 THEN 26214400 ELSE 67108864 END")
+	h.expectError("REFRESH MATERIALIZED VIEW wide_view", "batch byte limit exceeded")
+	h.expectRows("SELECT id, octet_length(payload) FROM wide_view ORDER BY id", "1|3", "2|5")
+	if keys, err := raw.Keys(h.ctx, snapshotPrefix+"wide:*").Result(); err != nil || len(keys) != 0 {
+		t.Fatalf("failed refresh left scratch images: %v, %v", keys, err)
+	}
+}
