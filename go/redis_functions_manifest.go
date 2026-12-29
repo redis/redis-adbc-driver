@@ -44,6 +44,8 @@ return 0
 	liveRenameLua,
 	liveSchemaReserveLua,
 	liveSchemaTombstoneLua,
+	liveWideMixedPublishLua,
+	liveWideMixedStageLua,
 	liveWithdrawLua,
 	retainedBeginLua,
 	retainedCommitLua,

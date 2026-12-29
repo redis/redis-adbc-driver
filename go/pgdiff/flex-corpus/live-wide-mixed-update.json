@@ -1,0 +1,42 @@
+{
+  "area": "wide live HASH mutations",
+  "live": true,
+  "setup": [
+    "CREATE TABLE redis_live.{{schema}}_wide_rows (id BIGINT, note VARCHAR NOINDEX, label VARCHAR, flag BIGINT)",
+    "INSERT INTO redis_live.{{schema}}_wide_rows VALUES (1, 'before', 'present', 7), (2, 'unrelated', 'keep', 8)"
+  ],
+  "cleanup": [
+    "DELETE FROM redis_live.{{schema}}_wide_rows",
+    "DROP TABLE IF EXISTS redis_live.{{schema}}_wide_rows"
+  ],
+  "cases": [
+    {
+      "id": "wide-update-set-and-clear",
+      "steps": [
+        {
+          "sql": "UPDATE redis_live.{{schema}}_wide_rows SET note = repeat('x', 65011712), label = NULL, flag = NULL WHERE id = 1",
+          "update": true
+        },
+        {
+          "sql": "SELECT id, length(note), label, flag FROM redis_live.{{schema}}_wide_rows ORDER BY id"
+        },
+        {
+          "sql": "DELETE FROM redis_live.{{schema}}_wide_rows WHERE id = 1",
+          "update": true
+        }
+      ]
+    },
+    {
+      "id": "wide-merge-set-and-clear",
+      "steps": [
+        {
+          "sql": "MERGE INTO redis_live.{{schema}}_wide_rows AS t USING (SELECT 2 AS id) AS s ON t.id = s.id WHEN MATCHED THEN UPDATE SET note = repeat('y', 65011712), label = NULL",
+          "update": true
+        },
+        {
+          "sql": "SELECT id, length(note), label, flag FROM redis_live.{{schema}}_wide_rows WHERE id = 2"
+        }
+      ]
+    }
+  ]
+}

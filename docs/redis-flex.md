@@ -456,8 +456,12 @@ Live SQL INSERT, UPDATE, MERGE and Arrow append have no 8 MiB bound.
 When a live SQL INSERT or an UPDATE that only sets HASH fields exceeds the
 24 MiB function budget, Flex can use one native HSET under WATCH within the
 64 MiB row packet budget. SQL INSERT checks every row's size before writing
-any. A watched conflict returns SQLSTATE 40001. Changes that also delete
-fields still use the shared Redis Function, and live Arrow writes keep their
+any. Mixed live updates first use the shared Redis Function. If Flex directly
+refuses a wide call at argument admission, the driver copies the watched row
+to a short-lived same-slot HASH, applies both native changes there, and
+publishes the result atomically while preserving the original key expiry.
+The fallback needs temporary space for one copy of the HASH. A watched
+conflict returns SQLSTATE 40001. Live Arrow writes keep their
 24 MiB per-row function budget.
 
 Each live table's index counts toward the shard's disk-index cap. See the
