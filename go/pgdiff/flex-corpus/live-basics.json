@@ -1,0 +1,16 @@
+{
+  "area": "live table DDL and DML",
+  "live": true,
+  "setup": [
+    "CREATE TABLE sample (id BIGINT PRIMARY KEY, label VARCHAR, n BIGINT)",
+    "INSERT INTO sample VALUES (1, 'café', NULL), (2, '你好', 200), (3, 'café', 300)"
+  ],
+  "cases": [
+    {"id": "create-index", "sql": "CREATE INDEX sample_label_idx ON sample(label)", "update": true},
+    {"id": "unicode-equality", "sql": "SELECT id, n FROM sample WHERE label = 'café' ORDER BY id"},
+    {"id": "add-column", "sql": "ALTER TABLE sample ADD COLUMN extra VARCHAR", "update": true},
+    {"id": "live-update", "sql": "UPDATE sample SET extra = 'updated' WHERE id = 2", "update": true},
+    {"id": "live-delete", "sql": "DELETE FROM sample WHERE id = 1", "update": true},
+    {"id": "readback", "sql": "SELECT id, label, n, extra FROM sample ORDER BY id"}
+  ]
+}

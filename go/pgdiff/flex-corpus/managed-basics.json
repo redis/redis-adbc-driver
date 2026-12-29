@@ -1,0 +1,20 @@
+{
+  "area": "managed rows and SQL contracts",
+  "setup": [
+    "CREATE TABLE sample (id BIGINT, label VARCHAR, n BIGINT)",
+    "INSERT INTO sample VALUES (1, 'a', 9007199254740993), (2, 'a', 9007199254740992), (3, NULL, NULL)"
+  ],
+  "cases": [
+    {"id": "unordered-duplicates", "sql": "SELECT label FROM sample"},
+    {"id": "ordered-exact-integers", "sql": "SELECT n FROM sample ORDER BY id"},
+    {"id": "bound-parameter", "sql": "SELECT CAST($1 AS BIGINT)", "params": [9007199254740993]},
+    {"id": "sqlstate", "sql": "SELECT CAST('bad' AS BIGINT)"},
+    {
+      "id": "change-and-read",
+      "steps": [
+        {"sql": "UPDATE sample SET label = 'b' WHERE id >= $1", "params": [2], "update": true},
+        {"sql": "SELECT id, label FROM sample ORDER BY id"}
+      ]
+    }
+  ]
+}

@@ -93,21 +93,64 @@ func unmanagedKeyInScope(meta *tableMeta, key string) bool {
 	})
 }
 
-// The parser represents an IN list as an OR of equalities. Read one batch of
-// explicit keys when every arm has byte-exact string equality semantics.
-// The application index still proves membership and the full SQL predicate
-// still runs on fetched rows.
-func flexExplicitUnmanagedKeys(meta *tableMeta, env *evalEnv, expr Expr) ([]string, bool) {
+func localUnmanagedKey(expr Expr) bool {
+	ref, ok := expr.(*ColumnRef)
+	return ok && ref.Name == keyField && ref.Outer == 0 && ref.item == "" && ref.whole == nil && ref.outerAgg == nil
+}
+
+func flexKeyConstant(expr Expr) bool {
+	switch expr.(type) {
+	case *Literal, *Param:
+		return true
+	default:
+		return false
+	}
+}
+
+func flexUnmanagedArrayKeys(env *evalEnv, f *Func) ([]Value, bool) {
+	if f.Name != "__ARRAY_COMPARE" || len(f.Args) != 4 || !localUnmanagedKey(f.Args[0]) {
+		return nil, false
+	}
+	op, opOK := f.Args[2].(*Literal)
+	all, allOK := f.Args[3].(*Literal)
+	if !opOK || op.V.S != "=" || !allOK || all.V.I != 0 {
+		return nil, false
+	}
+	array := f.Args[1]
+	if list, ok := array.(*Func); ok && list.Name == "__ARRAY" {
+		if len(list.Args) > flexUnmanagedBatchRows {
+			return nil, false
+		}
+		for _, arg := range list.Args {
+			if !flexKeyConstant(arg) {
+				return nil, false
+			}
+		}
+	} else if !flexKeyConstant(array) {
+		return nil, false
+	}
+	v, err := env.eval(array)
+	if err != nil {
+		return nil, false
+	}
+	if v.Null {
+		return nil, true
+	}
+	if v.T.Kind != KindArray || !unmanagedExactKeyType(v.T.element()) {
+		return nil, false
+	}
+	return v.fields(), true
+}
+
+func flexUnmanagedORKeys(env *evalEnv, expr Expr) ([]Value, bool) {
 	b, ok := expr.(*Binary)
 	if !ok || b.Op != "OR" || b.keyDemand {
 		return nil, false
 	}
-	var keys []string
-	seen := make(map[string]bool)
-	bytes := 0
+	var values []Value
 	pending := []Expr{expr}
 	for visited := 0; len(pending) > 0; visited++ {
-		// A binary OR of N equalities has 2*N-1 nodes.
+		// A binary OR of N arms has 2*N-1 nodes.
 		if visited >= 2*flexUnmanagedBatchRows-1 {
 			return nil, false
 		}
@@ -117,17 +160,45 @@ func flexExplicitUnmanagedKeys(meta *tableMeta, env *evalEnv, expr Expr) ([]stri
 			pending = append(pending, b.R, b.L)
 			continue
 		}
+		// A leading false equality short-circuits the rest of this arm.
+		// A NULL equality does not short-circuit, so keep the scan in that case.
+		hasResidual := false
+		for b, ok := arm.(*Binary); ok && b.Op == "AND"; b, ok = arm.(*Binary) {
+			arm = b.L
+			hasResidual = true
+		}
 		ref, op, other, ok := comparison(arm)
-		if !ok || op != "=" || ref.Name != keyField || ref.Outer != 0 || ref.item != "" || ref.whole != nil || ref.outerAgg != nil {
+		if !ok || op != "=" || !localUnmanagedKey(ref) || !flexKeyConstant(other) {
 			return nil, false
 		}
-		switch other.(type) {
-		case *Literal, *Param:
-		default:
+		v, err := env.eval(other)
+		if err != nil || v.Null && hasResidual {
 			return nil, false
 		}
-		value, err := env.eval(other)
-		if err != nil || !value.Null && !unmanagedExactKeyType(value.T) {
+		values = append(values, v)
+	}
+	return values, true
+}
+
+// Read one bounded batch of byte-exact keys for an IN list, equality ANY,
+// or an OR of key-guarded arms. The application index still proves membership
+// and the full SQL predicate still runs on fetched rows.
+func flexExplicitUnmanagedKeys(meta *tableMeta, env *evalEnv, expr Expr) ([]string, bool) {
+	var values []Value
+	var ok bool
+	if f, isFunc := expr.(*Func); isFunc {
+		values, ok = flexUnmanagedArrayKeys(env, f)
+	} else {
+		values, ok = flexUnmanagedORKeys(env, expr)
+	}
+	if !ok || len(values) > flexUnmanagedBatchRows {
+		return nil, false
+	}
+	var keys []string
+	seen := make(map[string]bool)
+	bytes := 0
+	for _, value := range values {
+		if !value.Null && !unmanagedExactKeyType(value.T) {
 			return nil, false
 		}
 		if value.Null || seen[value.S] || !unmanagedKeyInScope(meta, value.S) {

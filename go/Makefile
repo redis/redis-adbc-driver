@@ -38,7 +38,7 @@ ADBC_CLI := build/redis-adbc
 VERSION_STAMP := build/.driver-version
 LDFLAGS := -s -w -X github.com/adbc-drivers/driverbase-go/driverbase.infoDriverVersion=$(VERSION)
 
-.PHONY: check-test-env build adbc-cli test test-software test-flex-uri validate acceptance clean redis-up redis-down redis-oss-up pgdiff pgdiff-test
+.PHONY: check-test-env build adbc-cli test test-software test-flex-uri validate acceptance clean redis-up redis-down redis-oss-up pgdiff flexdiff pgdiff-test
 
 build: $(LIB)
 
@@ -102,6 +102,10 @@ clean:
 # Pinned amd64 Postgres reference; Redis must already be running.
 pgdiff: build check-test-env
 	uv run --project pgdiff python pgdiff/run.py $(PGDIFF_ARGS)
+
+# Paired Redis Software endpoints must already be configured.
+flexdiff: build
+	uv run --project pgdiff --locked python pgdiff/flexdiff.py $(FLEXDIFF_ARGS)
 
 pgdiff-test:
 	uv run --project pgdiff python -m unittest discover -s pgdiff -p "test_*.py"

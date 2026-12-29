@@ -28,6 +28,52 @@ connection are rolled back before schema cleanup. Closing those connections also
 cleans up temporary tables. No database-wide flush is used. Use a test database:
 driver connections can recover abandoned driver operations.
 
+## Redis Software RAM versus Flex
+
+Run the same SQL and parameters against two disposable Redis Software databases
+using the current driver. Both fixture scripts verify active 4× QPF before they
+write the connection settings. The example gives Flex 4 GiB RAM for Search.
+
+```sh
+make -C go redis-up
+cd go
+FLEX_DB_PORT=12001 FLEX_SHARDS=3 FLEX_MEMORY_MB=16384 FLEX_RAM_MB=4096 bash flex-setup.sh
+source build/test.env
+export REDIS_RAM_URI="$REDIS_URI" REDIS_RAM_CA_FILE="$SSL_CERT_FILE"
+source build/flex-test.env
+export REDIS_FLEX_CA_FILE="$SSL_CERT_FILE"
+make flexdiff
+```
+
+For existing verified fixtures, export `REDIS_RAM_URI`, `REDIS_FLEX_URI`,
+`REDIS_RAM_CA_FILE`, and `REDIS_FLEX_CA_FILE`. The driver must autodetect
+the expected mode on each TLS endpoint. Use test databases and trusted corpus
+files. The runner executes setup and mutations, including native Search index
+creation for application-owned fixtures.
+
+Add JSON cases under [flex-corpus/](flex-corpus/). Each file gets an isolated
+schema and paired connections. Use `{{schema}}` for SQL identifiers and native
+fixture key prefixes. Setup statements run before the cases, and multi-step cases
+can pair a mutation with its readback. Use `"update": true` to compare affected
+row counts, `"params"` for positional `$n` bindings, and `"live": true` to run
+in live mode. The unmanaged corpus demonstrates seeding HASHes and a filtered
+Search index without going through the driver.
+
+Comparison includes Arrow field names, types and nullability, row values and
+duplicate counts, affected rows, SQLSTATE and ADBC status. A top-level
+`ORDER BY` compares the returned sequence. Give ordered cases a total order,
+or set `"ordered": false` if relative ordering is immaterial. Identical errors
+are parity matches, and the report records them as errors on both backends.
+The two lanes run in parallel.
+
+```sh
+make flexdiff FLEXDIFF_ARGS='--filter unmanaged-key-lists --report build/flexdiff-keys.json'
+```
+
+The default JSON report is `go/build/flexdiff-report.json`. A run exits 0 for
+matching outcomes, 1 for SQL differences, or 2 for an infrastructure or
+invocation error. See the [first run and fixes](../../docs/sdlc/changes/flex-differential-runner/validation.md).
+
 ## PostgreSQL 18 baseline (2026-11-09)
 
 Against PostgreSQL 18.6 (C collation), Redis Software / Redis 8.8.0, three shards,
