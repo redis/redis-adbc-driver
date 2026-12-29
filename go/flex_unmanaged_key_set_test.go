@@ -83,6 +83,10 @@ func TestFlexUnmanagedCachedMembershipKeys(t *testing.T) {
 		t.Fatal("a non-string subquery supplied exact keys")
 	}
 	e.cache.sub[sq] = slices.Repeat([][]Value{{stringValue("app:a")}}, flexUnmanagedBatchRows+1)
+	if keys, ok := flexExplicitUnmanagedKeys(meta, env, sq); !ok || !slices.Equal(keys, []string{"app:a"}) {
+		t.Fatalf("multi-batch cached subquery returned (%v, %t)", keys, ok)
+	}
+	e.cache.sub[sq] = slices.Repeat([][]Value{{stringValue("app:a")}}, flexUnmanagedKeyTerms+1)
 	if _, ok := flexExplicitUnmanagedKeys(meta, env, sq); ok {
 		t.Fatal("an oversized subquery supplied exact keys")
 	}
@@ -92,7 +96,7 @@ func TestFlexUnmanagedUncachedKeyBodyBudget(t *testing.T) {
 	col := &ColumnRef{Name: "k"}
 	body := &selectPlan{
 		sel:   &SelectStmt{Where: &IsNull{X: col, Not: true}},
-		meta:  &tableMeta{isMem: true, mem: make([]map[string]Value, flexUnmanagedBatchRows/2)},
+		meta:  &tableMeta{isMem: true, mem: make([]map[string]Value, flexUnmanagedKeyTerms/2)},
 		items: []planItem{{expr: col, typ: typeString}},
 	}
 	var keys flexUnmanagedKeySet
@@ -103,6 +107,15 @@ func TestFlexUnmanagedUncachedKeyBodyBudget(t *testing.T) {
 		t.Fatal("a further body would exceed the combined probe budget")
 	}
 	keys = flexUnmanagedKeySet{}
+	body.sel.LimitExpr = &Func{Name: "NEXTVAL", Args: []Expr{&Literal{V: stringValue("seq")}}}
+	if keys.allowSubquery(t.Context(), body) {
+		t.Fatal("a sequence read in LIMIT cannot be evaluated to discover keys")
+	}
+	body.sel.OffsetExpr, body.sel.LimitExpr = body.sel.LimitExpr, nil
+	if keys.allowSubquery(t.Context(), body) {
+		t.Fatal("a sequence read in OFFSET cannot be evaluated to discover keys")
+	}
+	body.sel.OffsetExpr = nil
 	body.items[0].expr = &Cast{X: &Func{Name: "NEXTVAL", Args: []Expr{&Literal{V: stringValue("seq")}}}, T: typeString}
 	if keys.allowSubquery(t.Context(), body) {
 		t.Fatal("a sequence read cannot be evaluated to discover a candidate set")

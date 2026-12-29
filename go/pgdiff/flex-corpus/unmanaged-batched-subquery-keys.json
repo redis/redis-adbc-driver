@@ -1,0 +1,37 @@
+{
+  "area": "unmanaged subquery key sets crossing request batches",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4098,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "setup": [
+    "CREATE TABLE wanted (k VARCHAR(128))",
+    "INSERT INTO wanted VALUES ('{{schema}}:app:wide_first'), ('{{schema}}:app:excluded')",
+    "INSERT INTO wanted SELECT '{{schema}}:app:' || i::TEXT FROM generate_series(0,126) AS g(i)",
+    "INSERT INTO wanted VALUES ('{{schema}}:app:wide_last'), (NULL), ('{{schema}}:app:wide_first'), ('{{schema}}:outside:scope')",
+    "CREATE TABLE wanted_text (k TEXT)",
+    "INSERT INTO wanted_text SELECT k FROM wanted"
+  ],
+  "probe_matrix": {
+    "queries": {
+      "filtered-rows": "SELECT n FROM redis_foreign.{{schema}}_app AS a WHERE ({{predicate}}) AND n >= 9000 ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app AS a WHERE ({{predicate}})"
+    },
+    "predicates": {
+      "cached-in": "__key IN (SELECT k FROM wanted_text)",
+      "any-under-or": "__key = ANY (SELECT k FROM wanted WHERE k IS NOT NULL) OR __key = '{{schema}}:app:excluded'",
+      "exists": "EXISTS (SELECT 1 FROM wanted WHERE k = a.__key)",
+      "exists-under-or": "EXISTS (SELECT 1 FROM wanted WHERE k = a.__key AND k IS NOT NULL) OR __key = '{{schema}}:app:excluded'"
+    }
+  }
+}
