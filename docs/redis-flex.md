@@ -399,7 +399,8 @@ have fewer than 4,096 results for scans. Explicit byte-exact key predicates
 can check one complete list with up to 16,383 results when the lookup fits
 one batch of 128 terms and 1 MiB of key requests. This includes `IN`,
 equality `ANY` with exact string arrays, `IS NOT DISTINCT FROM`, and
-`OR` branches bounded by such predicates. A leading key guard can bound a
+`OR` branches bounded by such predicates. Positive uncorrelated membership
+subqueries can also supply exact keys from their cached result rows. A leading key guard can bound a
 branch with extra filters when it is false outside the explicit keys.
 The driver still evaluates the full predicate. SQL comparisons that ignore
 CHAR padding use ordinary scan evaluation. Multiple documents for one HASH

@@ -41,3 +41,36 @@ func TestFlexUnmanagedExplicitKeyPredicate(t *testing.T) {
 		})
 	}
 }
+
+func TestFlexUnmanagedCachedMembershipKeys(t *testing.T) {
+	parsed, err := ParseScript("SELECT n FROM app WHERE __key IN (SELECT k FROM wanted)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sq := parsed[0].Stmt.(*SelectStmt).Where.(*Subquery)
+	meta := &tableMeta{UnmanagedForeign: true, UnmanagedPrefixes: []string{"app:"}}
+	e := &executor{}
+	e.ensureCache()
+	env := &evalEnv{ctx: t.Context(), exec: e}
+	if _, ok := flexExplicitUnmanagedKeys(meta, env, sq); ok {
+		t.Fatal("an unevaluated subquery supplied keys")
+	}
+	e.cache.sub[sq] = [][]Value{{stringValue("app:a")}, {stringValue("app:a")},
+		{stringValue("other:b")}, {nullValue(typeString)}}
+	if keys, ok := flexExplicitUnmanagedKeys(meta, env, sq); !ok || !slices.Equal(keys, []string{"app:a"}) {
+		t.Fatalf("explicit plan = (%v, %t), want (app:a, true)", keys, ok)
+	}
+	sq.Not = true
+	if _, ok := flexExplicitUnmanagedKeys(meta, env, sq); ok {
+		t.Fatal("NOT IN supplied a positive key set")
+	}
+	sq.Not = false
+	e.cache.sub[sq] = [][]Value{{intValue(typeInt64, 1)}}
+	if _, ok := flexExplicitUnmanagedKeys(meta, env, sq); ok {
+		t.Fatal("a non-string subquery supplied exact keys")
+	}
+	e.cache.sub[sq] = slices.Repeat([][]Value{{stringValue("app:a")}}, flexUnmanagedBatchRows+1)
+	if _, ok := flexExplicitUnmanagedKeys(meta, env, sq); ok {
+		t.Fatal("an oversized subquery supplied exact keys")
+	}
+}

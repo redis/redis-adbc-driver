@@ -70,9 +70,36 @@ The two lanes run in parallel.
 make flexdiff FLEXDIFF_ARGS='--filter unmanaged-key-lists --report build/flexdiff-keys.json'
 ```
 
-The default JSON report is `go/build/flexdiff-report.json`. A run exits 0 for
-matching outcomes, 1 for SQL differences, or 2 for an infrastructure or
-invocation error. See the [first run and fixes](../../docs/sdlc/changes/flex-differential-runner/validation.md).
+For a broad sweep, reuse the entire checked-in pgdiff SQL corpus and compare
+the current build with a Git ref in one invocation. Run from the repository
+root after exporting the fixture endpoints.
+
+```sh
+make -C go flexdiff FLEXDIFF_ARGS='--include-pgdiff --baseline-ref origin/main'
+```
+
+The reference build is temporary, and the two builds run against the same
+fixtures with fresh SQL and Search objects. Use `--baseline-driver PATH` to
+reuse an existing library. Omit `--include-pgdiff` for the focused suite. The
+broader sweep uses the pgdiff SQL, setup and named connections against RAM
+and Flex. PostgreSQL-specific expectations and allowlists are excluded. An
+error shared by both backends is a parity match.
+
+Use a `probe_matrix` in a focused corpus to combine named `queries` and
+`predicates`. Each query supplies a `{{predicate}}` slot, and the generated
+case IDs combine the query and predicate names. This lets row and aggregate
+queries share the same filter variants and fixture.
+
+The default JSON report is `go/build/flexdiff-report.json`. A baseline run also
+writes a sibling `flexdiff-report-baseline.json`, and the candidate report
+lists fixed cases, regressions, remaining differences and changed RAM results.
+A case counts as fixed when RAM's outcome is unchanged and Flex now matches
+it. A run exits 0 when the candidate matches RAM and any baseline RAM outcomes,
+1 for differences, or 2 for infrastructure or invocation errors. Fixture
+errors indicate gaps in what the run could compare. Coverage depends on the
+statements, fixtures and Redis Software configuration used.
+
+See the [first run and fixes](../../docs/sdlc/changes/flex-differential-runner/validation.md).
 
 ## PostgreSQL 18 baseline (2026-11-09)
 

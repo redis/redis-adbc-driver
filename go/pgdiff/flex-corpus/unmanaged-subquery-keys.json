@@ -1,0 +1,55 @@
+{
+  "area": "unmanaged keys from SQL row sets",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [
+        [
+          "n",
+          "NUMERIC"
+        ]
+      ],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4098,
+      "rows": {
+        "wide": {
+          "n": 9001,
+          "extra": {
+            "repeat": "x",
+            "count": 9437184
+          }
+        },
+        "other": {
+          "n": 9002
+        },
+        "excluded": {
+          "n": -1
+        }
+      }
+    }
+  ],
+  "setup": [
+    "CREATE TABLE wanted (k TEXT)",
+    "INSERT INTO wanted VALUES ('{{schema}}:app:wide'), ('{{schema}}:app:other'), ('{{schema}}:app:wide'), ('{{schema}}:app:excluded'), ('{{schema}}:other:outside'), (NULL)"
+  ],
+  "cases": [
+    {
+      "id": "empty-key-set",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key IN (SELECT k FROM wanted WHERE FALSE) ORDER BY n"
+    }
+  ],
+  "probe_matrix": {
+    "queries": {
+      "rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregates": "SELECT count(*), sum(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "in-values": "__key IN (VALUES ('{{schema}}:app:wide'), ('{{schema}}:app:other'), ('{{schema}}:app:wide'), ('{{schema}}:app:excluded'), ('{{schema}}:other:outside'), (NULL))",
+      "in-table": "__key IN (SELECT k FROM wanted)",
+      "any-table": "__key = ANY (SELECT k FROM wanted)",
+      "in-cte": "__key IN (WITH wanted_keys AS (SELECT k FROM wanted) SELECT k FROM wanted_keys)",
+      "concat-in": "__key IN ('{{schema}}:app:' || 'wide', '{{schema}}:app:other', '{{schema}}:app:excluded')"
+    }
+  }
+}

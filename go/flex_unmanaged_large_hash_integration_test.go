@@ -195,7 +195,7 @@ func TestSQLUnmanagedPointReadAboveMembershipLimit(t *testing.T) {
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE (__key = 'app:2' AND n = 91) OR (__key = 'other:nested:included' AND n > 92) ORDER BY n", "91")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE (__key = ANY(ARRAY['app:2', 'other:nested:included', 'other:nested:excluded']::TEXT[]) AND n > 91) OR 'app:2' IS NOT DISTINCT FROM __key ORDER BY n", "91", "92")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key IN (NULL, NULL)")
-	if n := h.exec("UPDATE redis_foreign.app_idx SET n = n + 1 WHERE __key IN ('app:2', 'app:2', 'other:nested:included', 'other:nested:excluded')"); n != 2 {
+	if n := h.exec("UPDATE redis_foreign.app_idx SET n = n + 1 WHERE __key IN (VALUES ('app:2'), ('app:2'), ('other:nested:included'), ('other:nested:excluded'), (NULL))"); n != 2 {
 		t.Fatalf("UPDATE affected %d rows, want 2", n)
 	}
 	for key, want := range map[string]string{"app:2": "92", "other:nested:included": "93", "other:nested:excluded": "-1"} {
