@@ -155,6 +155,8 @@ def run_fixture(driver, uri, ca, flex, schema, corpus):
         "adbc.redis.foreign_indexes": "true" if sources else "false",
         "adbc.redis.foreign_indexes_mode": "unmanaged",
     }
+    if corpus.get("rename_rekey", False):
+        opts["adbc.redis.rename_rekey"] = "true"
     with ExitStack() as stack:
         indexes = []
         if sources:

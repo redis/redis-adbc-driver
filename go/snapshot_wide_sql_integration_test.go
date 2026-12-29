@@ -91,3 +91,55 @@ func TestSnapshotWideSQLRefreshRollback(t *testing.T) {
 		t.Fatalf("failed refresh left scratch images: %v, %v", keys, err)
 	}
 }
+
+func TestSnapshotWideSQLRekeyPreservesPinnedGeneration(t *testing.T) {
+	h, raw, _ := newSnapshotHarness(t)
+	h.exec("CREATE TABLE wide_original (id INTEGER, payload TEXT NOINDEX)")
+	h.exec("INSERT INTO wide_original VALUES (1, repeat('a', 26214400)), (2, 'small')")
+	h.exec("CREATE TABLE occupied (id INTEGER)")
+	if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+		t.Fatal(err)
+	}
+
+	s := snapshotTestStore(t, raw)
+	oldCtx, oldPin, err := s.acquireSnapshot(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer oldPin.release()
+	old, err := s.getTable(oldCtx, "public", "wide_original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := raw.HGet(h.ctx, snapshotCatalogKey, "root").Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.expectError("ALTER TABLE wide_original RENAME TO occupied", "already exists")
+	if got, err := raw.HGet(h.ctx, snapshotCatalogKey, "root").Result(); err != nil || got != root {
+		t.Fatalf("failed rekey changed the published root: %v", err)
+	}
+
+	h.exec("ALTER TABLE wide_original RENAME TO wide_renamed")
+	h.expectRows("SELECT id, length(payload) FROM wide_renamed ORDER BY id", "1|26214400", "2|5")
+	h.expectError("SELECT id FROM wide_original", "does not exist")
+	nextCtx, nextPin, err := s.acquireSnapshot(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nextPin.release()
+	next, err := s.getTable(nextCtx, "public", "wide_renamed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.prefix() == old.prefix() || next.index() == old.index() {
+		t.Fatal("rekey reused a physical identity still visible to a pinned reader")
+	}
+	rows, err := s.fetchSnapshotVisible(oldCtx, old, []string{old.prefix() + "1"}, nil)
+	if err != nil || len(rows) != 1 || len(rows[0]["payload"]) != 26214400 {
+		t.Fatalf("rekey changed the pinned row: %v", err)
+	}
+	if keys, err := raw.Keys(h.ctx, snapshotPrefix+"wide:*").Result(); err != nil || len(keys) != 0 {
+		t.Fatalf("rekey left scratch images: %v, %v", keys, err)
+	}
+}

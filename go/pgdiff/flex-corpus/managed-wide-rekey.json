@@ -1,0 +1,36 @@
+{
+  "area": "wide managed table rekeying",
+  "rename_rekey": true,
+  "setup": [
+    "CREATE TABLE wide_rename (id BIGINT, code INTEGER NOINDEX, payload TEXT NOINDEX)",
+    "CREATE INDEX rename_code_idx ON wide_rename (code)",
+    "INSERT INTO wide_rename VALUES (9007199254740993, 17, repeat('r', 65011712)), (2, 19, NULL)",
+    "CREATE TABLE wide_rename_retry (id INTEGER, payload TEXT NOINDEX)",
+    "INSERT INTO wide_rename_retry VALUES (1, repeat('t', 26214400)), (2, 'small')",
+    "CREATE TABLE occupied (id INTEGER)",
+    "INSERT INTO occupied VALUES (99)"
+  ],
+  "cases": [
+    {
+      "id": "wide-managed-rekey-indexed-table",
+      "steps": [
+        {"sql": "ALTER TABLE wide_rename RENAME TO wide_renamed", "update": true},
+        {"sql": "SELECT id, code, length(payload), left(payload, 1) FROM wide_renamed WHERE code = 17"},
+        {"sql": "SELECT count(*) FROM wide_renamed WHERE payload IS NULL"},
+        {"sql": "SELECT count(*) FROM wide_rename"},
+        {"sql": "DROP TABLE IF EXISTS wide_renamed", "update": true}
+      ]
+    },
+    {
+      "id": "wide-managed-rekey-collision-and-retry",
+      "steps": [
+        {"sql": "ALTER TABLE wide_rename_retry RENAME TO occupied", "update": true},
+        {"sql": "SELECT id, length(payload) FROM wide_rename_retry ORDER BY id"},
+        {"sql": "SELECT id FROM occupied"},
+        {"sql": "ALTER TABLE wide_rename_retry RENAME TO wide_retried", "update": true},
+        {"sql": "SELECT id, length(payload) FROM wide_retried ORDER BY id"},
+        {"sql": "SELECT count(*) FROM wide_rename_retry"}
+      ]
+    }
+  ]
+}

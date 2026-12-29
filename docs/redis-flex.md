@@ -535,7 +535,8 @@ The following scope and limits apply:
   and [live tables](live-hash-tables.md) have their own DDL rules.
 - A single table rename with
   `adbc.redis.rename_rekey=true` uses the bounded Flex reader and copies HASH fields
-  into a fresh physical generation, preserving the existing lease/recovery contract.
+  into a fresh physical generation, preserving pinned readers and the existing
+  lease/recovery contract. Wide rows use the staged SQL row path described below.
   It does not use DUMP/RESTORE: rollback of restored Flex HASHes was reproduced to
   remove source Search memberships while source HASHes still existed.
 - TRUNCATE switches to a fresh empty prefix/index and cleans canonical owned rows
@@ -555,14 +556,15 @@ The following scope and limits apply:
   about 57.5 MiB ("keys and arguments would exceed Lua memory limit"). The
   heap can still hold the previous call's arguments: back-to-back 30 MiB calls
   were refused, while 28 MiB calls passed. So two calls at the ceiling must fit
-  together. Managed SQL INSERT, UPDATE, MERGE, CREATE TABLE AS, ALTER TABLE
-  and CREATE INDEX rewrites, and materialized-view creation and refresh can
-  stage a singleton image up to the normal 64 MiB packet bound in an
-  expiring, off-index HASH. The bounded row-batch function checks the writer
+  together. Managed SQL INSERT, UPDATE, and MERGE (including data-modifying
+  CTEs), CREATE TABLE AS, ALTER TABLE and CREATE INDEX rewrites, and
+  materialized-view creation and refresh can stage singleton images up to
+  the normal 64 MiB packet bound in an expiring, off-index HASH. The bounded
+  row-batch function checks the writer
   lease and publishes the image with RENAME and PERSIST. Arrow row batches,
-  rekeying and import output, unmanaged INSERT, live Arrow writes, and
-  import journal pages retain the 24 MiB function budget. Eligible live SQL
-  writes use the native path described above.
+  import output, unmanaged INSERT, live Arrow writes, and import journal pages
+  retain the 24 MiB function budget. Eligible live SQL writes use the native
+  path described above.
   [MOD-22441](https://redislabs.atlassian.net/browse/MOD-22441)
   A heap that other scripts fill can still make Redis refuse a smaller call;
   that refusal is a direct error and the input is not replayed.

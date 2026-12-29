@@ -101,6 +101,9 @@ func (e *executor) alterSnapshotTable(ctx context.Context, source *tableMeta, cm
 // Search schema is built from target. The writer seals the new index before
 // publishing the descriptor.
 func (e *executor) rebuildSnapshotTable(ctx context.Context, source, target *tableMeta, res *alterResult) (*tableMeta, error) {
+	if e.store.flexEnabled() {
+		ctx = context.WithValue(ctx, snapshotWideSQLKey{}, true)
+	}
 	names, err := e.store.claimNames(ctx, source.Schema, source.Name, source.SnapshotAccessID)
 	if err != nil {
 		return nil, err
