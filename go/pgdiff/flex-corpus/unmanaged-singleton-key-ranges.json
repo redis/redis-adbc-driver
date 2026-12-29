@@ -1,0 +1,30 @@
+{
+  "area": "unmanaged exact singleton key ranges",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4098,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "between": "__key BETWEEN '{{schema}}:app:wide_first' AND '{{schema}}:app:wide_first'",
+      "mirrored-bounds": "'{{schema}}:app:wide_first' >= __key::TEXT AND '{{schema}}:app:wide_first' <= __key::TEXT",
+      "symmetric": "__key BETWEEN SYMMETRIC '{{schema}}:app:wide_first' AND '{{schema}}:app:wide_first'",
+      "right-nested-guard": "(__key >= '{{schema}}:app:wide_first' AND (__key <= '{{schema}}:app:wide_first' AND n = 9001)) OR (__key BETWEEN '{{schema}}:app:excluded' AND '{{schema}}:app:excluded')",
+      "range-union": "((__key BETWEEN '{{schema}}:app:wide_first' AND '{{schema}}:app:wide_first') AND n = 9001) OR (__key BETWEEN '{{schema}}:app:wide_last' AND '{{schema}}:app:wide_last')"
+    }
+  }
+}

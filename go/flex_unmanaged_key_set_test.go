@@ -40,6 +40,18 @@ func TestFlexUnmanagedExplicitKeyPredicate(t *testing.T) {
 		{"truth guard makes null false", "((__key = 'app:a'::TEXT OR __key = NULL) IS TRUE AND 10/n > 0) OR __key = 'app:b'", []string{"app:a", "app:b"}, true},
 		{"negated inequality", "NOT (__key <> 'app:a') OR NOT ('app:b' IS DISTINCT FROM __key)", []string{"app:a", "app:b"}, true},
 		{"negated equality stays open", "NOT (__key = 'app:a')", nil, false},
+		{"singleton between", "__key BETWEEN 'app:a' AND 'app:a'", []string{"app:a"}, true},
+		{"singleton symmetric", "__key BETWEEN SYMMETRIC 'app:a' AND 'app:a'", []string{"app:a"}, true},
+		{"mirrored bound with key cast", "'app:a' >= __key::TEXT AND 'app:a' <= __key::TEXT", []string{"app:a"}, true},
+		{"left nested range guard", "((__key BETWEEN 'app:a' AND 'app:a') AND 10/n > 0) OR __key = 'app:b'", []string{"app:a", "app:b"}, true},
+		{"right nested range guard", "(__key >= 'app:a' AND (__key <= 'app:a' AND 10/n > 0)) OR __key = 'app:b'", []string{"app:a", "app:b"}, true},
+		{"intervening residual", "(__key >= 'app:a' AND 10/n > 0 AND __key <= 'app:a') OR __key = 'app:b'", nil, false},
+		{"non-singleton between", "__key BETWEEN 'app:a' AND 'app:b'", nil, false},
+		{"two lower bounds", "__key >= 'app:a' AND __key >= 'app:a'", nil, false},
+		{"exclusive key range", "__key > 'app:a' AND __key <= 'app:a'", nil, false},
+		{"null key range", "__key BETWEEN NULL::TEXT AND 'app:a'", nil, false},
+		{"padded range", "__key BETWEEN 'app:a'::CHAR(10) AND 'app:a'::CHAR(10)", nil, false},
+		{"out-of-scope range", "__key BETWEEN 'other:a' AND 'other:a'", nil, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			parsed, err := ParseScript("SELECT n FROM app WHERE " + tt.where)
@@ -52,6 +64,19 @@ func TestFlexUnmanagedExplicitKeyPredicate(t *testing.T) {
 				t.Fatalf("explicit plan = (%v, %t), want (%v, %t)", got, ok, tt.keys, tt.ok)
 			}
 		})
+	}
+}
+
+func TestFlexUnmanagedFlattenedSingletonRange(t *testing.T) {
+	parsed, err := ParseScript("SELECT n FROM app WHERE __key >= $1 AND (__key <= $2 AND n > 0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := &tableMeta{UnmanagedForeign: true, UnmanagedPrefixes: []string{"app:"}}
+	env := &evalEnv{ctx: t.Context(), params: []Value{stringValue("app:a"), stringValue("app:a")}}
+	keys, ok := flexPlanUnmanagedKeys(meta, env, conjuncts(parsed[0].Stmt.(*SelectStmt).Where, nil))
+	if !ok || !slices.Equal(keys, []string{"app:a"}) {
+		t.Fatalf("explicit plan = (%v, %t), want (app:a, true)", keys, ok)
 	}
 }
 
