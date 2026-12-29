@@ -30,6 +30,30 @@
     {
       "id": "or-with-arm-residuals",
       "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE (__key = '{{schema}}:app:wide' AND n = 9001) OR (__key = '{{schema}}:app:other' AND n > 9002) ORDER BY n"
+    },
+    {
+      "id": "typed-array-any",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ANY(CAST(ARRAY['{{schema}}:app:wide', '{{schema}}:app:other', '{{schema}}:app:excluded', NULL] AS TEXT[])) ORDER BY n"
+    },
+    {
+      "id": "cast-key-in",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key IN (CAST('{{schema}}:app:wide' AS TEXT), CAST('{{schema}}:app:other' AS VARCHAR(96)), CAST('{{schema}}:app:excluded' AS TEXT)) ORDER BY n"
+    },
+    {
+      "id": "array-any-in-or",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ANY(ARRAY['{{schema}}:app:wide', '{{schema}}:app:excluded', NULL]) OR __key = '{{schema}}:app:other' ORDER BY n"
+    },
+    {
+      "id": "grouped-key-guard",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ((__key = '{{schema}}:app:wide' OR __key = '{{schema}}:app:other') AND n = 9001) OR (__key = '{{schema}}:app:excluded' AND n = -1) ORDER BY n"
+    },
+    {
+      "id": "null-safe-key-equality",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key IS NOT DISTINCT FROM '{{schema}}:app:wide'"
+    },
+    {
+      "id": "null-safe-key-or",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key IS NOT DISTINCT FROM '{{schema}}:app:wide' OR __key IS NOT DISTINCT FROM NULL OR __key = '{{schema}}:app:other' ORDER BY n"
     }
   ]
 }
