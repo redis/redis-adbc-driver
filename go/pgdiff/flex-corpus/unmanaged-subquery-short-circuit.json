@@ -17,6 +17,10 @@
     "CREATE SEQUENCE nullable_row_seq START WITH 100",
     "CREATE SEQUENCE ordered_row_seq START WITH 100",
     "CREATE SEQUENCE matched_row_seq START WITH 100",
+    "CREATE SEQUENCE case_branch_seq START WITH 100",
+    "CREATE SEQUENCE case_null_seq START WITH 100",
+    "CREATE SEQUENCE case_prior_seq START WITH 100",
+    "CREATE SEQUENCE coalesce_case_seq START WITH 100",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -86,6 +90,34 @@
       "steps": [
         {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ROW(__key, nextval('matched_row_seq')) BETWEEN ROW('{{schema}}:app:one', 100) AND ROW('{{schema}}:app:one', 101)"},
         {"sql": "SELECT nextval('matched_row_seq')"}
+      ]
+    },
+    {
+      "id": "case-key-branch-first-match",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE CASE __key WHEN '{{schema}}:app:absent' THEN nextval('case_branch_seq') > 100 WHEN '{{schema}}:app:one' THEN TRUE WHEN '{{schema}}:app:one' THEN nextval('case_branch_seq') > 99 ELSE FALSE END"},
+        {"sql": "SELECT nextval('case_branch_seq')"}
+      ]
+    },
+    {
+      "id": "case-null-fallback-evaluates-and-tail",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE (CASE WHEN __key = '{{schema}}:app:absent' THEN TRUE END) AND nextval('case_null_seq') > 0"},
+        {"sql": "SELECT nextval('case_null_seq')"}
+      ]
+    },
+    {
+      "id": "case-key-guard-keeps-earlier-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE nextval('case_prior_seq') > 0 AND CASE WHEN __key = '{{schema}}:app:absent' THEN TRUE ELSE FALSE END"},
+        {"sql": "SELECT nextval('case_prior_seq')"}
+      ]
+    },
+    {
+      "id": "coalesce-case-key-branch-evaluated-once",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE COALESCE(CASE WHEN __key = '{{schema}}:app:one' THEN nextval('coalesce_case_seq') = 100 END, FALSE)"},
+        {"sql": "SELECT nextval('coalesce_case_seq')"}
       ]
     },
     {
