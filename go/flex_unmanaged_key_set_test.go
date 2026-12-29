@@ -9,7 +9,7 @@ import (
 )
 
 func TestFlexUnmanagedExplicitKeyPredicate(t *testing.T) {
-	keys := strings.TrimSuffix(strings.Repeat("'app:a',", flexUnmanagedBatchRows), ",")
+	keys := strings.TrimSuffix(strings.Repeat("'app:a',", flexUnmanagedKeyTerms), ",")
 	meta := &tableMeta{UnmanagedForeign: true, UnmanagedPrefixes: []string{"app:"}}
 	for _, tt := range []struct {
 		name, where string

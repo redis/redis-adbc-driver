@@ -396,8 +396,10 @@ existing HASH, the driver checks a complete match-all key list from the same
 application index without INKEYS. The index's FILTER and prefixes still govern
 membership. The list must agree with the match-all count, be warning-free and
 have fewer than 4,096 results for scans. Explicit byte-exact key predicates
-can check one complete list with up to 16,383 results when the lookup fits
-one batch of 128 terms and 1 MiB of key requests. This includes `IN`,
+can check one complete list with up to 16,383 results. Literal predicates can
+supply up to 512 terms and 1 MiB of key requests. The driver checks candidate
+keys in batches of at most 128 and resolves all misses with one proof before
+returning rows. This includes `IN`,
 equality `ANY` with exact string arrays, `IS NOT DISTINCT FROM`, and
 `OR` branches bounded by such predicates. Key lookups can also use
 unbounded text casts on `__key`, case-sensitive `LIKE`
