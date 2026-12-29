@@ -334,9 +334,11 @@ can use `TYPE` to skip missing and non-HASH keys. An existing HASH or a key
 whose `TYPE` command was denied requires a complete, warning-free
 key list from the same index without INKEYS. This preserves the index's
 FILTER and prefixes. The driver verifies the complete list against the
-reported total and a separate match-all count. Scans allow up to 4,095
-results. Byte-exact key equality and bounded `IN` or `OR` key sets can
-check up to 16,383 results in one reply. Comparisons that ignore CHAR
+reported total and a separate match-all count. Per-page proofs allow up to
+4,095 documents. An ordinary SQL scan can switch to a complete index
+inventory of up to 16,383 documents and keep reading live HASH values.
+Explicit key sets can use the same 16,383-document limit in one reply.
+Comparisons that ignore CHAR
 padding still scan and apply the SQL predicate. Duplicate document keys
 count once for SQL membership. A positive INKEYS match needs no fallback.
 
