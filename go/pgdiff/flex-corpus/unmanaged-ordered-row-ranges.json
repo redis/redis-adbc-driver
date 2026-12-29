@@ -1,0 +1,32 @@
+{
+  "area": "unmanaged exact key proofs from SQL row ordering",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "row-between": "ROW(__key, n) BETWEEN ROW('{{schema}}:app:wide_first', 9000) AND ROW('{{schema}}:app:wide_first', 9001)",
+      "row-between-symmetric": "ROW(__key, n) BETWEEN SYMMETRIC ROW('{{schema}}:app:wide_last', 9003) AND ROW('{{schema}}:app:wide_last', 9001)",
+      "mirrored-row-bounds": "ROW('{{schema}}:app:wide_first', 9000) <= ROW(__key::TEXT, n) AND ROW('{{schema}}:app:wide_first', 9001) >= ROW(__key::TEXT, n)",
+      "strict-row-bounds": "ROW(__key, n) > ROW('{{schema}}:app:wide_first', 9000) AND ROW(__key, n) < ROW('{{schema}}:app:wide_first', 9002)",
+      "mixed-row-and-key-bounds": "__key >= '{{schema}}:app:wide_last' AND ROW(__key, n) <= ROW('{{schema}}:app:wide_last', 9002)",
+      "row-range-union": "(ROW(__key, n) BETWEEN ROW('{{schema}}:app:wide_first', 9000) AND ROW('{{schema}}:app:wide_first', 9001) AND n >= 9000) OR (ROW(__key, n) BETWEEN ROW('{{schema}}:app:wide_last', 9001) AND ROW('{{schema}}:app:wide_last', 9002)) OR (ROW(__key, n) BETWEEN ROW('{{schema}}:app:other', 0) AND ROW('{{schema}}:app:other', 1)) OR (ROW(__key, n) BETWEEN ROW('{{schema}}:app:excluded', -1) AND ROW('{{schema}}:app:excluded', 0))"
+    }
+  }
+}
