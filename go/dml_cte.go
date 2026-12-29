@@ -198,6 +198,11 @@ func (e *executor) runDMLCTE(ctx context.Context, def *CTE) (*tableMeta, error) 
 	e.dmlRunning[def] = true
 	defer delete(e.dmlRunning, def)
 	if e.store.snapshots && !e.planOnly {
+		// CTE writes dispatch directly to DML, bypassing the top-level SQL
+		// switch that enables staged rows for INSERT, UPDATE and MERGE.
+		if e.store.flexEnabled() {
+			ctx = context.WithValue(ctx, snapshotWideSQLKey{}, true)
+		}
 		var target TableName
 		switch st := def.Statement.(type) {
 		case *InsertStmt:

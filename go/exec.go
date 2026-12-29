@@ -353,7 +353,7 @@ func (e *executor) executeResolved(ctx context.Context, ps ParsedStmt, params []
 	if e.store.flexEnabled() {
 		switch stmt := ps.Stmt.(type) {
 		case *InsertStmt, *UpdateStmt, *MergeStmt,
-			*CreateTableStmt, *CreateIndexStmt, *RefreshMatViewStmt:
+			*CreateTableStmt, *RefreshMatViewStmt:
 			ctx = context.WithValue(ctx, snapshotWideSQLKey{}, true)
 		case *CreateViewStmt:
 			if stmt.Materialized {
