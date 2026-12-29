@@ -4,14 +4,122 @@
 package redis
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
+	goredis "github.com/redis/go-redis/v9"
 )
+
+func TestSQLLiveInsertBeyondFlexFunctionLimit(t *testing.T) {
+	f := newHashFixture(t, "it:live-wide-insert:")
+	h := f.h
+	if err := h.setConnOption(OptionStringLiveTables, "true"); err != nil {
+		t.Fatal(err)
+	}
+	const table = "redis_live.it_live_wide_insert"
+	h.exec("CREATE TABLE " + table + " (id BIGINT, note VARCHAR NOINDEX) WITH (prefix = " + tagQuote(f.prefix) + ")")
+	t.Cleanup(func() { h.exec("DROP TABLE " + table) })
+	key := tagQuote(f.prefix + "wide")
+	query := "INSERT INTO " + table + " (__key, id, note) VALUES (" + key + ", 1, repeat('x', 26214400))"
+	if n := h.exec(query); n != 1 {
+		t.Fatalf("INSERT affected %d rows, want 1", n)
+	}
+	h.expectRows("SELECT id, length(note) FROM "+table+" WHERE __key = "+key, "1|26214400")
+}
+
+func TestSQLLiveUpdateBeyondFlexFunctionLimit(t *testing.T) {
+	f := newHashFixture(t, "it:live-wide-update:")
+	h := f.h
+	if err := h.setConnOption(OptionStringLiveTables, "true"); err != nil {
+		t.Fatal(err)
+	}
+	const table = "redis_live.it_live_wide_update"
+	h.exec("CREATE TABLE " + table + " (id BIGINT, note VARCHAR NOINDEX) WITH (prefix = " + tagQuote(f.prefix) + ")")
+	t.Cleanup(func() { h.exec("DROP TABLE " + table) })
+	key := f.prefix + "wide"
+	h.exec("INSERT INTO " + table + " (__key, id, note) VALUES (" + tagQuote(key) + ", 1, 'before')")
+	if err := f.raw.HSet(h.ctx, key, "unmapped", "keep").Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.raw.Expire(h.ctx, key, time.Hour).Err(); err != nil {
+		t.Fatal(err)
+	}
+	h.exec("UPDATE " + table + " SET note = repeat('y', 65011712) WHERE __key = " + tagQuote(key))
+	h.expectRows("SELECT id, length(note) FROM "+table+" WHERE __key = "+tagQuote(key), "1|65011712")
+	if want := "keep"; f.raw.HGet(h.ctx, key, "unmapped").Val() != want {
+		t.Fatal("UPDATE changed an unmapped field")
+	}
+	if ttl := f.raw.TTL(h.ctx, key).Val(); ttl < 59*time.Minute || ttl > time.Hour {
+		t.Fatalf("UPDATE changed the source TTL: %s", ttl)
+	}
+}
+
+type liveWideWriteWatchHook struct {
+	snapshotHook
+	beforeWrite func(key string) error
+}
+
+func (h *liveWideWriteWatchHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []goredis.Cmder) error {
+		for _, cmd := range cmds {
+			if cmd.Name() == "hset" && h.beforeWrite != nil {
+				if err := h.beforeWrite(cmd.Args()[1].(string)); err != nil {
+					return err
+				}
+			}
+		}
+		return next(ctx, cmds)
+	}
+}
+
+func TestLiveWideWriteWatchConflict(t *testing.T) {
+	f := newHashFixture(t, "it:live-wide-race:")
+	h := f.h
+	if err := h.setConnOption(OptionStringLiveTables, "true"); err != nil {
+		t.Fatal(err)
+	}
+	const name = "it_live_wide_race"
+	const table = "redis_live." + name
+	h.exec("CREATE TABLE " + table + " (id BIGINT) WITH (prefix = " + tagQuote(f.prefix) + ")")
+	t.Cleanup(func() { h.exec("DROP TABLE " + table) })
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(h.ctx)
+	s := st.(*statementImpl).conn.store
+	meta, err := s.liveTable(h.ctx, liveRef{schema: liveSchema}, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := &liveWideWriteWatchHook{}
+	addTestHook(s.client, hook)
+	t.Cleanup(func() { hook.beforeWrite = nil })
+	for _, insert := range []bool{true, false} {
+		key := f.prefix + "update"
+		if insert {
+			key = f.prefix + "insert"
+		} else if err := f.raw.HSet(h.ctx, key, "id", "0").Err(); err != nil {
+			t.Fatal(err)
+		}
+		hook.beforeWrite = func(key string) error {
+			hook.beforeWrite = nil
+			return f.raw.HSet(h.ctx, key, "id", "2").Err()
+		}
+		if err := s.writeLiveWideHash(h.ctx, meta, key, []any{"id", "1"}, insert); sqlState(err) != "40001" {
+			t.Fatalf("watched write for insert=%v returned %v, want SQLSTATE 40001", insert, err)
+		}
+		if got := f.raw.HGet(h.ctx, key, "id").Val(); got != "2" {
+			t.Fatalf("watched write for insert=%v left id=%s, want the concurrent value 2", insert, got)
+		}
+	}
+}
 
 func TestSQLLiveTagUTF8Boundary(t *testing.T) {
 	f := newHashFixture(t, "it:live-tag-utf8:")
@@ -45,8 +153,8 @@ func TestSQLLiveTagUTF8Boundary(t *testing.T) {
 // driver-owned index is plain: Search on Flex refuses SORTABLE and
 // PAYLOAD_FIELD, and Flex-mode TAGs omit INDEXEMPTY. Reads keep every row when
 // Search on Flex INKEYS misses a HASH over 8 MiB (#796), so live SQL INSERT and
-// Arrow append may write one, while Flex mode's 24 MiB Redis Function ceiling
-// still refuses a larger row before writing. A default-mode connection refuses
+// Arrow append may write one. SQL INSERT also has a separate native path for
+// rows above Flex's 24 MiB Redis Function budget. A default-mode connection refuses
 // the plain index, and the same test passes in default mode on RAM. Run it with
 // REDIS_URI on a Flex database (make test-flex-uri) and on RAM.
 func TestLiveFlexMode(t *testing.T) {
@@ -164,8 +272,7 @@ func TestLiveFlexMode(t *testing.T) {
 
 	// SQL INSERT may write such a HASH too: unlike an unmanaged INSERT, a live
 	// one has no 8 MiB bound in Flex mode, since live reads still return it.
-	// Flex mode's 24 MiB Redis Function ceiling still refuses a larger row
-	// before sending it.
+	// Flex SQL INSERT preflights the native row packet limit too.
 	huge := f.prefix + "huge"
 	t.Cleanup(func() { f.raw.Del(h.ctx, huge) })
 	h.exec("INSERT INTO " + q + " (__key, name, age, note) VALUES ('" + huge + "', 'Huge', 98, '" + strings.Repeat("y", 9<<20) + "')")
@@ -176,7 +283,7 @@ func TestLiveFlexMode(t *testing.T) {
 		t.Fatal("DELETE kept the 9 MiB HASH")
 	}
 	if flex {
-		h.expectError("INSERT INTO "+q+" (__key, name, note) VALUES ('"+f.prefix+"first', 'First', 'x'), ('"+huge+"', 'Over', '"+strings.Repeat("z", 25<<20)+"')", "live INSERT row exceeds 24 MiB")
+		h.expectError("INSERT INTO "+q+" (__key, name, note) VALUES ('"+f.prefix+"first', 'First', 'x'), ('"+huge+"', 'Over', repeat('z', 67108864))", "live INSERT row exceeds 64 MiB")
 		if f.raw.Exists(h.ctx, f.prefix+"first", huge).Val() != 0 {
 			t.Fatal("the refused INSERT wrote a HASH")
 		}

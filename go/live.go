@@ -613,6 +613,17 @@ func (s *store) updateLiveRows(ctx context.Context, m *tableMeta, changes []rowC
 		}
 		args := []any{"FCALL", redisFunctionName(keyRowUpdateLua), 1, ch.key}
 		args = append(args, keyRowArgs(ch)...)
+		// A single HSET preserves the existing row mutation semantics.
+		// Mixed HSET/HDEL changes still need their shared function.
+		if s.flexEnabled() && len(ch.del) == 0 {
+			size := rowCallSize(args)
+			if size > s.rowCallBytes() && size <= liveNativeWriteMaxBytes {
+				if err := s.writeLiveWideHash(ctx, m, ch.key, ch.set, false); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		n, err := once(ctx, s.redis(ctx), args...).Int()
 		if liveFCALLRefused(err) {
 			return liveRefused(err, "live UPDATE refused by Redis ACL before it ran; this row is unchanged; earlier row changes may have applied")
