@@ -351,9 +351,14 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 
 func (e *executor) executeResolved(ctx context.Context, ps ParsedStmt, params []Value, paramTypes []ColType, so *streamOpts) (res execResult, err error) {
 	if e.store.flexEnabled() {
-		switch ps.Stmt.(type) {
-		case *InsertStmt, *UpdateStmt, *MergeStmt:
+		switch stmt := ps.Stmt.(type) {
+		case *InsertStmt, *UpdateStmt, *MergeStmt,
+			*CreateTableStmt, *CreateIndexStmt, *RefreshMatViewStmt:
 			ctx = context.WithValue(ctx, snapshotWideSQLKey{}, true)
+		case *CreateViewStmt:
+			if stmt.Materialized {
+				ctx = context.WithValue(ctx, snapshotWideSQLKey{}, true)
+			}
 		}
 	}
 	if err := e.validateCurrentCatalog(ctx); err != nil {
