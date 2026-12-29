@@ -110,7 +110,42 @@ func localUnmanagedKey(expr Expr) bool {
 		expr = cast.X
 	}
 	ref, ok := expr.(*ColumnRef)
-	return ok && ref.Name == keyField && ref.Outer == 0 && ref.item == "" && ref.whole == nil && ref.outerAgg == nil
+	return ok && ref.Name == keyField && flexLocalColumn(ref)
+}
+
+func flexLocalColumn(ref *ColumnRef) bool {
+	return ref.Name != "*" && ref.Outer == 0 && ref.item == "" && ref.whole == nil && ref.outerAgg == nil
+}
+
+// Keep only row operands that can be evaluated without running an expression
+// on rows that the projected key proof will skip.
+func flexMembershipKeyColumn(operand Expr) (keyColumn, width int, ok bool) {
+	if localUnmanagedKey(operand) {
+		return 0, 1, true
+	}
+	row, ok := operand.(*RowExpr)
+	if !ok {
+		return 0, 0, false
+	}
+	keyColumn = -1
+	for i, item := range row.Items {
+		if localUnmanagedKey(item) {
+			if keyColumn < 0 {
+				keyColumn = i
+			}
+			continue
+		}
+		switch x := item.(type) {
+		case *ColumnRef:
+			if !flexLocalColumn(x) {
+				return 0, 0, false
+			}
+		case *Literal:
+		default:
+			return 0, 0, false
+		}
+	}
+	return keyColumn, len(row.Items), keyColumn >= 0
 }
 
 // Accept literal or bound values, text casts, concatenation and array
@@ -387,12 +422,16 @@ func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery) ([]Valu
 	if sq.Kind == SubqueryExists {
 		return set.existsKeys(env, sq)
 	}
-	if sq.Kind != SubqueryIn || sq.correlated || sq.semi != nil || sq.rowCompare || !localUnmanagedKey(sq.X) {
+	if sq.Kind != SubqueryIn || sq.correlated || sq.semi != nil || sq.rowCompare {
+		return nil, false
+	}
+	keyColumn, width, ok := flexMembershipKeyColumn(sq.X)
+	if !ok {
 		return nil, false
 	}
 	rows, cached := e.cache.sub[sq]
 	if !cached {
-		if !set.allowSubquery(env.ctx, sq.plan) {
+		if !set.allowSubquery(env.ctx, sq.plan, keyColumn) {
 			return nil, false
 		}
 		var err error
@@ -406,10 +445,12 @@ func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery) ([]Valu
 	}
 	values := make([]Value, 0, len(rows))
 	for _, row := range rows {
-		if len(row) != 1 {
+		if len(row) != width || (width > 1 && row[keyColumn].Null) {
+			// A NULL key in a tuple can leave the comparison unknown
+			// outside the candidate set, where other predicates may run.
 			return nil, false
 		}
-		values = append(values, row[0])
+		values = append(values, row[keyColumn])
 	}
 	return values, true
 }
@@ -426,7 +467,7 @@ func (set *flexUnmanagedKeySet) existsKeys(env *evalEnv, sq *Subquery) ([]Value,
 	e := env.exec
 	r := e.cache.semi[sq]
 	if r == nil || !r.built {
-		if r != nil && (r.failed || r.projectedErr != nil) || !set.allowSubquery(env.ctx, sj.plan) {
+		if r != nil && (r.failed || r.projectedErr != nil) || !set.allowSubquery(env.ctx, sj.plan, 0) {
 			return nil, false
 		}
 		// Only build this bounded body. The shared semi-join path may
@@ -449,8 +490,8 @@ func (set *flexUnmanagedKeySet) existsKeys(env *evalEnv, sq *Subquery) ([]Value,
 // allowSubquery bounds speculative reads across all arms using materialized
 // rows or immutable snapshot counts. Limit speculation to a plain projection
 // and predicates that cannot touch session state or execute another query.
-func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan) bool {
-	if p == nil || p.sel == nil || p.meta == nil || len(p.items) != 1 || !unmanagedExactKeyType(p.items[0].typ) ||
+func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan, keyColumn int) bool {
+	if p == nil || p.sel == nil || p.meta == nil || keyColumn < 0 || keyColumn >= len(p.items) || !unmanagedExactKeyType(p.items[keyColumn].typ) ||
 		p.setop != nil || p.recursive != nil || p.aggregate || p.grouping != nil || p.windowed() ||
 		len(p.order) != 0 || p.having != nil || p.distinct || len(p.distinctOn) != 0 || len(p.sel.With) != 0 {
 		return false
@@ -462,22 +503,38 @@ func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan
 			return false
 		}
 	}
-	col, ok := p.items[0].expr.(*ColumnRef)
+	columns := make(map[string]bool, len(p.items))
+	projectedBytes := int64(0)
+	boundedWidth := true
+	for _, item := range p.items {
+		col, ok := item.expr.(*ColumnRef)
+		if !ok || !flexLocalColumn(col) {
+			return false
+		}
+		columns[col.Name] = true
+		switch {
+		case item.typ.Kind.isInteger():
+			projectedBytes += 20 // sign and decimal digits of a stored int64
+		case unmanagedExactKeyType(item.typ) && item.typ.Length > 0:
+			projectedBytes += int64(item.typ.Length) * utf8.UTFMax
+		default:
+			boundedWidth = false
+		}
+	}
 	readsOtherColumn := false
-	if !ok || col.Outer != 0 || col.whole != nil || col.outerAgg != nil ||
-		exprContains(p.sel.Where, func(x Expr) bool {
-			switch n := x.(type) {
-			case *Literal, *IsNull:
-				return false
-			case *ColumnRef:
-				readsOtherColumn = readsOtherColumn || n.Name != col.Name
-				return n.Outer != 0 || n.whole != nil || n.outerAgg != nil
-			case *Binary:
-				return n.Op != "AND" && n.Op != "OR"
-			default:
-				return true
-			}
-		}) {
+	if exprContains(p.sel.Where, func(x Expr) bool {
+		switch n := x.(type) {
+		case *Literal, *IsNull:
+			return false
+		case *ColumnRef:
+			readsOtherColumn = readsOtherColumn || !columns[n.Name]
+			return !flexLocalColumn(n)
+		case *Binary:
+			return n.Op != "AND" && n.Op != "OR"
+		default:
+			return true
+		}
+	}) {
 		return false
 	}
 	m := p.meta
@@ -489,13 +546,13 @@ func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan
 	if m.isMem {
 		rows = int64(m.memLen())
 	} else {
-		// Allow multiple request batches when the only fetched column has a
-		// declared width that keeps the total new projected bytes under 1 MiB.
-		// Unbounded projections and filters needing other columns keep the
-		// existing one-batch speculative read budget.
-		maxWidth := flexUnmanagedBatchBytes / (utf8.UTFMax * flexUnmanagedKeyTerms)
-		width := int(p.items[0].typ.Length)
-		if readsOtherColumn || width <= 0 || width > maxWidth {
+		// With several projected columns, require a bound on their combined
+		// size and keep filters within the same projection. Unbounded scalar
+		// reads keep their existing one-batch speculative read budget.
+		if readsOtherColumn || !boundedWidth || projectedBytes > flexUnmanagedBatchBytes/flexUnmanagedKeyTerms {
+			if len(p.items) > 1 {
+				return false
+			}
 			remaining = int64(flexUnmanagedBatchRows - set.probeRows)
 		}
 		scope := snapshotOf(ctx)

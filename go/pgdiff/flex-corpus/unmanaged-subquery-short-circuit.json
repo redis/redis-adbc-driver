@@ -12,6 +12,7 @@
     "CREATE SEQUENCE limit_seq START WITH 100",
     "CREATE SEQUENCE offset_seq START WITH 100",
     "CREATE SEQUENCE range_seq START WITH 100",
+    "CREATE SEQUENCE tuple_seq START WITH 100",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -46,6 +47,13 @@
       "steps": [
         {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ((__key BETWEEN '{{schema}}:app:absent' AND '{{schema}}:app:absent') AND nextval('range_seq') > 0) OR __key = '{{schema}}:app:one'"},
         {"sql": "SELECT nextval('range_seq')"}
+      ]
+    },
+    {
+      "id": "short-circuit-row-membership",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR (__key, nextval('tuple_seq')) IN (SELECT k, 1 FROM wanted)"},
+        {"sql": "SELECT nextval('tuple_seq')"}
       ]
     },
     {

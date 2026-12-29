@@ -117,6 +117,32 @@ func TestFlexUnmanagedCachedMembershipKeys(t *testing.T) {
 	}
 }
 
+func TestFlexUnmanagedCachedRowMembershipKeys(t *testing.T) {
+	parsed, err := ParseScript("SELECT n FROM app WHERE (n, __key::TEXT) IN (SELECT expected, k FROM wanted)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sq := parsed[0].Stmt.(*SelectStmt).Where.(*Subquery)
+	meta := &tableMeta{UnmanagedForeign: true, UnmanagedPrefixes: []string{"app:"}}
+	e := &executor{}
+	e.ensureCache()
+	env := &evalEnv{ctx: t.Context(), exec: e}
+	rows := [][]Value{{intValue(typeInt32, 1), stringValue("app:a")}, {nullValue(typeInt32), stringValue("app:b")}, {intValue(typeInt32, 1), stringValue("other:c")}}
+	e.cache.sub[sq] = rows
+	if keys, ok := flexExplicitUnmanagedKeys(meta, env, sq); !ok || !slices.Equal(keys, []string{"app:a", "app:b"}) {
+		t.Fatalf("row membership plan = (%v, %t), want (app:a, app:b, true)", keys, ok)
+	}
+	e.cache.sub[sq] = append(rows, []Value{intValue(typeInt32, 2), nullValue(typeString)})
+	if _, ok := flexExplicitUnmanagedKeys(meta, env, sq); ok {
+		t.Fatal("row membership with a NULL key supplied exact keys")
+	}
+	e.cache.sub[sq] = rows
+	sq.X.(*RowExpr).Items[0] = &Func{Name: "NEXTVAL", Args: []Expr{&Literal{V: stringValue("seq")}}}
+	if _, ok := flexExplicitUnmanagedKeys(meta, env, sq); ok {
+		t.Fatal("row membership with a computed left item supplied exact keys")
+	}
+}
+
 func TestFlexUnmanagedUncachedKeyBodyBudget(t *testing.T) {
 	col := &ColumnRef{Name: "k"}
 	body := &selectPlan{
@@ -125,24 +151,24 @@ func TestFlexUnmanagedUncachedKeyBodyBudget(t *testing.T) {
 		items: []planItem{{expr: col, typ: typeString}},
 	}
 	var keys flexUnmanagedKeySet
-	if !keys.allowSubquery(t.Context(), body) || !keys.allowSubquery(t.Context(), body) {
+	if !keys.allowSubquery(t.Context(), body, 0) || !keys.allowSubquery(t.Context(), body, 0) {
 		t.Fatal("small read-only projections should fit the combined budget")
 	}
-	if keys.allowSubquery(t.Context(), body) {
+	if keys.allowSubquery(t.Context(), body, 0) {
 		t.Fatal("a further body would exceed the combined probe budget")
 	}
 	keys = flexUnmanagedKeySet{}
 	body.sel.LimitExpr = &Func{Name: "NEXTVAL", Args: []Expr{&Literal{V: stringValue("seq")}}}
-	if keys.allowSubquery(t.Context(), body) {
+	if keys.allowSubquery(t.Context(), body, 0) {
 		t.Fatal("a sequence read in LIMIT cannot be evaluated to discover keys")
 	}
 	body.sel.OffsetExpr, body.sel.LimitExpr = body.sel.LimitExpr, nil
-	if keys.allowSubquery(t.Context(), body) {
+	if keys.allowSubquery(t.Context(), body, 0) {
 		t.Fatal("a sequence read in OFFSET cannot be evaluated to discover keys")
 	}
 	body.sel.OffsetExpr = nil
 	body.items[0].expr = &Cast{X: &Func{Name: "NEXTVAL", Args: []Expr{&Literal{V: stringValue("seq")}}}, T: typeString}
-	if keys.allowSubquery(t.Context(), body) {
+	if keys.allowSubquery(t.Context(), body, 0) {
 		t.Fatal("a sequence read cannot be evaluated to discover a candidate set")
 	}
 }
