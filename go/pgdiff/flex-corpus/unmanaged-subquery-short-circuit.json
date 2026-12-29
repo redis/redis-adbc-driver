@@ -25,6 +25,9 @@
     "CREATE SEQUENCE candidate_all_seq START WITH 100",
     "CREATE SEQUENCE prior_any_seq START WITH 100",
     "CREATE SEQUENCE negated_null_seq START WITH 100",
+    "CREATE SEQUENCE truth_equal_seq START WITH 100",
+    "CREATE SEQUENCE prior_false_seq START WITH 100",
+    "CREATE SEQUENCE not_true_seq START WITH 100",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -155,6 +158,31 @@
     {
       "id": "all-empty-array-matches-every-key",
       "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ALL(ARRAY[]::TEXT[]) AND NOT (__key <> ANY(ARRAY[]::TEXT[]))"
+    },
+    {
+      "id": "truth-equality-null-keeps-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ((__key IN ('{{schema}}:app:absent', NULL)) = TRUE) AND nextval('truth_equal_seq') > 0"},
+        {"sql": "SELECT nextval('truth_equal_seq')"}
+      ]
+    },
+    {
+      "id": "is-false-keeps-earlier-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE nextval('prior_false_seq') > 0 AND (__key <> '{{schema}}:app:absent') IS FALSE"},
+        {"sql": "SELECT nextval('prior_false_seq')"}
+      ]
+    },
+    {
+      "id": "is-not-true-accepts-unknown",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE (__key <> NULL::TEXT) IS NOT TRUE AND nextval('not_true_seq') > 0"},
+        {"sql": "SELECT nextval('not_true_seq')"}
+      ]
+    },
+    {
+      "id": "boolean-distinct-accepts-unknown",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE FALSE IS DISTINCT FROM (__key IN ('{{schema}}:app:absent', NULL))"
     },
     {
       "id": "nullable-guard-still-evaluates-residual",
