@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -94,6 +95,18 @@ func unmanagedKeyInScope(meta *tableMeta, key string) bool {
 }
 
 func localUnmanagedKey(expr Expr) bool {
+	// Unbounded text casts preserve the physical key. A length modifier
+	// can truncate a key, so the cast result need not name the source HASH.
+	for {
+		cast, ok := expr.(*Cast)
+		if !ok {
+			break
+		}
+		if cast.OnError != nil || cast.T.Length != 0 || !unmanagedExactKeyType(cast.T) {
+			return false
+		}
+		expr = cast.X
+	}
 	ref, ok := expr.(*ColumnRef)
 	return ok && ref.Name == keyField && ref.Outer == 0 && ref.item == "" && ref.whole == nil && ref.outerAgg == nil
 }
@@ -147,6 +160,64 @@ func flexUnmanagedArrayKeys(env *evalEnv, f *Func) ([]Value, bool, bool) {
 	return v.fields(), false, true
 }
 
+// flexLiteralLikeKey recognizes a case-sensitive pattern that matches one
+// byte string. LIKE works on runes, so a replacement rune could also match
+// invalid UTF-8 bytes in an application-owned Redis key.
+func flexLiteralLikeKey(env *evalEnv, f *Func) (Value, bool) {
+	if len(f.Args) < 2 || len(f.Args) > 3 || !localUnmanagedKey(f.Args[0]) || !flexKeyConstant(f.Args[1]) {
+		return Value{}, false
+	}
+	pattern, err := env.eval(f.Args[1])
+	if err != nil || !unmanagedExactKeyType(pattern.T) {
+		return Value{}, false
+	}
+	escape := rune(-1)
+	if len(f.Args) == 3 {
+		if !flexKeyConstant(f.Args[2]) {
+			return Value{}, false
+		}
+		v, err := env.eval(f.Args[2])
+		if err != nil || !unmanagedExactKeyType(v.T) {
+			return Value{}, false
+		}
+		if v.Null {
+			return nullValue(typeString), true
+		}
+		if v.S != "" {
+			r, size := utf8.DecodeRuneInString(v.S)
+			if r == utf8.RuneError || size != len(v.S) {
+				return Value{}, false
+			}
+			escape = r
+		}
+	}
+	if pattern.Null {
+		return nullValue(typeString), true
+	}
+	if len(pattern.S) > flexUnmanagedBatchBytes {
+		return Value{}, false
+	}
+	var key strings.Builder
+	escaped := false
+	for _, r := range pattern.S {
+		if r == utf8.RuneError {
+			return Value{}, false
+		}
+		if !escaped {
+			switch r {
+			case escape:
+				escaped = true
+				continue
+			case '%', '_':
+				return Value{}, false
+			}
+		}
+		key.WriteRune(r)
+		escaped = false
+	}
+	return stringValue(key.String()), !escaped
+}
+
 type flexUnmanagedKeySet struct {
 	values    []Value
 	nodes     int
@@ -164,6 +235,29 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	var values []Value
 	nullSafe := false
 	switch x := expr.(type) {
+	case *Unary:
+		switch x.Op {
+		case "IS TRUE":
+			_, ok := set.collect(env, x.X)
+			return false, ok
+		case "NOT":
+			b, ok := x.X.(*Binary)
+			if !ok {
+				return false, false
+			}
+			positive := *b
+			switch b.Op {
+			case "<>":
+				positive.Op = "="
+			case "IS DISTINCT FROM":
+				positive.Op = "IS NOT DISTINCT FROM"
+			default:
+				return false, false
+			}
+			return set.collect(env, &positive)
+		default:
+			return false, false
+		}
 	case *Binary:
 		if x.nested || x.keyDemand {
 			return false, false
@@ -204,9 +298,17 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		}
 		values = []Value{v}
 	case *Func:
-		values, nullable, ok = flexUnmanagedArrayKeys(env, x)
-		if !ok {
-			return false, false
+		if x.Name == "LIKE" {
+			v, ok := flexLiteralLikeKey(env, x)
+			if !ok {
+				return false, false
+			}
+			values = []Value{v}
+		} else {
+			values, nullable, ok = flexUnmanagedArrayKeys(env, x)
+			if !ok {
+				return false, false
+			}
 		}
 	case *Subquery:
 		values, ok = set.subqueryKeys(env, x)
