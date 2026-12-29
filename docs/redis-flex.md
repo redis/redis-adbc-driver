@@ -401,7 +401,11 @@ supply up to 512 terms and 1 MiB of key requests. The driver checks candidate
 keys in batches of at most 128 and resolves all misses with one proof before
 returning rows. This includes `IN`,
 equality `ANY` with exact string arrays, `IS NOT DISTINCT FROM`, and
-`OR` branches bounded by such predicates. Key lookups can also use
+`OR` branches bounded by such predicates. A nonempty exact string array
+can also bound `= ALL`. Negated `<> ANY`, `<> SOME`, and `<> ALL` and
+their `IS FALSE` forms use the corresponding equality proof. The
+driver still evaluates the original comparison, including NULL and
+empty-array semantics. Key lookups can also use
 unbounded text casts on `__key`, case-sensitive `LIKE`
 patterns that decode to one byte-exact key, `IS TRUE` around a bounded
 predicate, and negated inequality or distinctness that proves equality.

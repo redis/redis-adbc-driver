@@ -21,6 +21,10 @@
     "CREATE SEQUENCE case_null_seq START WITH 100",
     "CREATE SEQUENCE case_prior_seq START WITH 100",
     "CREATE SEQUENCE coalesce_case_seq START WITH 100",
+    "CREATE SEQUENCE null_all_seq START WITH 100",
+    "CREATE SEQUENCE candidate_all_seq START WITH 100",
+    "CREATE SEQUENCE prior_any_seq START WITH 100",
+    "CREATE SEQUENCE negated_null_seq START WITH 100",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -119,6 +123,38 @@
         {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE COALESCE(CASE WHEN __key = '{{schema}}:app:one' THEN nextval('coalesce_case_seq') = 100 END, FALSE)"},
         {"sql": "SELECT nextval('coalesce_case_seq')"}
       ]
+    },
+    {
+      "id": "all-null-keeps-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ALL(ARRAY[NULL]::TEXT[]) AND nextval('null_all_seq') > 0"},
+        {"sql": "SELECT nextval('null_all_seq')"}
+      ]
+    },
+    {
+      "id": "all-candidate-evaluates-null-residual",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ALL(ARRAY['{{schema}}:app:one', NULL]::TEXT[]) AND nextval('candidate_all_seq') > 0"},
+        {"sql": "SELECT nextval('candidate_all_seq')"}
+      ]
+    },
+    {
+      "id": "negated-any-keeps-earlier-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE nextval('prior_any_seq') > 0 AND NOT (__key <> ANY(ARRAY['{{schema}}:app:absent']))"},
+        {"sql": "SELECT nextval('prior_any_seq')"}
+      ]
+    },
+    {
+      "id": "negated-all-unknown-keeps-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE NOT (__key <> ALL(ARRAY[NULL, '{{schema}}:app:absent']::TEXT[])) AND nextval('negated_null_seq') > 0"},
+        {"sql": "SELECT nextval('negated_null_seq')"}
+      ]
+    },
+    {
+      "id": "all-empty-array-matches-every-key",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ALL(ARRAY[]::TEXT[]) AND NOT (__key <> ANY(ARRAY[]::TEXT[]))"
     },
     {
       "id": "nullable-guard-still-evaluates-residual",

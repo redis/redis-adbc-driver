@@ -1,0 +1,34 @@
+{
+  "area": "unmanaged exact key proofs from quantified SQL arrays",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "single-all": "__key = ALL(ARRAY['{{schema}}:app:wide_first'])",
+      "repeated-all": "__key::TEXT = ALL(ARRAY['{{schema}}:app:wide_last', '{{schema}}:app:wide_last']::TEXT[]) AND n = 9002",
+      "distinct-all": "__key = ALL(ARRAY['{{schema}}:app:wide_first', '{{schema}}:app:wide_last'])",
+      "nullable-all-under-or": "(__key = ALL(ARRAY[NULL, '{{schema}}:app:wide_first']::TEXT[]) OR __key = '{{schema}}:app:wide_last')",
+      "negated-any": "NOT (__key <> ANY(ARRAY['{{schema}}:app:wide_first', '{{schema}}:app:wide_first']))",
+      "negated-some": "NOT (__key <> SOME(ARRAY['{{schema}}:app:wide_last'])) OR __key = '{{schema}}:app:excluded'",
+      "negated-all": "NOT (__key <> ALL(ARRAY['{{schema}}:app:wide_first', '{{schema}}:app:wide_last', '{{schema}}:app:excluded']))",
+      "all-is-false": "(__key <> ALL(ARRAY[NULL, '{{schema}}:app:wide_first', '{{schema}}:app:wide_last']::TEXT[])) IS FALSE"
+    }
+  }
+}
