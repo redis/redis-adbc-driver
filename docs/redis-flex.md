@@ -399,7 +399,11 @@ have fewer than 4,096 results for scans. Explicit byte-exact key predicates
 can check one complete list with up to 16,383 results when the lookup fits
 one batch of 128 terms and 1 MiB of key requests. This includes `IN`,
 equality `ANY` with exact string arrays, `IS NOT DISTINCT FROM`, and
-`OR` branches bounded by such predicates. Positive uncorrelated membership
+`OR` branches bounded by such predicates. Key lookups can also use
+unbounded text casts on `__key`, case-sensitive `LIKE`
+patterns that decode to one byte-exact key, `IS TRUE` around a bounded
+predicate, and negated inequality or distinctness that proves equality.
+Positive uncorrelated membership
 subqueries can supply exact keys from cached rows or a small, read-only
 projection, including under `OR`. A decorrelated `EXISTS` with one byte-exact
 correlation to `__key` can use the keys of its bounded inner relation. The

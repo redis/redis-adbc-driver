@@ -1,0 +1,44 @@
+{
+  "area": "unmanaged exact key expressions",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_tag": {"n": 9002},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "text-cast-key",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE CAST(__key AS TEXT) = '{{schema}}:app:wide'"
+    },
+    {
+      "id": "unbounded-varchar-key-in",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key::VARCHAR IN ('{{schema}}:app:wide', '{{schema}}:app:excluded') ORDER BY n"
+    },
+    {
+      "id": "literal-like",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key LIKE '{{schema_escaped}}:app:wide' ESCAPE '!'"
+    },
+    {
+      "id": "literal-like-explicit-escape-under-or",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key LIKE '{{schema_escaped}}:app:wide!_tag' ESCAPE '!' OR __key = '{{schema}}:app:wide' ORDER BY n"
+    },
+    {
+      "id": "is-true-key-guard",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE (((__key = '{{schema}}:app:wide') OR __key IS NOT DISTINCT FROM '{{schema}}:app:excluded') IS TRUE) AND n > 0 ORDER BY n"
+    },
+    {
+      "id": "not-distinct-key",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE NOT (__key IS DISTINCT FROM '{{schema}}:app:wide') OR NOT (__key <> '{{schema}}:app:excluded') ORDER BY n"
+    }
+  ]
+}

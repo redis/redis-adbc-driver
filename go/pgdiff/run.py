@@ -218,7 +218,9 @@ def parameter_sql(sql, params, postgres):
 
 
 def render_sql(sql, schema, postgres):
-    return sql.replace("{{schema}}", schema).replace(
+    # Fixtures use ESCAPE '!' when matching a generated schema literally.
+    schema_like = schema.translate(str.maketrans({"!": "!!", "%": "!%", "_": "!_"}))
+    return sql.replace("{{schema_escaped}}", schema_like).replace("{{schema}}", schema).replace(
         "{{catalog}}", "postgres" if postgres else "redis"
     )
 

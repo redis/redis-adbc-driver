@@ -27,6 +27,19 @@ func TestFlexUnmanagedExplicitKeyPredicate(t *testing.T) {
 		{"array all", "__key = ALL(ARRAY['app:a'])", nil, false},
 		{"at limit", "__key = ANY(ARRAY[" + keys + "])", []string{"app:a"}, true},
 		{"over combined limit", "__key = ANY(ARRAY[" + keys + "]) OR __key = 'app:b'", nil, false},
+		{"unbounded key cast", "__key::VARCHAR::TEXT = 'app:a'", []string{"app:a"}, true},
+		{"truncating key cast", "__key::VARCHAR(5)::TEXT = 'app:a'", nil, false},
+		{"padded key cast", "__key::CHAR(5)::TEXT = 'app:a'", nil, false},
+		{"literal like", "__key LIKE 'app:é'", []string{"app:é"}, true},
+		{"escaped like", "__key LIKE 'app:a!_!%!!' ESCAPE '!'", []string{"app:a_%!"}, true},
+		{"wildcard like", "__key LIKE 'app:%'", nil, false},
+		{"folded like", "__key ILIKE 'app:a'", nil, false},
+		{"ambiguous rune like", "__key LIKE 'app:�'", nil, false},
+		{"dangling escape like", "__key LIKE 'app:!' ESCAPE '!'", nil, false},
+		{"invalid escape like", "__key LIKE 'app:a' ESCAPE '!!'", nil, false},
+		{"truth guard makes null false", "((__key = 'app:a'::TEXT OR __key = NULL) IS TRUE AND 10/n > 0) OR __key = 'app:b'", []string{"app:a", "app:b"}, true},
+		{"negated inequality", "NOT (__key <> 'app:a') OR NOT ('app:b' IS DISTINCT FROM __key)", []string{"app:a", "app:b"}, true},
+		{"negated equality stays open", "NOT (__key = 'app:a')", nil, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			parsed, err := ParseScript("SELECT n FROM app WHERE " + tt.where)
