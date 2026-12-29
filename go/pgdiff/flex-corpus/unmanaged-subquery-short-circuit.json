@@ -31,6 +31,11 @@
     "CREATE SEQUENCE subquery_all_null_seq START WITH 100",
     "CREATE SEQUENCE subquery_any_prior_seq START WITH 100",
     "CREATE SEQUENCE negated_membership_body_seq START WITH 100",
+    "CREATE SEQUENCE scalar_null_seq START WITH 100",
+    "CREATE SEQUENCE scalar_prior_seq START WITH 100",
+    "CREATE SEQUENCE scalar_body_seq START WITH 100",
+    "CREATE TABLE scalar_many (k TEXT)",
+    "INSERT INTO scalar_many VALUES ('{{schema}}:app:one'), ('{{schema}}:app:one')",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -211,6 +216,35 @@
     {
       "id": "empty-equality-all-subquery-matches-every-key",
       "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = ALL (SELECT k FROM wanted WHERE FALSE)"
+    },
+    {
+      "id": "null-scalar-keeps-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = (SELECT k FROM wanted) AND nextval('scalar_null_seq') > 0"},
+        {"sql": "SELECT nextval('scalar_null_seq')"}
+      ]
+    },
+    {
+      "id": "scalar-equality-keeps-earlier-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE nextval('scalar_prior_seq') > 0 AND __key IS NOT DISTINCT FROM (SELECT k FROM wanted)"},
+        {"sql": "SELECT nextval('scalar_prior_seq')"}
+      ]
+    },
+    {
+      "id": "volatile-scalar-stays-short-circuited",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR __key = (SELECT nextval('scalar_body_seq')::TEXT FROM wanted)"},
+        {"sql": "SELECT nextval('scalar_body_seq')"}
+      ]
+    },
+    {
+      "id": "scalar-cardinality-error",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = (SELECT k FROM scalar_many)"
+    },
+    {
+      "id": "scalar-cardinality-error-stays-short-circuited",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR __key = (SELECT k FROM scalar_many)"
     },
     {
       "id": "nullable-guard-still-evaluates-residual",
