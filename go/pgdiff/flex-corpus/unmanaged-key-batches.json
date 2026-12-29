@@ -1,0 +1,46 @@
+{
+  "area": "unmanaged key lists crossing request batches",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [
+        [
+          "n",
+          "NUMERIC"
+        ]
+      ],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4098,
+      "rows": {
+        "wide_first": {
+          "n": 9001,
+          "extra": {
+            "repeat": "x",
+            "count": 9437184
+          }
+        },
+        "wide_last": {
+          "n": 9002,
+          "extra": {
+            "repeat": "y",
+            "count": 9437184
+          }
+        },
+        "excluded": {
+          "n": -1
+        }
+      }
+    }
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-filter": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ({{predicate}}) AND n >= 9000 ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE ({{predicate}})"
+    },
+    "predicates": {
+      "in-list": "__key IN ('{{schema}}:app:wide_first', '{{schema}}:app:excluded', '{{schema}}:app:0', '{{schema}}:app:1', '{{schema}}:app:2', '{{schema}}:app:3', '{{schema}}:app:4', '{{schema}}:app:5', '{{schema}}:app:6', '{{schema}}:app:7', '{{schema}}:app:8', '{{schema}}:app:9', '{{schema}}:app:10', '{{schema}}:app:11', '{{schema}}:app:12', '{{schema}}:app:13', '{{schema}}:app:14', '{{schema}}:app:15', '{{schema}}:app:16', '{{schema}}:app:17', '{{schema}}:app:18', '{{schema}}:app:19', '{{schema}}:app:20', '{{schema}}:app:21', '{{schema}}:app:22', '{{schema}}:app:23', '{{schema}}:app:24', '{{schema}}:app:25', '{{schema}}:app:26', '{{schema}}:app:27', '{{schema}}:app:28', '{{schema}}:app:29', '{{schema}}:app:30', '{{schema}}:app:31', '{{schema}}:app:32', '{{schema}}:app:33', '{{schema}}:app:34', '{{schema}}:app:35', '{{schema}}:app:36', '{{schema}}:app:37', '{{schema}}:app:38', '{{schema}}:app:39', '{{schema}}:app:40', '{{schema}}:app:41', '{{schema}}:app:42', '{{schema}}:app:43', '{{schema}}:app:44', '{{schema}}:app:45', '{{schema}}:app:46', '{{schema}}:app:47', '{{schema}}:app:48', '{{schema}}:app:49', '{{schema}}:app:50', '{{schema}}:app:51', '{{schema}}:app:52', '{{schema}}:app:53', '{{schema}}:app:54', '{{schema}}:app:55', '{{schema}}:app:56', '{{schema}}:app:57', '{{schema}}:app:58', '{{schema}}:app:59', '{{schema}}:app:60', '{{schema}}:app:61', '{{schema}}:app:62', '{{schema}}:app:63', '{{schema}}:app:64', '{{schema}}:app:65', '{{schema}}:app:66', '{{schema}}:app:67', '{{schema}}:app:68', '{{schema}}:app:69', '{{schema}}:app:70', '{{schema}}:app:71', '{{schema}}:app:72', '{{schema}}:app:73', '{{schema}}:app:74', '{{schema}}:app:75', '{{schema}}:app:76', '{{schema}}:app:77', '{{schema}}:app:78', '{{schema}}:app:79', '{{schema}}:app:80', '{{schema}}:app:81', '{{schema}}:app:82', '{{schema}}:app:83', '{{schema}}:app:84', '{{schema}}:app:85', '{{schema}}:app:86', '{{schema}}:app:87', '{{schema}}:app:88', '{{schema}}:app:89', '{{schema}}:app:90', '{{schema}}:app:91', '{{schema}}:app:92', '{{schema}}:app:93', '{{schema}}:app:94', '{{schema}}:app:95', '{{schema}}:app:96', '{{schema}}:app:97', '{{schema}}:app:98', '{{schema}}:app:99', '{{schema}}:app:100', '{{schema}}:app:101', '{{schema}}:app:102', '{{schema}}:app:103', '{{schema}}:app:104', '{{schema}}:app:105', '{{schema}}:app:106', '{{schema}}:app:107', '{{schema}}:app:108', '{{schema}}:app:109', '{{schema}}:app:110', '{{schema}}:app:111', '{{schema}}:app:112', '{{schema}}:app:113', '{{schema}}:app:114', '{{schema}}:app:115', '{{schema}}:app:116', '{{schema}}:app:117', '{{schema}}:app:118', '{{schema}}:app:119', '{{schema}}:app:120', '{{schema}}:app:121', '{{schema}}:app:122', '{{schema}}:app:123', '{{schema}}:app:124', '{{schema}}:app:125', '{{schema}}:app:126', '{{schema}}:app:wide_last')",
+      "array-any": "__key = ANY(ARRAY['{{schema}}:app:wide_first', '{{schema}}:app:excluded', '{{schema}}:app:0', '{{schema}}:app:1', '{{schema}}:app:2', '{{schema}}:app:3', '{{schema}}:app:4', '{{schema}}:app:5', '{{schema}}:app:6', '{{schema}}:app:7', '{{schema}}:app:8', '{{schema}}:app:9', '{{schema}}:app:10', '{{schema}}:app:11', '{{schema}}:app:12', '{{schema}}:app:13', '{{schema}}:app:14', '{{schema}}:app:15', '{{schema}}:app:16', '{{schema}}:app:17', '{{schema}}:app:18', '{{schema}}:app:19', '{{schema}}:app:20', '{{schema}}:app:21', '{{schema}}:app:22', '{{schema}}:app:23', '{{schema}}:app:24', '{{schema}}:app:25', '{{schema}}:app:26', '{{schema}}:app:27', '{{schema}}:app:28', '{{schema}}:app:29', '{{schema}}:app:30', '{{schema}}:app:31', '{{schema}}:app:32', '{{schema}}:app:33', '{{schema}}:app:34', '{{schema}}:app:35', '{{schema}}:app:36', '{{schema}}:app:37', '{{schema}}:app:38', '{{schema}}:app:39', '{{schema}}:app:40', '{{schema}}:app:41', '{{schema}}:app:42', '{{schema}}:app:43', '{{schema}}:app:44', '{{schema}}:app:45', '{{schema}}:app:46', '{{schema}}:app:47', '{{schema}}:app:48', '{{schema}}:app:49', '{{schema}}:app:50', '{{schema}}:app:51', '{{schema}}:app:52', '{{schema}}:app:53', '{{schema}}:app:54', '{{schema}}:app:55', '{{schema}}:app:56', '{{schema}}:app:57', '{{schema}}:app:58', '{{schema}}:app:59', '{{schema}}:app:60', '{{schema}}:app:61', '{{schema}}:app:62', '{{schema}}:app:63', '{{schema}}:app:64', '{{schema}}:app:65', '{{schema}}:app:66', '{{schema}}:app:67', '{{schema}}:app:68', '{{schema}}:app:69', '{{schema}}:app:70', '{{schema}}:app:71', '{{schema}}:app:72', '{{schema}}:app:73', '{{schema}}:app:74', '{{schema}}:app:75', '{{schema}}:app:76', '{{schema}}:app:77', '{{schema}}:app:78', '{{schema}}:app:79', '{{schema}}:app:80', '{{schema}}:app:81', '{{schema}}:app:82', '{{schema}}:app:83', '{{schema}}:app:84', '{{schema}}:app:85', '{{schema}}:app:86', '{{schema}}:app:87', '{{schema}}:app:88', '{{schema}}:app:89', '{{schema}}:app:90', '{{schema}}:app:91', '{{schema}}:app:92', '{{schema}}:app:93', '{{schema}}:app:94', '{{schema}}:app:95', '{{schema}}:app:96', '{{schema}}:app:97', '{{schema}}:app:98', '{{schema}}:app:99', '{{schema}}:app:100', '{{schema}}:app:101', '{{schema}}:app:102', '{{schema}}:app:103', '{{schema}}:app:104', '{{schema}}:app:105', '{{schema}}:app:106', '{{schema}}:app:107', '{{schema}}:app:108', '{{schema}}:app:109', '{{schema}}:app:110', '{{schema}}:app:111', '{{schema}}:app:112', '{{schema}}:app:113', '{{schema}}:app:114', '{{schema}}:app:115', '{{schema}}:app:116', '{{schema}}:app:117', '{{schema}}:app:118', '{{schema}}:app:119', '{{schema}}:app:120', '{{schema}}:app:121', '{{schema}}:app:122', '{{schema}}:app:123', '{{schema}}:app:124', '{{schema}}:app:125', '{{schema}}:app:126', '{{schema}}:app:wide_last']::TEXT[])"
+    }
+  }
+}

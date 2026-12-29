@@ -26,6 +26,7 @@ type flexInkeysHook struct {
 	failExec error
 	typed    []string
 	checked  [][]any // UPDATE size check arguments
+	batches  []int
 }
 
 func (*flexInkeysHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
@@ -52,6 +53,7 @@ func (h *flexInkeysHook) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
 
 func (h *flexInkeysHook) ProcessPipelineHook(goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
 	return func(_ context.Context, cmds []goredis.Cmder) error {
+		h.batches = append(h.batches, len(cmds))
 		var first error
 		for _, cmder := range cmds {
 			var cmd *goredis.Cmd
@@ -100,6 +102,37 @@ func (h *flexInkeysHook) ProcessPipelineHook(goredis.ProcessPipelineHook) goredi
 			cmd.SetVal(reply)
 		}
 		return firstError(first, h.failExec)
+	}
+}
+
+func TestFlexInkeysExplicitBatchesShareProof(t *testing.T) {
+	keys := make([]string, flexUnmanagedBatchRows+2)
+	inkeys := make(map[string]int64, len(keys))
+	types := make(map[string]any, len(keys))
+	for i := range keys {
+		key := fmt.Sprintf("app:%d", i)
+		keys[i] = key
+		inkeys[key] = 0
+		types[key] = "hash"
+	}
+	// The last HASH exists but the application index excludes it.
+	want := keys[:len(keys)-1]
+	s, hook := flexInkeysStore(t, true, inkeys, types)
+	hook.count = flexInkeysProofLimit
+	reply := []any{hook.count}
+	for _, key := range want {
+		reply = append(reply, key)
+	}
+	for len(reply) <= int(hook.count) {
+		reply = append(reply, fmt.Sprintf("app:filler:%d", len(reply)))
+	}
+	hook.proof = reply
+	got, err := s.flexUnmanagedMembers(t.Context(), flexInkeysMeta, keys, true)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("got %d members, want %d: %v", len(got), len(want), err)
+	}
+	if hook.proofs != 1 || !slices.Equal(hook.batches, []int{flexUnmanagedBatchRows, 2, flexUnmanagedBatchRows, 2}) {
+		t.Fatalf("got %d proofs and pipeline sizes %v", hook.proofs, hook.batches)
 	}
 }
 

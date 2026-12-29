@@ -65,6 +65,7 @@ type flexUnmanagedScan struct {
 	pending        []string
 	seen           map[string]bool
 	direct, closed bool
+	membersReady   bool
 }
 
 func (d *flexUnmanagedScan) close() {
@@ -76,6 +77,7 @@ func (d *flexUnmanagedScan) close() {
 
 const flexUnmanagedBatchRows = 128
 const flexUnmanagedBatchBytes = 1 << 20
+const flexUnmanagedKeyTerms = 4 * flexUnmanagedBatchRows
 
 func unmanagedExactKeyType(t ColType) bool {
 	// SQL equality can ignore CHAR padding or normalize typed aliases.
@@ -124,7 +126,7 @@ func flexKeyConstant(expr Expr) bool {
 	case *Binary:
 		return x.Op == "||" && flexKeyConstant(x.L) && flexKeyConstant(x.R)
 	case *Func:
-		if x.Name != "__ARRAY" || len(x.Args) > flexUnmanagedBatchRows {
+		if x.Name != "__ARRAY" || len(x.Args) > flexUnmanagedKeyTerms {
 			return false
 		}
 		for _, arg := range x.Args {
@@ -229,7 +231,7 @@ type flexUnmanagedKeySet struct {
 // which case a leading AND operand cannot safely short-circuit its right side.
 func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok bool) {
 	set.nodes++
-	if set.nodes >= 3*flexUnmanagedBatchRows {
+	if set.nodes >= 3*flexUnmanagedKeyTerms {
 		return false, false
 	}
 	var values []Value
@@ -318,7 +320,7 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	default:
 		return false, false
 	}
-	if len(values) > flexUnmanagedBatchRows-len(set.values) {
+	if len(values) > flexUnmanagedKeyTerms-len(set.values) {
 		return false, false
 	}
 	for _, v := range values {
@@ -453,7 +455,7 @@ func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan
 	return true
 }
 
-// Read one bounded batch of byte-exact keys for an explicit key predicate.
+// Find the bounded set of byte-exact keys for an explicit key predicate.
 // The application index still proves membership and the full SQL predicate
 // still runs on fetched rows.
 func flexExplicitUnmanagedKeys(meta *tableMeta, env *evalEnv, expr Expr) ([]string, bool) {
@@ -496,10 +498,21 @@ func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []agg
 	if err := d.checkIndex(ctx); err != nil {
 		return nil, nil, err
 	}
-	for len(d.pending) == 0 {
-		if d.direct {
+	if d.direct {
+		if len(d.pending) == 0 {
 			return nil, nil, io.EOF
 		}
+		if !d.membersReady {
+			// Prove all explicit candidates before emitting any page. A single
+			// complete index reply can resolve misses from every request batch.
+			d.pending, err = d.store.flexUnmanagedMembers(ctx, d.meta, d.pending, true)
+			if err != nil {
+				return nil, nil, err
+			}
+			d.membersReady = true
+		}
+	}
+	for !d.direct && len(d.pending) == 0 {
 		if d.scan == nil {
 			if d.prefix >= len(d.meta.UnmanagedPrefixes) {
 				return nil, nil, io.EOF
@@ -558,23 +571,18 @@ func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []agg
 	}
 	// Bound both command count and request bytes. Redis SCAN COUNT is a hint;
 	// consume a potentially larger scan reply in small membership/fetch batches.
-	end, bytes := 0, 0
-	for end < len(d.pending) && end < flexUnmanagedBatchRows {
-		size := len(d.pending[end]) + len(d.meta.index()) + 128
-		if size > 64<<20 {
-			return nil, nil, errorf(adbc.StatusInvalidData, "unmanaged source key exceeds 64 MiB request limit")
-		}
-		if end > 0 && bytes+size > flexUnmanagedBatchBytes {
-			break
-		}
-		bytes += size
-		end++
-	}
-	keys, err = d.store.flexUnmanagedMembers(ctx, d.meta, d.pending[:end], d.direct && end == len(d.pending))
+	end, err := flexUnmanagedBatchLen(d.meta.index(), d.pending)
 	if err != nil {
 		return nil, nil, err
 	}
+	keys = d.pending[:end]
 	d.pending = d.pending[end:]
+	if !d.direct {
+		keys, err = d.store.flexUnmanagedMembers(ctx, d.meta, keys, false)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	if d.partition != nil {
 		rows, err = d.store.fetchUnmanagedPartitionRows(ctx, keys)
 	} else if d.pointRead != nil {
@@ -609,6 +617,22 @@ func (d *flexUnmanagedScan) checkIndex(ctx context.Context) error {
 	return nil
 }
 
+func flexUnmanagedBatchLen(index string, keys []string) (int, error) {
+	end, bytes := 0, 0
+	for end < len(keys) && end < flexUnmanagedBatchRows {
+		size := len(keys[end]) + len(index) + 128
+		if size > 64<<20 {
+			return 0, errorf(adbc.StatusInvalidData, "unmanaged source key exceeds 64 MiB request limit")
+		}
+		if end > 0 && bytes+size > flexUnmanagedBatchBytes {
+			break
+		}
+		bytes += size
+		end++
+	}
+	return end, nil
+}
+
 func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys []string, explicitKeys bool) ([]string, error) {
 	if len(keys) == 0 {
 		return nil, nil
@@ -617,43 +641,19 @@ func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys 
 	if err != nil {
 		return nil, err
 	}
-	client, ok := node.c.(interface{ Pipeline() goredis.Pipeliner })
-	if !ok {
-		return nil, errorf(adbc.StatusIO, "unmanaged membership requires a pipeline-capable Search client")
-	}
-	pipe := client.Pipeline()
-	commands := make([]*goredis.Cmd, len(keys))
-	for i, key := range keys {
-		if !unmanagedSourceKey(key) {
-			return nil, errorf(adbc.StatusInvalidArgument, "unmanaged row overlaps driver storage")
-		}
-		commands[i] = goredis.NewCmd(ctx, "FT.SEARCH", meta.index(), "*", "INKEYS", 1, key, "LIMIT", 0, 0, "TIMEOUT", 0, "DIALECT", 2)
-		_ = pipe.Process(ctx, onceCmd{commands[i]})
-	}
-	if _, err := pipe.Exec(ctx); err != nil {
-		return nil, wrapRedis(err, "Flex unmanaged membership check failed")
-	}
 	var members, misses []string
-	for i, command := range commands {
-		reply, err := command.Result()
-		if err != nil {
-			return nil, wrapRedis(err, "Flex unmanaged membership check failed")
-		}
-		if snapshotReplyWarning(reply) {
-			return nil, errorf(adbc.StatusIO, "Flex unmanaged membership returned a partial-result warning")
-		}
-		n, err := parseSearchCount(reply)
+	for len(keys) > 0 {
+		end, err := flexUnmanagedBatchLen(meta.index(), keys)
 		if err != nil {
 			return nil, err
 		}
-		switch n {
-		case 0:
-			misses = append(misses, keys[i])
-		case 1:
-			members = append(members, keys[i])
-		default:
-			return nil, errorf(adbc.StatusIO, "invalid Flex unmanaged singleton membership count")
+		matched, unmatched, err := flexUnmanagedInkeys(ctx, node, meta.index(), keys[:end])
+		if err != nil {
+			return nil, err
 		}
+		members = append(members, matched...)
+		misses = append(misses, unmatched...)
+		keys = keys[end:]
 	}
 	// Unmanaged partitions also use this check in RAM mode, where a zero
 	// INKEYS count is sufficient.
@@ -661,4 +661,45 @@ func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys 
 		return members, nil
 	}
 	return s.resolveFlexInkeysMisses(ctx, node, meta.index(), members, misses, explicitKeys)
+}
+
+func flexUnmanagedInkeys(ctx context.Context, node searchConn, index string, keys []string) (members, misses []string, err error) {
+	client, ok := node.c.(interface{ Pipeline() goredis.Pipeliner })
+	if !ok {
+		return nil, nil, errorf(adbc.StatusIO, "unmanaged membership requires a pipeline-capable Search client")
+	}
+	pipe := client.Pipeline()
+	commands := make([]*goredis.Cmd, len(keys))
+	for i, key := range keys {
+		if !unmanagedSourceKey(key) {
+			return nil, nil, errorf(adbc.StatusInvalidArgument, "unmanaged row overlaps driver storage")
+		}
+		commands[i] = goredis.NewCmd(ctx, "FT.SEARCH", index, "*", "INKEYS", 1, key, "LIMIT", 0, 0, "TIMEOUT", 0, "DIALECT", 2)
+		_ = pipe.Process(ctx, onceCmd{commands[i]})
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil, nil, wrapRedis(err, "Flex unmanaged membership check failed")
+	}
+	for i, command := range commands {
+		reply, err := command.Result()
+		if err != nil {
+			return nil, nil, wrapRedis(err, "Flex unmanaged membership check failed")
+		}
+		if snapshotReplyWarning(reply) {
+			return nil, nil, errorf(adbc.StatusIO, "Flex unmanaged membership returned a partial-result warning")
+		}
+		n, err := parseSearchCount(reply)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch n {
+		case 0:
+			misses = append(misses, keys[i])
+		case 1:
+			members = append(members, keys[i])
+		default:
+			return nil, nil, errorf(adbc.StatusIO, "invalid Flex unmanaged singleton membership count")
+		}
+	}
+	return members, misses, nil
 }

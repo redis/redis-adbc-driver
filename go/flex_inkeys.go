@@ -24,48 +24,23 @@ func flexHashBytes(fields, bytes int) int { return 32 + 24*fields + bytes }
 // even if the server reports its total as the page size.
 const flexInkeysProofLimit = 4096
 
-// A bounded explicit key batch may read a larger proof once. Source scans
+// A bounded explicit key set may read a larger proof once. Source scans
 // retain the smaller bound because each scan page can require its own proof.
 const flexInkeysPointProofLimit = 16384
 
 func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string, explicitKeys bool) ([]string, error) {
-	if err := cancelled(ctx); err != nil {
-		return nil, err
-	}
-	pipe := s.redis(ctx).Pipeline()
-	types := make([]*goredis.Cmd, len(misses))
-	for i, key := range misses {
-		cmd := goredis.NewCmd(ctx, "TYPE", key)
-		cmd.SetFirstKeyPos(1)
-		if err := pipe.Process(ctx, onceCmd{cmd}); err != nil {
-			return nil, wrapRedis(err, "Flex INKEYS source type check failed")
-		}
-		types[i] = cmd
-	}
-	_, execErr := pipe.Exec(ctx)
-	accounted := execErr == nil
 	var unresolved []string
-	for i, cmd := range types {
-		kind, err := cmd.Text()
-		if nativeCommandPermission(err, "type") {
-			// TYPE only avoids the match-all proof for keys that cannot be
-			// rows. Search still proves membership and HASH reads apply ACLs.
-			accounted = accounted || sameNativeRedisError(execErr, err)
-			unresolved = append(unresolved, misses[i])
-			continue
-		}
+	for len(misses) > 0 {
+		end, err := flexUnmanagedBatchLen(index, misses)
 		if err != nil {
-			return nil, wrapRedis(err, "Flex INKEYS source type check failed")
+			return nil, err
 		}
-		if kind == "" {
-			return nil, errorf(adbc.StatusIO, "empty Flex INKEYS source type reply")
+		possible, err := s.flexInkeysPossibleHashes(ctx, misses[:end])
+		if err != nil {
+			return nil, err
 		}
-		if kind == "hash" {
-			unresolved = append(unresolved, misses[i])
-		}
-	}
-	if !accounted {
-		return nil, wrapRedis(execErr, "Flex INKEYS source type check failed")
+		unresolved = append(unresolved, possible...)
+		misses = misses[end:]
 	}
 	if len(unresolved) == 0 {
 		return members, nil
@@ -115,6 +90,48 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 		}
 	}
 	return members, nil
+}
+
+func (s *store) flexInkeysPossibleHashes(ctx context.Context, misses []string) ([]string, error) {
+	if err := cancelled(ctx); err != nil {
+		return nil, err
+	}
+	pipe := s.redis(ctx).Pipeline()
+	types := make([]*goredis.Cmd, len(misses))
+	for i, key := range misses {
+		cmd := goredis.NewCmd(ctx, "TYPE", key)
+		cmd.SetFirstKeyPos(1)
+		if err := pipe.Process(ctx, onceCmd{cmd}); err != nil {
+			return nil, wrapRedis(err, "Flex INKEYS source type check failed")
+		}
+		types[i] = cmd
+	}
+	_, execErr := pipe.Exec(ctx)
+	accounted := execErr == nil
+	var possible []string
+	for i, cmd := range types {
+		kind, err := cmd.Text()
+		if nativeCommandPermission(err, "type") {
+			// TYPE only skips the match-all proof for keys that cannot be
+			// rows. Search still proves membership and HASH reads apply ACLs.
+			accounted = accounted || sameNativeRedisError(execErr, err)
+			possible = append(possible, misses[i])
+			continue
+		}
+		if err != nil {
+			return nil, wrapRedis(err, "Flex INKEYS source type check failed")
+		}
+		if kind == "" {
+			return nil, errorf(adbc.StatusIO, "empty Flex INKEYS source type reply")
+		}
+		if kind == "hash" {
+			possible = append(possible, misses[i])
+		}
+	}
+	if !accounted {
+		return nil, wrapRedis(execErr, "Flex INKEYS source type check failed")
+	}
+	return possible, nil
 }
 
 // flexKeyRowSizeLua refuses a keyRowUpdateLua change (same KEYS and ARGV, with
