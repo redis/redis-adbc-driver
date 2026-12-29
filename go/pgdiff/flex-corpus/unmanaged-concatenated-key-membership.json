@@ -1,0 +1,48 @@
+{
+  "area": "unmanaged exact key proofs from concatenated-key SQL membership",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "setup": [
+    "CREATE TABLE decorated (n BIGINT, k VARCHAR(128))",
+    "INSERT INTO decorated VALUES (9001, 'doc:{{schema}}:app:wide_first#'), (9002, 'doc:{{schema}}:app:wide_last#'), (-1, 'doc:{{schema}}:app:excluded#'), (99, 'wrong'), (NULL, NULL)",
+    "CREATE TABLE decorated_one (k VARCHAR(128))",
+    "INSERT INTO decorated_one VALUES ('doc:{{schema}}:app:wide_first#'), ('doc:{{schema}}:app:wide_first#')"
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "array-any": "('doc:' || __key || '#') = ANY(ARRAY['doc:{{schema}}:app:wide_first#', 'bad', 'doc:{{schema}}:app:wide_last#', NULL]::TEXT[])",
+      "array-all": "('doc:' || __key || '#') = ALL(ARRAY['doc:{{schema}}:app:wide_last#', 'doc:{{schema}}:app:wide_last#'])",
+      "array-all-mismatched": "('doc:' || __key || '#') = ALL(ARRAY['doc:{{schema}}:app:wide_first#', NULL, 'bad']::TEXT[])",
+      "array-negated-any": "NOT (('doc:' || __key || '#') <> ANY(ARRAY['doc:{{schema}}:app:wide_first#']))",
+      "array-negated-all": "NOT (('doc:' || __key || '#') <> ALL(ARRAY['doc:{{schema}}:app:wide_first#', 'bad', 'doc:{{schema}}:app:excluded#', NULL]::TEXT[]))",
+      "array-is-false": "(('doc:' || __key || '#') <> ALL(ARRAY['doc:{{schema}}:app:wide_last#', NULL]::TEXT[])) IS FALSE",
+      "subquery-in": "('doc:' || __key || '#') IN (SELECT k FROM decorated)",
+      "subquery-any": "(__key || '#') = ANY(VALUES ('{{schema}}:app:wide_last#'), ('{{schema}}:app:excluded#'))",
+      "subquery-all": "('doc:' || __key || '#') = ALL(SELECT k FROM decorated_one)",
+      "subquery-not-in-is-false": "(('doc:' || __key || '#') NOT IN (SELECT k FROM decorated)) IS FALSE",
+      "subquery-negated-any": "NOT (('doc:' || __key || '#') <> ANY(SELECT k FROM decorated_one))",
+      "tuple-in": "(n, 'doc:' || __key || '#') IN (SELECT n, k FROM decorated WHERE k IS NOT NULL)",
+      "tuple-not-in-is-false": "(('doc:' || __key || '#', n) NOT IN (SELECT k, n FROM decorated WHERE k IS NOT NULL)) IS FALSE",
+      "exact-like": "('doc:' || __key || '#') LIKE 'doc:{{schema_escaped}}:app:wide!_first#' ESCAPE '!'",
+      "exact-like-mismatched": "('doc:' || __key || '#') LIKE 'bad:{{schema_escaped}}:app:wide!_first#' ESCAPE '!'",
+      "mixed-union": "(('doc:' || __key || '#') IN (SELECT k FROM decorated_one) AND n > 0) OR (__key || '#') LIKE '{{schema_escaped}}:app:wide!_last#' ESCAPE '!'"
+    }
+  }
+}

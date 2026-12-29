@@ -411,7 +411,9 @@ patterns that decode to one byte-exact key, `IS TRUE` around a bounded
 predicate, and negated inequality or distinctness that proves equality.
 Equality and null-safe equality can also recover an exact key from a
 text `||` expression with fixed, non-NULL text before or after `__key`.
-The driver checks the original comparison after verifying membership.
+This also applies to exact `LIKE` patterns and bounded array and
+subquery membership, including within a row operand. The driver
+checks the original predicate after verifying membership.
 The same proof can extend through double negation, Boolean equality or
 distinctness against literal `TRUE` or `FALSE`, and `IS FALSE`, `IS NOT TRUE`, or
 `IS NOT FALSE` tests. When a test accepts NULL, the proof must account
