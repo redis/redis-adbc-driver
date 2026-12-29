@@ -167,6 +167,52 @@ func TestFlexUnmanagedCachedMembershipKeys(t *testing.T) {
 	}
 }
 
+func TestFlexUnmanagedQuantifiedSubqueryKeys(t *testing.T) {
+	a, b, null := stringValue("app:a"), stringValue("app:b"), nullValue(typeString)
+	meta := &tableMeta{UnmanagedForeign: true, UnmanagedPrefixes: []string{"app:"}}
+	for _, tt := range []struct {
+		name, where string
+		rows        [][]Value
+		keys        []string
+		ok          bool
+	}{
+		{"negated NOT IN", "NOT (__key NOT IN (SELECT k FROM wanted))", [][]Value{{a}, {null}, {b}}, []string{"app:a", "app:b"}, true},
+		{"NOT IN is false", "(__key NOT IN (SELECT k FROM wanted)) IS FALSE", [][]Value{{a}, {null}, {b}}, []string{"app:a", "app:b"}, true},
+		{"negated inequality ANY", "NOT (__key <> ANY (SELECT k FROM wanted))", [][]Value{{a}, {a}, {null}}, []string{"app:a"}, true},
+		{"equality ALL", "__key = ALL (SELECT k FROM wanted)", [][]Value{{a}, {b}}, []string{"app:a"}, true},
+		{"equality ALL null only", "__key = ALL (SELECT k FROM wanted)", [][]Value{{null}}, nil, true},
+		{"equality ALL empty", "__key = ALL (SELECT k FROM wanted)", nil, nil, false},
+		{"equality ALL non-string", "__key = ALL (SELECT k FROM wanted)", [][]Value{{a}, {intValue(typeInt32, 1)}}, nil, false},
+		{"negated equality ANY is open", "NOT (__key = ANY (SELECT k FROM wanted))", [][]Value{{a}}, nil, false},
+		{"row ALL stays on the ordinary path", "(n, __key) = ALL (SELECT n, k FROM wanted)", [][]Value{{intValue(typeInt32, 1), a}}, nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := ParseScript("SELECT n FROM app WHERE " + tt.where)
+			if err != nil {
+				t.Fatal(err)
+			}
+			predicate := parsed[0].Stmt.(*SelectStmt).Where
+			var sq *Subquery
+			walkExpr(predicate, func(expr Expr) {
+				if s, ok := expr.(*Subquery); ok {
+					sq = s
+				}
+			})
+			if sq == nil {
+				t.Fatal("missing subquery in predicate")
+			}
+			e := &executor{}
+			e.ensureCache()
+			e.cache.sub[sq] = tt.rows
+			env := &evalEnv{ctx: t.Context(), exec: e}
+			keys, ok := flexExplicitUnmanagedKeys(meta, env, predicate)
+			if ok != tt.ok || !slices.Equal(keys, tt.keys) {
+				t.Fatalf("explicit plan = (%v, %t), want (%v, %t)", keys, ok, tt.keys, tt.ok)
+			}
+		})
+	}
+}
+
 func TestFlexUnmanagedCachedRowMembershipKeys(t *testing.T) {
 	parsed, err := ParseScript("SELECT n FROM app WHERE (n, __key::TEXT) IN (SELECT expected, k FROM wanted)")
 	if err != nil {

@@ -1,0 +1,44 @@
+{
+  "area": "unmanaged exact key proofs from negated and quantified SQL subqueries",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "setup": [
+    "CREATE TABLE wanted (k TEXT)",
+    "INSERT INTO wanted VALUES ('{{schema}}:app:wide_first'), ('{{schema}}:app:wide_last'), ('{{schema}}:app:wide_first'), ('{{schema}}:app:excluded'), (NULL)",
+    "CREATE TABLE one_key (k VARCHAR(128))",
+    "INSERT INTO one_key VALUES ('{{schema}}:app:wide_first'), ('{{schema}}:app:wide_first'), (NULL)",
+    "CREATE TABLE wanted_pairs (n BIGINT, k VARCHAR(128))",
+    "INSERT INTO wanted_pairs VALUES (9001, '{{schema}}:app:wide_first'), (9002, '{{schema}}:app:wide_last'), (-1, '{{schema}}:app:excluded')"
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "negated-not-in": "NOT (__key NOT IN (SELECT k FROM wanted))",
+      "not-in-is-false": "(__key NOT IN (VALUES ('{{schema}}:app:wide_first'), ('{{schema}}:app:excluded'), (NULL))) IS FALSE",
+      "negated-inequality-all": "NOT (__key <> ALL(SELECT k FROM wanted))",
+      "negated-inequality-any": "NOT (__key <> ANY(SELECT k FROM one_key WHERE k IS NOT NULL))",
+      "negated-inequality-some": "NOT (__key <> SOME(SELECT k FROM one_key WHERE k IS NOT NULL)) OR __key = '{{schema}}:app:wide_last'",
+      "equality-all": "__key::TEXT = ALL(SELECT k FROM one_key WHERE k IS NOT NULL) AND n = 9001",
+      "equality-all-null-under-or": "(__key = ALL(SELECT k FROM one_key)) OR __key = '{{schema}}:app:wide_last'",
+      "equality-all-conflicting": "__key = ALL(SELECT k FROM wanted WHERE k IS NOT NULL)",
+      "row-not-in-is-false": "((n, __key) NOT IN (SELECT n, k FROM wanted_pairs)) IS FALSE",
+      "not-in-is-not-true": "(__key NOT IN (SELECT k FROM wanted WHERE k IS NOT NULL)) IS NOT TRUE"
+    }
+  }
+}
