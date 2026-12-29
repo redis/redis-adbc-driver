@@ -55,8 +55,10 @@ Add JSON cases under [flex-corpus/](flex-corpus/). Each file gets an isolated
 schema and paired connections. Use `{{schema}}` for SQL identifiers and native
 fixture key prefixes. Setup statements run before the cases, and multi-step cases
 can pair a mutation with its readback. Use `"update": true` to compare affected
-row counts, `"params"` for positional `$n` bindings, and `"live": true` to run
-in live mode. The unmanaged corpus demonstrates seeding HASHes and a filtered
+row counts and `"params"` for positional `$n` bindings. To exercise live tables,
+set `"live": true` and qualify them with `redis_live`. The generated fixture
+schema itself is managed. In cleanup, delete live fixture rows before dropping
+their tables. The unmanaged corpus demonstrates seeding HASHes and a filtered
 Search index without going through the driver.
 
 Comparison includes Arrow field names, types and nullability, row values and

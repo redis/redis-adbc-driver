@@ -36,6 +36,14 @@ from run import (
 )
 
 
+# MOD-22441 is a direct server argument-admission error, even when an older
+# driver reports IO without SQLSTATE. Keep it in the SQL result so the next
+# step can check whether the rejected mutation changed the row.
+LUA_ARGUMENT_REFUSAL = re.compile(
+    r": ERR Error running script adbc_[a-f0-9]+_[a-f0-9]+: keys and arguments would exceed Lua memory limit$"
+)
+
+
 def execute(conn, sql, params=None, *, update=False):
     """Capture Redis-native ADBC outcomes without PostgreSQL coercion policies."""
     validate_sql(sql)
@@ -63,9 +71,10 @@ def execute(conn, sql, params=None, *, update=False):
             state = state.decode()
         state = state or None
         status = exc.status_code
+        unexplained_io = status == adm.AdbcStatusCode.IO and not state and not LUA_ARGUMENT_REFUSAL.search(str(exc))
         if status in (adm.AdbcStatusCode.TIMEOUT, adm.AdbcStatusCode.CANCELLED) or (
             state and state.startswith("08")
-        ) or (status == adm.AdbcStatusCode.IO and not state):
+        ) or unexplained_io:
             raise RuntimeError(f"ADBC infrastructure error: {exc}") from exc
         return {"sqlstate": state, "adbc_status": status.name, "message": str(exc)}
 

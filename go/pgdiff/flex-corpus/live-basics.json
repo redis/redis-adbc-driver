@@ -1,5 +1,5 @@
 {
-  "area": "live table DDL and DML",
+  "area": "managed DDL and DML with live tables enabled",
   "live": true,
   "setup": [
     "CREATE TABLE sample (id BIGINT PRIMARY KEY, label VARCHAR, n BIGINT)",

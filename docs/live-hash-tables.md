@@ -222,6 +222,7 @@ key pattern (for example `~app:users:*`) and the commands each operation needs:
 | `redis-adbc live resume` | the same as the operation it resumes, including a key pattern covering the prefix |
 | Arrow `replace` | the source key pattern, `+scan`, `+dump` and `+pexpiretime` |
 | `CREATE SCHEMA`, `ALTER SCHEMA … RENAME` and `DROP SCHEMA … CASCADE` of a [live schema](#live-schemas-and-sql-ddl) | nothing beyond the writer profile; tables inside it follow the rows above |
+| Flex wide mixed UPDATE or MERGE after a native Lua argument refusal | `+pexpiretime +persist +rename` for the same-slot scratch HASH publication |
 
 - Without the key pattern, Search refuses the live index, and every statement
   on the table fails with `live table index is unavailable: NOPERM`.
