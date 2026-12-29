@@ -50,7 +50,7 @@ func (s *store) prepareSnapshotAppendIndex(ctx context.Context, meta *tableMeta,
 	if count != 0 {
 		return errorf(adbc.StatusInvalidState, "early append index requires an empty private directory")
 	}
-	if err := s.searchDo(ctx, meta.index(), indexCreateArgs(meta)...).Err(); err != nil {
+	if err := s.createPrivateSnapshotIndex(ctx, meta); err != nil {
 		return s.indexCreateError(ctx, transportContextError(ctx, err), "failed to create empty append index; operation was not replayed")
 	}
 	scope.mu.Lock()

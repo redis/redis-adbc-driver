@@ -39,7 +39,7 @@ func (s *liveCollectionScan) validate(ctx context.Context) error {
 	if err := s.store.checkLiveIdentity(ctx, s.meta); err != nil {
 		return err
 	}
-	return s.store.validateLiveIndex(ctx, s.meta)
+	return s.store.validateLiveSourceIndex(ctx, s.meta)
 }
 
 func (s *liveCollectionScan) next(ctx context.Context) (keys []string, rows []aggRow, err error) {

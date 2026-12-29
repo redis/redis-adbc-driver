@@ -13,6 +13,34 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 )
 
+func TestSQLLiveTagUTF8Boundary(t *testing.T) {
+	f := newHashFixture(t, "it:live-tag-utf8:")
+	h := f.h
+	if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringLiveTables, "true"); err != nil {
+		t.Fatal(err)
+	}
+	const table = "redis_live.it_live_tag_utf8"
+	h.exec("CREATE TABLE " + table + " (id BIGINT, label VARCHAR) WITH (prefix = " + tagQuote(f.prefix) + ")")
+	t.Cleanup(func() { h.exec("DROP TABLE " + table) })
+	value := strings.Repeat("w", maxTagBytes-1) + "é"
+	key := f.prefix + "boundary"
+	h.exec("INSERT INTO " + table + " (__key, id, label) VALUES (" + tagQuote(key) + ", 1, " + tagQuote(value) + ")")
+	h.expectRows("SELECT id FROM "+table+" WHERE label = "+tagQuote(value), "1")
+	h.expectRows("SELECT label FROM "+table+" WHERE __key = "+tagQuote(key), value)
+	h.expectRows("SELECT count(*) FROM "+table, "1")
+	parts := planLiveHashPartitions(t, f, "SELECT CAST(__key AS BYTEA), id, label FROM "+table+" WHERE label = "+tagQuote(value), 1, "")
+	rows, err := readLiveHashPart(h.ctx, liveHashWorker(t, f), parts.PartitionIDs[0])
+	if err != nil || !slices.Equal(rows, []string{key + "|1|" + value}) {
+		t.Fatalf("partition rows %q, err %v", rows, err)
+	}
+
+	// An unrelated indexing failure must still surface even if a TAG fails
+	// most recently.
+	f.hset(f.prefix+"bad-number", "id", "invalid")
+	f.hset(f.prefix+"another-tag", "id", "2", "label", value)
+	h.expectError("SELECT id FROM "+table, "indexing failures")
+}
+
 // Live HASH tables run in Flex mode (Flex v2 with Search on disk). Their
 // driver-owned index is plain: Search on Flex refuses SORTABLE and
 // PAYLOAD_FIELD, and Flex-mode TAGs omit INDEXEMPTY. Reads keep every row when

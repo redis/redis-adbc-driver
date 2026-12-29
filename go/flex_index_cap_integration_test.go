@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -147,4 +148,64 @@ func TestFlexIndexCap(t *testing.T) {
 	c.exec("INSERT INTO it_flex_cap_new VALUES (7)")
 	c.expectRows("SELECT id FROM it_flex_cap_new", "7")
 	c.exec("DROP TABLE it_flex_cap_new")
+}
+
+func TestSQLCreateTableWithRetiredIndex(t *testing.T) {
+	flex := os.Getenv("REDIS_SNAPSHOT_FLEX") == "true"
+	h, raw, _ := newSnapshotHarnessOptions(t, false, false, map[string]string{OptionStringFlex: strconv.FormatBool(flex)})
+	stmt, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := stmt.(*statementImpl).conn.store
+	_ = stmt.Close(h.ctx)
+	// Keep ordinary maintenance idle, as when its worker is already busy.
+	done := make(chan struct{})
+	s.mu.Lock()
+	s.compactor = &snapshotCompactor{done: done, cancel: func() { close(done) }}
+	s.mu.Unlock()
+	h.exec("CREATE TABLE it_cap_retired (id BIGINT)")
+	h.exec("CREATE TABLE it_cap_kept (id BIGINT)")
+	h.exec("INSERT INTO it_cap_kept VALUES (11)")
+	// Leave only the table we're about to drop as a possible source of space.
+	if _, err := SweepReleased(h.ctx, map[string]string{
+		adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: strconv.FormatBool(flex),
+	}, SweepOptions{Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	var release func()
+	if flex {
+		_, pin, err := s.acquireSnapshot(h.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release = pin.release
+		t.Cleanup(release)
+	}
+	h.exec("DROP TABLE it_cap_retired")
+	const create = "CREATE TABLE it_cap_replacement (id BIGINT)"
+	var fillers []string
+	if flex {
+		fillers = fillDiskIndexCap(t, h.ctx, raw, 400)
+		if err := h.execErr(create); sqlState(err) != stateInsufficientResources {
+			t.Fatalf("CREATE TABLE with pinned index: %v, want SQLSTATE 53000", err)
+		}
+		release()
+	}
+	h.exec(create)
+	h.expectRows("SELECT count(*) FROM it_cap_replacement", "0")
+	h.exec("DROP TABLE it_cap_replacement")
+	h.exec("ALTER TABLE it_cap_kept ADD COLUMN label VARCHAR DEFAULT 'kept'")
+	h.expectRows("SELECT id, label FROM it_cap_kept", "11|kept")
+	if flex {
+		listed, err := raw.Do(h.ctx, "FT._LIST").StringSlice()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range fillers {
+			if !slices.Contains(listed, name) {
+				t.Fatalf("application index %s was reclaimed", name)
+			}
+		}
+	}
 }
