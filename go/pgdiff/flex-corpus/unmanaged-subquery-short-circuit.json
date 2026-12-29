@@ -34,8 +34,14 @@
     "CREATE SEQUENCE scalar_null_seq START WITH 100",
     "CREATE SEQUENCE scalar_prior_seq START WITH 100",
     "CREATE SEQUENCE scalar_body_seq START WITH 100",
+    "CREATE SEQUENCE scalar_range_prior_seq START WITH 100",
+    "CREATE SEQUENCE scalar_range_null_seq START WITH 100",
+    "CREATE SEQUENCE scalar_range_body_seq START WITH 100",
+    "CREATE SEQUENCE scalar_row_tail_seq START WITH 100",
     "CREATE TABLE scalar_many (k TEXT)",
     "INSERT INTO scalar_many VALUES ('{{schema}}:app:one'), ('{{schema}}:app:one')",
+    "CREATE TABLE scalar_bounds (id INTEGER, k TEXT)",
+    "INSERT INTO scalar_bounds VALUES (1, '{{schema}}:app:one'), (2, '{{schema}}:app:absent')",
     "CREATE TABLE wanted (k TEXT)",
     "INSERT INTO wanted VALUES (NULL)"
   ],
@@ -245,6 +251,42 @@
     {
       "id": "scalar-cardinality-error-stays-short-circuited",
       "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR __key = (SELECT k FROM scalar_many)"
+    },
+    {
+      "id": "scalar-range-keeps-earlier-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE nextval('scalar_range_prior_seq') > 0 AND __key BETWEEN (SELECT k FROM scalar_bounds WHERE id = 2) AND (SELECT k FROM scalar_bounds WHERE id = 2)"},
+        {"sql": "SELECT nextval('scalar_range_prior_seq')"}
+      ]
+    },
+    {
+      "id": "null-scalar-range-keeps-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key BETWEEN (SELECT k FROM wanted) AND (SELECT k FROM scalar_bounds WHERE id = 1) AND nextval('scalar_range_null_seq') > 0"},
+        {"sql": "SELECT nextval('scalar_range_null_seq')"}
+      ]
+    },
+    {
+      "id": "volatile-scalar-bound-stays-short-circuited",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key >= '{{schema}}:app:zzzz' AND __key <= (SELECT nextval('scalar_range_body_seq')::TEXT FROM wanted)"},
+        {"sql": "SELECT nextval('scalar_range_body_seq')"}
+      ]
+    },
+    {
+      "id": "scalar-bound-cardinality-error-stays-short-circuited",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key >= '{{schema}}:app:zzzz' AND __key <= (SELECT k FROM scalar_many)"
+    },
+    {
+      "id": "scalar-bound-cardinality-error",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key >= (SELECT k FROM scalar_many) AND __key <= '{{schema}}:app:one'"
+    },
+    {
+      "id": "scalar-row-range-preserves-tail-evaluation",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ROW(__key, nextval('scalar_row_tail_seq')) BETWEEN ROW((SELECT k FROM scalar_bounds WHERE id = 1), 100) AND ROW((SELECT k FROM scalar_bounds WHERE id = 1), 101)"},
+        {"sql": "SELECT nextval('scalar_row_tail_seq')"}
+      ]
     },
     {
       "id": "nullable-guard-still-evaluates-residual",
