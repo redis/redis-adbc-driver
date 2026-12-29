@@ -104,13 +104,17 @@ func localUnmanagedKey(expr Expr) bool {
 		if !ok {
 			break
 		}
-		if cast.OnError != nil || cast.T.Length != 0 || !unmanagedExactKeyType(cast.T) {
+		if !unboundedKeyCast(cast) {
 			return false
 		}
 		expr = cast.X
 	}
 	ref, ok := expr.(*ColumnRef)
 	return ok && ref.Name == keyField && flexLocalColumn(ref)
+}
+
+func unboundedKeyCast(cast *Cast) bool {
+	return cast.OnError == nil && cast.T.Length == 0 && unmanagedExactKeyType(cast.T)
 }
 
 func flexLocalColumn(ref *ColumnRef) bool {
@@ -172,6 +176,48 @@ func flexKeyConstant(expr Expr) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+type flexKeyAffix struct {
+	text   string
+	prefix bool
+}
+
+// keyAffixes describes a physical key surrounded by exact, non-NULL text.
+// Walk the concatenations from the outside in so they can be removed in order.
+func keyAffixes(env *evalEnv, expr Expr) ([]flexKeyAffix, bool) {
+	var parts []flexKeyAffix
+	bytes := 0
+	for {
+		if cast, ok := expr.(*Cast); ok && unboundedKeyCast(cast) {
+			expr = cast.X
+			continue
+		}
+		if localUnmanagedKey(expr) {
+			return parts, true
+		}
+		b, ok := expr.(*Binary)
+		if !ok || b.Op != "||" || len(parts) >= flexUnmanagedKeyTerms {
+			return nil, false
+		}
+		constant, next := b.R, b.L
+		prefix := flexKeyConstant(b.L)
+		if prefix {
+			if flexKeyConstant(b.R) {
+				return nil, false
+			}
+			constant, next = b.L, b.R
+		} else if !flexKeyConstant(constant) {
+			return nil, false
+		}
+		v, err := env.eval(constant)
+		if err != nil || v.Null || !unmanagedExactKeyType(v.T) || len(v.S) > flexUnmanagedBatchBytes-bytes {
+			return nil, false
+		}
+		bytes += len(v.S)
+		parts = append(parts, flexKeyAffix{text: v.S, prefix: prefix})
+		expr = next
 	}
 }
 
@@ -447,15 +493,37 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		if x.Op == "IS DISTINCT FROM" {
 			return false, false
 		}
-		if localUnmanagedKey(other) {
-			key, other = other, key
+		parts, ok := keyAffixes(env, key)
+		if !ok {
+			parts, ok = keyAffixes(env, other)
+			other = key
 		}
-		if !localUnmanagedKey(key) {
+		if !ok {
 			return false, false
 		}
 		v, ok := set.keyValue(env, other)
 		if !ok {
 			return false, false
+		}
+		if len(parts) > 0 {
+			set.orderedGuard = true
+			if !v.Null {
+				if !unmanagedExactKeyType(v.T) {
+					return false, false
+				}
+				key := v.S
+				for _, part := range parts {
+					if part.prefix {
+						key, ok = strings.CutPrefix(key, part.text)
+					} else {
+						key, ok = strings.CutSuffix(key, part.text)
+					}
+					if !ok {
+						return false, true
+					}
+				}
+				v = stringValue(key)
+			}
 		}
 		values = []Value{v}
 	case *Func:

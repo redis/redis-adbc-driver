@@ -38,6 +38,10 @@
     "CREATE SEQUENCE scalar_range_null_seq START WITH 100",
     "CREATE SEQUENCE scalar_range_body_seq START WITH 100",
     "CREATE SEQUENCE scalar_row_tail_seq START WITH 100",
+    "CREATE SEQUENCE concat_prior_seq START WITH 100",
+    "CREATE SEQUENCE concat_null_seq START WITH 100",
+    "CREATE SEQUENCE concat_volatile_seq START WITH 100",
+    "CREATE SEQUENCE concat_false_seq START WITH 100",
     "CREATE TABLE scalar_many (k TEXT)",
     "INSERT INTO scalar_many VALUES ('{{schema}}:app:one'), ('{{schema}}:app:one')",
     "CREATE TABLE scalar_bounds (id INTEGER, k TEXT)",
@@ -286,6 +290,34 @@
       "steps": [
         {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ROW(__key, nextval('scalar_row_tail_seq')) BETWEEN ROW((SELECT k FROM scalar_bounds WHERE id = 1), 100) AND ROW((SELECT k FROM scalar_bounds WHERE id = 1), 101)"},
         {"sql": "SELECT nextval('scalar_row_tail_seq')"}
+      ]
+    },
+    {
+      "id": "nonmatching-key-prefix-keeps-earlier-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE nextval('concat_prior_seq') > 0 AND ('urn:' || __key) = 'other:{{schema}}:app:one'"},
+        {"sql": "SELECT nextval('concat_prior_seq')"}
+      ]
+    },
+    {
+      "id": "null-concatenated-key-comparison-keeps-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ('urn:' || __key) = NULL::TEXT AND nextval('concat_null_seq') > 0"},
+        {"sql": "SELECT nextval('concat_null_seq')"}
+      ]
+    },
+    {
+      "id": "volatile-key-suffix-stays-short-circuited",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR (__key || nextval('concat_volatile_seq')::TEXT) = 'absent'"},
+        {"sql": "SELECT nextval('concat_volatile_seq')"}
+      ]
+    },
+    {
+      "id": "nonmatching-key-prefix-short-circuits-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ('urn:' || __key) = 'other:{{schema}}:app:one' AND nextval('concat_false_seq') > 0"},
+        {"sql": "SELECT nextval('concat_false_seq')"}
       ]
     },
     {

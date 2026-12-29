@@ -409,6 +409,9 @@ empty-array semantics. Key lookups can also use
 unbounded text casts on `__key`, case-sensitive `LIKE`
 patterns that decode to one byte-exact key, `IS TRUE` around a bounded
 predicate, and negated inequality or distinctness that proves equality.
+Equality and null-safe equality can also recover an exact key from a
+text `||` expression with fixed, non-NULL text before or after `__key`.
+The driver checks the original comparison after verifying membership.
 The same proof can extend through double negation, Boolean equality or
 distinctness against literal `TRUE` or `FALSE`, and `IS FALSE`, `IS NOT TRUE`, or
 `IS NOT FALSE` tests. When a test accepts NULL, the proof must account
