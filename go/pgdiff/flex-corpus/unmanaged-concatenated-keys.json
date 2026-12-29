@@ -1,0 +1,42 @@
+{
+  "area": "unmanaged exact key proofs from SQL text concatenation",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "setup": [
+    "CREATE TABLE decorated (n BIGINT, k VARCHAR(128))",
+    "INSERT INTO decorated VALUES (9002, 'doc:{{schema}}:app:wide_last')"
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "with-prefix": "('urn:' || __key) = 'urn:{{schema}}:app:wide_first'",
+      "with-suffix": "(__key || '.json') = '{{schema}}:app:wide_last.json'",
+      "with-both": "('doc:' || (__key || ':v1')) = 'doc:{{schema}}:app:wide_first:v1'",
+      "mirrored-equality": "'[{{schema}}:app:wide_last]' = ('[' || __key || ']')",
+      "unbounded-text-cast": "(('doc:' || __key::TEXT || '@')::VARCHAR) = 'doc:{{schema}}:app:wide_first@'",
+      "null-safe-equality": "('pre:' || __key || ':post') IS NOT DISTINCT FROM ('pre:{{schema}}:app:wide_last' || ':post')",
+      "negated-inequality": "NOT (('urn:' || __key) <> 'urn:{{schema}}:app:wide_first')",
+      "in-list": "(__key || '.json') IN ('{{schema}}:app:wide_first.json', '{{schema}}:app:wide_last.json', '{{schema}}:app:excluded.json')",
+      "different-affix": "('key:' || __key) = 'other:{{schema}}:app:wide_first'",
+      "row-equality": "ROW(__key || '#', n) = ROW('{{schema}}:app:wide_first#', 9001)",
+      "scalar-value": "(('doc:' || __key) = (SELECT k FROM decorated WHERE n = 9002)) OR __key = '{{schema}}:app:excluded'",
+      "union": "(('a' || 'b' || __key) = 'ab{{schema}}:app:wide_first' AND n = 9001) OR (__key || '?') = '{{schema}}:app:wide_last?'"
+    }
+  }
+}
