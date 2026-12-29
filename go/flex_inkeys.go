@@ -24,11 +24,11 @@ func flexHashBytes(fields, bytes int) int { return 32 + 24*fields + bytes }
 // even if the server reports its total as the page size.
 const flexInkeysProofLimit = 4096
 
-// A single explicit key lookup may read a larger proof once. Source scans
+// A bounded explicit key batch may read a larger proof once. Source scans
 // retain the smaller bound because each scan page can require its own proof.
 const flexInkeysPointProofLimit = 16384
 
-func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string, point bool) ([]string, error) {
+func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string, explicitKeys bool) ([]string, error) {
 	if err := cancelled(ctx); err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 		return nil, err
 	}
 	limit := flexInkeysProofLimit
-	if point {
+	if explicitKeys {
 		limit = flexInkeysPointProofLimit
 	}
 	if expected < 0 || expected >= int64(limit) {

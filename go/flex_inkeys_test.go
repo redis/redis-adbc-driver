@@ -188,7 +188,7 @@ func TestFlexInkeysMissesRequireDirectTypeReplies(t *testing.T) {
 }
 
 func TestFlexInkeysPointProofLimit(t *testing.T) {
-	s, hook := flexInkeysStore(t, true, map[string]int64{"app:miss": 0}, map[string]any{"app:miss": "hash"})
+	s, hook := flexInkeysStore(t, true, map[string]int64{"app:miss": 0, "app:excluded": 0}, map[string]any{"app:miss": "hash", "app:excluded": "hash"})
 	hook.count = flexInkeysPointProofLimit - 1
 	proof := make([]any, hook.count+1)
 	proof[0] = hook.count
@@ -197,9 +197,9 @@ func TestFlexInkeysPointProofLimit(t *testing.T) {
 		proof[i] = fmt.Sprintf("app:other-%d", i)
 	}
 	hook.proof = proof
-	keys := []string{"app:miss"}
+	keys := []string{"app:miss", "app:excluded"}
 	members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, keys, true)
-	if err != nil || !slices.Equal(members, keys) || hook.proofs != 1 {
+	if err != nil || !slices.Equal(members, keys[:1]) || hook.proofs != 1 {
 		t.Fatalf("point proof: members %q, proof requests %d, error %v", members, hook.proofs, err)
 	}
 	hook.count++
