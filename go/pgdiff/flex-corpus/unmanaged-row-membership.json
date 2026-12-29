@@ -1,0 +1,38 @@
+{
+  "area": "unmanaged physical keys in row membership subqueries",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "setup": [
+    "CREATE TABLE wanted (k VARCHAR(128), expected_n INTEGER)",
+    "INSERT INTO wanted VALUES ('{{schema}}:app:wide_first', 9001), ('{{schema}}:app:excluded', -1)",
+    "INSERT INTO wanted SELECT '{{schema}}:app:' || i::TEXT, i FROM generate_series(0,126) AS g(i)",
+    "INSERT INTO wanted VALUES ('{{schema}}:app:wide_last', 9002), ('{{schema}}:app:other', 9999), ('{{schema}}:app:wide_first', NULL)",
+    "CREATE TABLE wanted_text (k TEXT, expected_n INTEGER)",
+    "INSERT INTO wanted_text SELECT k, expected_n FROM wanted"
+  ],
+  "probe_matrix": {
+    "queries": {
+      "filtered-rows": "SELECT n FROM redis_foreign.{{schema}}_app AS a WHERE ({{predicate}}) AND n >= 9000 ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app AS a WHERE ({{predicate}})"
+    },
+    "predicates": {
+      "cached-row-in": "(__key, n) IN (SELECT k, expected_n FROM wanted_text)",
+      "reversed-key-row-any": "(n, __key::TEXT) = ANY (SELECT expected_n, k FROM wanted) OR __key = '{{schema}}:app:excluded'",
+      "row-in-values": "(__key, n) IN (VALUES ('{{schema}}:app:wide_first', 9001), ('{{schema}}:app:wide_last', NULL), ('{{schema}}:app:excluded', -1)) OR (__key = '{{schema}}:app:wide_last' AND n = 9002)",
+      "row-in-guard": "((__key, n) IN (SELECT k, expected_n FROM wanted WHERE k IS NOT NULL) AND n >= 0) OR __key = '{{schema}}:app:excluded'"
+    }
+  }
+}
