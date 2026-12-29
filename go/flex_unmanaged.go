@@ -175,26 +175,57 @@ func flexKeyConstant(expr Expr) bool {
 	}
 }
 
-func flexUnmanagedArrayKeys(env *evalEnv, f *Func) ([]Value, bool, bool) {
+func (set *flexUnmanagedKeySet) arrayKeys(env *evalEnv, f *Func, negated bool) (bool, bool) {
 	if f.Name != "__ARRAY_COMPARE" || len(f.Args) != 4 || !localUnmanagedKey(f.Args[0]) {
-		return nil, false, false
+		return false, false
 	}
 	op, opOK := f.Args[2].(*Literal)
-	all, allOK := f.Args[3].(*Literal)
-	if !opOK || op.V.S != "=" || !allOK || all.V.I != 0 || !flexKeyConstant(f.Args[1]) {
-		return nil, false, false
+	quantifier, quantifierOK := f.Args[3].(*Literal)
+	if !opOK || !quantifierOK || !flexKeyConstant(f.Args[1]) {
+		return false, false
 	}
+	if (!negated && op.V.S != "=") || (negated && op.V.S != "<>" && op.V.S != "!=") {
+		return false, false
+	}
+	// NOT (k <> ANY(a)) has the same truth value as k = ALL(a),
+	// and NOT (k <> ALL(a)) has the same truth value as k = ANY(a).
+	all := (quantifier.V.I != 0) != negated
+	set.orderedGuard = set.orderedGuard || negated || all
 	v, err := env.eval(f.Args[1])
 	if err != nil {
-		return nil, false, false
+		return false, false
 	}
 	if v.Null {
-		return nil, true, true
+		return true, true
 	}
 	if v.T.Kind != KindArray || !unmanagedExactKeyType(v.T.element()) {
-		return nil, false, false
+		return false, false
 	}
-	return v.fields(), false, true
+	values := v.fields()
+	if !all {
+		return set.addValues(values, false)
+	}
+	if len(values) == 0 || len(values) > flexUnmanagedKeyTerms {
+		return false, false // ALL over an empty array is true for every key.
+	}
+	// A non-NULL equality rules out every other key, even if another
+	// element makes the result NULL or false for the candidate itself.
+	first := -1
+	for i, value := range values {
+		if value.Null {
+			continue
+		}
+		if !unmanagedExactKeyType(value.T) {
+			return false, false
+		}
+		if first < 0 {
+			first = i
+		}
+	}
+	if first < 0 {
+		return true, true
+	}
+	return set.addValues(values[first:first+1], false)
 }
 
 // flexLiteralLikeKey recognizes a case-sensitive pattern that matches one
@@ -327,10 +358,10 @@ func flexSingletonUnmanagedRange(env *evalEnv, first, second Expr) (Value, bool)
 }
 
 type flexUnmanagedKeySet struct {
-	values      []Value
-	nodes       int
-	probeRows   int
-	conditional bool
+	values       []Value
+	nodes        int
+	probeRows    int
+	orderedGuard bool
 }
 
 // collect proves that the expression cannot match outside the collected keys.
@@ -345,14 +376,21 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	nullSafe := false
 	switch x := expr.(type) {
 	case *Case:
-		set.conditional = true
+		set.orderedGuard = true
 		return set.caseKeys(env, x)
 	case *Unary:
 		switch x.Op {
 		case "IS TRUE":
 			_, ok := set.collect(env, x.X)
 			return false, ok
-		case "NOT":
+		case "NOT", "IS FALSE":
+			if f, ok := x.X.(*Func); ok {
+				nullable, ok := set.arrayKeys(env, f, true)
+				return x.Op == "NOT" && nullable, ok
+			}
+			if x.Op != "NOT" {
+				return false, false
+			}
 			b, ok := x.X.(*Binary)
 			if !ok {
 				return false, false
@@ -426,7 +464,7 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	case *Func:
 		switch x.Name {
 		case "COALESCE":
-			set.conditional = true
+			set.orderedGuard = true
 			return set.coalesceKeys(env, x)
 		case "LIKE":
 			v, ok := flexLiteralLikeKey(env, x)
@@ -435,10 +473,7 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 			}
 			values = []Value{v}
 		default:
-			values, nullable, ok = flexUnmanagedArrayKeys(env, x)
-			if !ok {
-				return false, false
-			}
+			return set.arrayKeys(env, x, false)
 		}
 	case *Subquery:
 		values, ok = set.subqueryKeys(env, x)
@@ -448,6 +483,10 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	default:
 		return false, false
 	}
+	return set.addValues(values, nullSafe)
+}
+
+func (set *flexUnmanagedKeySet) addValues(values []Value, nullSafe bool) (nullable, ok bool) {
 	if len(values) > flexUnmanagedKeyTerms-len(set.values) {
 		return false, false
 	}
@@ -681,9 +720,9 @@ func flexExplicitUnmanagedKeys(meta *tableMeta, env *evalEnv, expr Expr) ([]stri
 func flexUnmanagedKeysForConjunct(meta *tableMeta, env *evalEnv, expr Expr, first, last bool) ([]string, bool) {
 	var set flexUnmanagedKeySet
 	nullable, ok := set.collect(env, expr)
-	// A conditional proof must not skip earlier conjuncts or a conjunct
-	// following a NULL. The ordinary evaluator visits those expressions.
-	if !ok || set.conditional && (!first || nullable && !last) {
+	// A guard sensitive to conjunct order needs to come first. A NULL
+	// outside its keys still allows the evaluator to visit later conjuncts.
+	if !ok || set.orderedGuard && (!first || nullable && !last) {
 		return nil, false
 	}
 	return flexUnmanagedKeysInScope(meta, set.values)
