@@ -308,10 +308,15 @@ func decodeLiveRecord(ref liveRef, name, raw string, err error) (string, *liveRe
 
 func (s *store) validateLiveIndex(ctx context.Context, m *tableMeta) error {
 	reply, err := s.searchDo(ctx, m.index(), "FT.INFO", m.index()).Result()
-	return checkLiveIndexReply(m, reply, err)
+	return checkLiveIndexReply(m, reply, err, false)
 }
 
-func checkLiveIndexReply(m *tableMeta, reply any, err error) error {
+func (s *store) validateLiveSourceIndex(ctx context.Context, m *tableMeta) error {
+	reply, err := s.searchDo(ctx, m.index(), "FT.INFO", m.index()).Result()
+	return checkLiveIndexReply(m, reply, err, s.flexEnabled())
+}
+
+func checkLiveIndexReply(m *tableMeta, reply any, err error, flexSource bool) error {
 	if err != nil {
 		return wrapRedis(err, "live table index is unavailable")
 	}
@@ -319,10 +324,49 @@ func checkLiveIndexReply(m *tableMeta, reply any, err error) error {
 	if i.keyType != "HASH" || len(i.prefixes) != 1 || i.prefixes[0] != m.prefix() || i.filter != "" {
 		return errorf(adbc.StatusInvalidState, "live index definition changed")
 	}
-	if i.indexing || i.percent < 1 || i.failures != 0 {
+	if i.indexing || i.percent < 1 || i.failures != 0 && !(flexSource && liveFlexTagFailures(reply, i)) {
 		return errorf(adbc.StatusInvalidData, "live index is not ready or has indexing failures; check source field encodings")
 	}
 	return validateLiveIndexDefinition(m, i)
+}
+
+// Flex live execution scans the source prefix and checks SQL predicates on
+// the HASHes. A failed TAG posting can therefore be ignored when the field
+// counters account for every failure. Registration and index replacement
+// still require a healthy index.
+func liveFlexTagFailures(reply any, info indexInfo) bool {
+	const tagFailure = "SEARCH_GENERIC Tag indexing failed"
+	if info.lastError != tagFailure || info.failures <= 0 {
+		return false
+	}
+	fields, _ := redisReplyFields(reply)
+	stats, _ := fields["field statistics"].([]any)
+	remaining := info.failures
+	seen := make(map[string]bool, len(stats))
+	for _, stat := range stats {
+		field, _ := redisReplyFields(stat)
+		id, _ := field["identifier"].(string)
+		if id == "" || seen[id] {
+			return false
+		}
+		seen[id] = true
+		errs, _ := redisReplyFields(field["Index Errors"])
+		count, ok := redisReplyInt64(errs["indexing failures"])
+		if !ok || count < 0 || count > remaining {
+			return false
+		}
+		if count == 0 {
+			continue
+		}
+		attributed := slices.ContainsFunc(info.attrs, func(attr indexAttr) bool {
+			return attr.identifier == id && attr.name == field["attribute"] && attr.typ == "TAG"
+		})
+		if !attributed || errs["last indexing error"] != tagFailure {
+			return false
+		}
+		remaining -= count
+	}
+	return remaining == 0
 }
 
 func validateLiveIndexDefinition(m *tableMeta, i indexInfo) error {
@@ -407,9 +451,9 @@ func (s *store) liveTable(ctx context.Context, ref liveRef, name string) (*table
 	}
 	if info != nil {
 		reply, indexErr := info.Result()
-		err = checkLiveIndexReply(r.Meta, reply, indexErr)
+		err = checkLiveIndexReply(r.Meta, reply, indexErr, s.flexEnabled())
 	} else {
-		err = s.validateLiveIndex(ctx, r.Meta)
+		err = s.validateLiveSourceIndex(ctx, r.Meta)
 	}
 	if err != nil {
 		return nil, err

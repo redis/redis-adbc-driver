@@ -70,7 +70,8 @@ For managed tables, a value whose TAG would be cut inside a UTF-8 character
 is stored in full in its HASH. The driver omits that column's TAG attribute
 from the new physical index and evaluates its predicates against the HASH.
 Existing segments remain readable by the same SQL queries. The native Search
-issue still applies to application-owned and live indexes. [MOD-22185](https://redislabs.atlassian.net/browse/MOD-22185)
+issue still affects TAG postings on live and application-owned indexes.
+[MOD-22185](https://redislabs.atlassian.net/browse/MOD-22185)
 
 New driver-owned plain Flex TAG indexes omit `INDEXEMPTY`. Empty strings remain
 in their authoritative HASH fields and remain distinct from NULL in SQL. The
@@ -433,7 +434,11 @@ refuses managed tables created in Flex mode.
 
 A live read checks the full SQL predicate on every HASH it fetches. Flex uses
 the scanned HASHes under the registered prefix because a negative INKEYS
-result may omit a matching row. Live SQL INSERT, UPDATE, MERGE and Arrow
+result may omit a matching row. Live SQL and live HASH partition reads can
+also use those HASHes when Search accounts for all reported indexing failures
+as TAG failures on the driver's live index. The index definition must still
+match the registration. Other indexing errors remain visible.
+Live SQL INSERT, UPDATE, MERGE and Arrow
 append have no 8 MiB bound.
 Flex mode's 24 MiB ceiling on one row's
 Redis Function call ([below](#capabilities-and-scope)) still refuses a larger
@@ -558,11 +563,15 @@ The following scope and limits apply:
     connection reclaims for up to 1 s more. So short-lived connections leave
     fewer retired indexes for a later connection. This doesn't keep a busy
     database below the cap: the suite still reached it at 256 MiB.
-  - A statement whose index Search on disk refuses this way fails with
-    SQLSTATE 53000 (insufficient_resources). The message gives the
-    `FT._LIST` count and the remedies: drop unused tables, run
-    `redis-adbc sweep -apply`, or give the database more RAM. The command is
-    not resent.
+  - When Search directly refuses a private managed snapshot index for lack
+    of write-buffer capacity, the driver allows up to eight reclamation
+    steps within one second. A confirmed drop of a retired driver index
+    permits one retry of `FT.CREATE`. SQL execution and Arrow input are
+    never replayed. Current and pinned data stay protected.
+  - If capacity remains unavailable, the refusal becomes SQLSTATE 53000
+    (insufficient_resources). The message reports the `FT._LIST` count
+    when available and points to dropping unused tables, running
+    `redis-adbc sweep -apply`, or increasing database RAM.
   - At the cap, detection still selects Flex mode and `adbc.redis.flex=true`
     still opens (see [selecting the mode](#selecting-the-mode)), so a
     connection can still drop tables to free indexes.

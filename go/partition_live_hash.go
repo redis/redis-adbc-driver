@@ -105,7 +105,7 @@ func (s *statementImpl) executeLiveHashPartitions(ctx context.Context, sel *Sele
 	if err := e.store.checkLiveIdentity(ctx, plan.meta); err != nil {
 		return fail(err)
 	}
-	if err := e.store.validateLiveIndex(ctx, plan.meta); err != nil {
+	if err := e.store.validateLiveSourceIndex(ctx, plan.meta); err != nil {
 		return fail(err)
 	}
 	s.partitionSnapshotID = group.Token
@@ -249,7 +249,7 @@ func (s *livePartitionScan) validate(ctx context.Context) error {
 	if err := s.store.checkLiveIdentity(ctx, s.meta); err != nil {
 		return err
 	}
-	return s.store.validateLiveIndex(ctx, s.meta)
+	return s.store.validateLiveSourceIndex(ctx, s.meta)
 }
 func livePartitionBucket(key string, buckets int) int {
 	sum := sha256.Sum256([]byte(key))

@@ -1653,7 +1653,7 @@ func (s *store) rebuildSnapshotTableIndexes(ctx context.Context, tables []*table
 		}
 		if !snapshotAppendIndexed(ctx, meta) {
 			meta.IndexName = snapshotIndexPrefix(snapshotDataID(meta.prefix())) + snapshotID()
-			if err := s.searchDo(ctx, meta.index(), indexCreateArgs(meta)...).Err(); err != nil {
+			if err := s.createPrivateSnapshotIndex(ctx, meta); err != nil {
 				return s.indexCreateError(ctx, err, "failed to index final snapshot rows")
 			}
 			if err := s.populateSnapshotIndex(ctx, meta); err != nil {
@@ -1927,9 +1927,10 @@ func (s *store) reapSnapshotBudget(parent context.Context, budget time.Duration)
 }
 
 type snapshotReapResult struct {
-	prefix   string
-	deleted  int64
-	manifest bool
+	prefix       string
+	deleted      int64
+	manifest     bool
+	indexDropped bool
 }
 
 // progress reports whether the step retired a manifest or claimed a data
@@ -2013,8 +2014,12 @@ func (s *store) reapSnapshotStep(ctx context.Context) (result snapshotReapResult
 	for _, index := range indexes {
 		name := fmt.Sprint(index)
 		if strings.HasPrefix(name, snapshotIndexPrefix(data)) {
-			if err := s.searchDo(ctx, name, "FT.DROPINDEX", name).Err(); err != nil && !isUnknownIndex(err) {
-				return result, err
+			if err := s.searchDo(ctx, name, "FT.DROPINDEX", name).Err(); err != nil {
+				if !isUnknownIndex(err) {
+					return result, err
+				}
+			} else {
+				result.indexDropped = true
 			}
 		}
 	}
