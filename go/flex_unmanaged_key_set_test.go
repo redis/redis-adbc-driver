@@ -252,6 +252,39 @@ func TestFlexUnmanagedScalarSubqueryKeys(t *testing.T) {
 	}
 }
 
+func TestFlexUnmanagedScalarRangeKeys(t *testing.T) {
+	a, b := stringValue("app:a"), stringValue("app:b")
+	meta := &tableMeta{UnmanagedForeign: true, UnmanagedPrefixes: []string{"app:"}}
+	for _, tt := range []struct {
+		name  string
+		lower [][]Value
+		upper [][]Value
+		ok    bool
+	}{
+		{"same key", [][]Value{{a}}, [][]Value{{a}}, true},
+		{"different endpoints", [][]Value{{a}}, [][]Value{{b}}, false},
+		{"empty endpoint", [][]Value{{a}}, nil, false},
+		{"null endpoint", [][]Value{{nullValue(typeString)}}, [][]Value{{a}}, false},
+		{"multiple rows", [][]Value{{a}}, [][]Value{{a}, {a}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := &selectPlan{items: []planItem{{typ: typeString}}}
+			lower := &Subquery{Kind: SubqueryScalar, plan: plan}
+			upper := &Subquery{Kind: SubqueryScalar, plan: plan}
+			key := &ColumnRef{Name: keyField}
+			e := &executor{}
+			e.ensureCache()
+			e.cache.sub[lower], e.cache.sub[upper] = tt.lower, tt.upper
+			env := &evalEnv{ctx: t.Context(), exec: e}
+			parts := []Expr{&Binary{Op: ">=", L: key, R: lower}, &Binary{Op: "<=", L: key, R: upper}}
+			keys, ok := flexPlanUnmanagedKeys(meta, env, parts)
+			if ok != tt.ok || ok && !slices.Equal(keys, []string{"app:a"}) {
+				t.Fatalf("range proof = (%v, %t), want eligible %t", keys, ok, tt.ok)
+			}
+		})
+	}
+}
+
 func TestFlexUnmanagedCachedRowMembershipKeys(t *testing.T) {
 	parsed, err := ParseScript("SELECT n FROM app WHERE (n, __key::TEXT) IN (SELECT expected, k FROM wanted)")
 	if err != nil {

@@ -418,7 +418,8 @@ also identify a single key, including equal-endpoint `BETWEEN` and
 `BETWEEN SYMMETRIC` predicates.
 Ordered row bounds can use the same proof when both bounds start with
 the same exact `__key`. The remaining row fields still decide whether
-that row matches.
+that row matches. The matching endpoints can come from bounded scalar
+or row-comparison subqueries if they resolve to the same non-NULL key.
 `CASE` can use this path when every `WHEN` is bounded by exact keys and
 the default is false or NULL. A simple `CASE __key` can use literal or
 bound exact keys as its `WHEN` values. `COALESCE` can combine bounded

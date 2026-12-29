@@ -1,0 +1,46 @@
+{
+  "area": "unmanaged exact key proofs from scalar subquery range bounds",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "setup": [
+    "CREATE TABLE wanted (k TEXT)",
+    "INSERT INTO wanted VALUES ('{{schema}}:app:wide_first'), ('{{schema}}:app:wide_last'), ('{{schema}}:app:wide_first'), ('{{schema}}:app:excluded'), (NULL)",
+    "CREATE TABLE one_key (k VARCHAR(128))",
+    "INSERT INTO one_key VALUES ('{{schema}}:app:wide_first'), ('{{schema}}:app:wide_first'), (NULL)",
+    "CREATE TABLE wanted_pairs (n BIGINT, k VARCHAR(128))",
+    "INSERT INTO wanted_pairs VALUES (9001, '{{schema}}:app:wide_first'), (9002, '{{schema}}:app:wide_last'), (-1, '{{schema}}:app:excluded')"
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "scalar-between": "__key BETWEEN (SELECT k FROM wanted_pairs WHERE n = 9001) AND (SELECT k FROM wanted_pairs WHERE n = 9001)",
+      "scalar-between-symmetric": "__key BETWEEN SYMMETRIC (SELECT k FROM wanted_pairs WHERE n = 9002) AND (SELECT k FROM wanted_pairs WHERE n = 9002)",
+      "mirrored-scalar-bounds": "(SELECT k FROM wanted_pairs WHERE n = 9002) <= __key::TEXT AND (SELECT k FROM wanted_pairs WHERE n = 9002) >= __key::TEXT",
+      "mixed-bounds": "__key >= (SELECT k FROM wanted_pairs WHERE n = 9001) AND __key <= '{{schema}}:app:wide_first' AND n = 9001",
+      "literal-then-scalar": "__key >= '{{schema}}:app:wide_last' AND (__key <= (SELECT k FROM wanted_pairs WHERE n = 9002) AND n > 0)",
+      "row-between": "ROW(__key, n) BETWEEN ROW((SELECT k FROM wanted_pairs WHERE n = 9001), 9000) AND ROW((SELECT k FROM wanted_pairs WHERE n = 9001), 9001)",
+      "row-between-symmetric": "ROW(__key, n) BETWEEN SYMMETRIC ROW((SELECT k FROM wanted_pairs WHERE n = 9002), 9003) AND ROW((SELECT k FROM wanted_pairs WHERE n = 9002), 9001)",
+      "row-strict-bounds": "ROW(__key, n) > ROW((SELECT k FROM wanted_pairs WHERE n = 9001), 9000) AND ROW(__key, n) < ROW((SELECT k FROM wanted_pairs WHERE n = 9001), 9002)",
+      "projected-row-bounds": "ROW(__key, n) >= (SELECT k, n FROM wanted_pairs WHERE n = 9001) AND ROW(__key, n) <= ROW((SELECT k FROM wanted_pairs WHERE n = 9001), 9001)",
+      "scalar-range-union": "(__key BETWEEN (SELECT k FROM wanted_pairs WHERE n = 9001) AND (SELECT k FROM wanted_pairs WHERE n = 9001)) OR (__key BETWEEN (SELECT k FROM wanted_pairs WHERE n = -1) AND (SELECT k FROM wanted_pairs WHERE n = -1))",
+      "scalar-range-case": "CASE WHEN __key BETWEEN (SELECT k FROM wanted_pairs WHERE n = 9002) AND (SELECT k FROM wanted_pairs WHERE n = 9002) THEN n = 9002 ELSE FALSE END",
+      "mixed-row-literal-bounds": "__key >= (SELECT k FROM wanted_pairs WHERE n = 9002) AND ROW(__key, n) <= ROW('{{schema}}:app:wide_last', 9002)"
+    }
+  }
+}

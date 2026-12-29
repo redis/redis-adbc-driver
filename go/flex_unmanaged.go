@@ -290,16 +290,16 @@ func flexLiteralLikeKey(env *evalEnv, f *Func) (Value, bool) {
 	return stringValue(key.String()), !escaped
 }
 
-func flexUnmanagedKeyBound(env *evalEnv, expr Expr) (string, string, bool) {
+func (set *flexUnmanagedKeySet) keyBound(env *evalEnv, expr Expr) (string, string, bool) {
 	b, ok := expr.(*Binary)
 	if !ok || b.nested || b.keyDemand {
 		return "", "", false
 	}
 	switch b.Op {
 	case ">=", "<=":
-		return flexUnmanagedKeyComparison(env, b)
+		return set.keyComparison(env, b)
 	case "OR":
-		return flexUnmanagedRowKeyBound(env, b)
+		return set.rowKeyBound(env, b)
 	default:
 		return "", "", false
 	}
@@ -308,7 +308,7 @@ func flexUnmanagedKeyBound(env *evalEnv, expr Expr) (string, string, bool) {
 // The row comparison rewrite has the form k > bound OR
 // (k = bound AND tail), or the corresponding '<' form. The tail
 // can affect the result only for the boundary key.
-func flexUnmanagedRowKeyBound(env *evalEnv, b *Binary) (string, string, bool) {
+func (set *flexUnmanagedKeySet) rowKeyBound(env *evalEnv, b *Binary) (string, string, bool) {
 	order, ok := b.L.(*Binary)
 	if !ok || !order.nested || order.keyDemand || (order.Op != "<" && order.Op != ">") {
 		return "", "", false
@@ -321,27 +321,27 @@ func flexUnmanagedRowKeyBound(env *evalEnv, b *Binary) (string, string, bool) {
 	if !ok || !equal.nested || equal.keyDemand || equal.Op != "=" {
 		return "", "", false
 	}
-	op, key, ok := flexUnmanagedKeyComparison(env, order)
+	op, key, ok := set.keyComparison(env, order)
 	if !ok {
 		return "", "", false
 	}
-	_, equalKey, ok := flexUnmanagedKeyComparison(env, equal)
+	_, equalKey, ok := set.keyComparison(env, equal)
 	if !ok || equalKey != key {
 		return "", "", false
 	}
 	return op + "=", key, true
 }
 
-func flexUnmanagedKeyComparison(env *evalEnv, b *Binary) (string, string, bool) {
+func (set *flexUnmanagedKeySet) keyComparison(env *evalEnv, b *Binary) (string, string, bool) {
 	op, ref, bound := b.Op, b.L, b.R
 	if localUnmanagedKey(bound) {
 		op, ref, bound = flipOp[op], bound, ref
 	}
-	if !localUnmanagedKey(ref) || !flexKeyConstant(bound) {
+	if !localUnmanagedKey(ref) {
 		return "", "", false
 	}
-	value, err := env.eval(bound)
-	if err != nil || value.Null || !unmanagedExactKeyType(value.T) {
+	value, ok := set.keyValue(env, bound)
+	if !ok || value.Null || !unmanagedExactKeyType(value.T) {
 		return "", "", false
 	}
 	return op, value.S, true
@@ -349,12 +349,12 @@ func flexUnmanagedKeyComparison(env *evalEnv, b *Binary) (string, string, bool) 
 
 // Two leading, inclusive, opposing bounds on the same byte string prove
 // that only that key can reach the rest of the AND expression.
-func flexSingletonUnmanagedRange(env *evalEnv, first, second Expr) (Value, bool) {
-	firstOp, firstKey, ok := flexUnmanagedKeyBound(env, first)
+func (set *flexUnmanagedKeySet) singletonRange(env *evalEnv, first, second Expr) (Value, bool) {
+	firstOp, firstKey, ok := set.keyBound(env, first)
 	if !ok {
 		return Value{}, false
 	}
-	secondOp, secondKey, ok := flexUnmanagedKeyBound(env, second)
+	secondOp, secondKey, ok := set.keyBound(env, second)
 	if !ok || firstOp == secondOp || firstKey != secondKey {
 		return Value{}, false
 	}
@@ -422,7 +422,7 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 			for b, ok := second.(*Binary); ok && b.Op == "AND" && !b.nested && !b.keyDemand; b, ok = second.(*Binary) {
 				second = b.L
 			}
-			if key, ok := flexSingletonUnmanagedRange(env, guard.L, second); ok {
+			if key, ok := set.singletonRange(env, guard.L, second); ok {
 				if len(set.values) >= flexUnmanagedKeyTerms {
 					return false, false
 				}
@@ -453,16 +453,8 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		if !localUnmanagedKey(key) {
 			return false, false
 		}
-		if !flexKeyConstant(other) {
-			v, ok := set.scalarKeyValue(env, other)
-			if !ok {
-				return false, false
-			}
-			set.orderedGuard = true
-			return set.addValues([]Value{v}, nullSafe)
-		}
-		v, err := env.eval(other)
-		if err != nil {
+		v, ok := set.keyValue(env, other)
+		if !ok {
 			return false, false
 		}
 		values = []Value{v}
@@ -486,6 +478,16 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		return false, false
 	}
 	return set.addValues(values, nullSafe)
+}
+
+func (set *flexUnmanagedKeySet) keyValue(env *evalEnv, expr Expr) (Value, bool) {
+	if flexKeyConstant(expr) {
+		value, err := env.eval(expr)
+		return value, err == nil
+	}
+	value, ok := set.scalarKeyValue(env, expr)
+	set.orderedGuard = set.orderedGuard || ok
+	return value, ok
 }
 
 func (set *flexUnmanagedKeySet) negatedKeys(env *evalEnv, expr Expr) (bool, bool) {
@@ -890,7 +892,8 @@ func flexPlanUnmanagedKeys(meta *tableMeta, env *evalEnv, parts []Expr) ([]strin
 	// The planner has flattened top-level conjunctions. Only the first
 	// two can restrict a range without skipping an earlier SQL predicate.
 	if len(parts) >= 2 {
-		if key, ok := flexSingletonUnmanagedRange(env, parts[0], parts[1]); ok {
+		var set flexUnmanagedKeySet
+		if key, ok := set.singletonRange(env, parts[0], parts[1]); ok {
 			return flexUnmanagedKeysInScope(meta, []Value{key})
 		}
 	}
