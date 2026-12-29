@@ -1,0 +1,36 @@
+{
+  "area": "unmanaged exact key proofs from SQL boolean tests",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 4096,
+      "indexed_rows": 4099,
+      "rows": {
+        "wide_first": {"n": 9001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 9002, "extra": {"repeat": "y", "count": 9437184}},
+        "other": {"n": 9003},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "probe_matrix": {
+    "queries": {
+      "ordered-rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
+      "aggregate": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+    },
+    "predicates": {
+      "scalar-is-false": "(__key <> '{{schema}}:app:wide_first') IS FALSE",
+      "distinct-is-not-true": "('{{schema}}:app:wide_last' IS DISTINCT FROM __key) IS NOT TRUE",
+      "equality-is-not-false": "(__key::TEXT = '{{schema}}:app:wide_first') IS NOT FALSE AND n = 9001",
+      "nullable-equals-true": "((__key = ANY(ARRAY['{{schema}}:app:wide_first', NULL]::TEXT[])) = TRUE) OR __key = '{{schema}}:app:wide_last'",
+      "mirrored-equals-false": "FALSE = (__key <> '{{schema}}:app:wide_first')",
+      "not-distinct-true": "(__key IN ('{{schema}}:app:wide_first', '{{schema}}:app:wide_last', '{{schema}}:app:excluded', NULL)) IS NOT DISTINCT FROM TRUE",
+      "distinct-true": "(__key <> '{{schema}}:app:wide_last') IS DISTINCT FROM TRUE",
+      "mirrored-distinct-false": "FALSE IS DISTINCT FROM (__key IS NOT DISTINCT FROM '{{schema}}:app:wide_first')",
+      "double-negation": "NOT NOT (__key IN ('{{schema}}:app:wide_first', '{{schema}}:app:wide_last'))",
+      "negation-is-false": "(NOT (__key = '{{schema}}:app:wide_first')) IS FALSE OR __key = '{{schema}}:app:excluded'"
+    }
+  }
+}

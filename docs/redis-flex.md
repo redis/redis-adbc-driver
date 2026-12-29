@@ -409,6 +409,10 @@ empty-array semantics. Key lookups can also use
 unbounded text casts on `__key`, case-sensitive `LIKE`
 patterns that decode to one byte-exact key, `IS TRUE` around a bounded
 predicate, and negated inequality or distinctness that proves equality.
+The same proof can extend through double negation, Boolean equality or
+distinctness against literal `TRUE` or `FALSE`, and `IS FALSE`, `IS NOT TRUE`, or
+`IS NOT FALSE` tests. When a test accepts NULL, the proof must account
+for every key on which the operand could be NULL.
 Two leading inclusive bounds with the same non-NULL byte-exact endpoint
 also identify a single key, including equal-endpoint `BETWEEN` and
 `BETWEEN SYMMETRIC` predicates.

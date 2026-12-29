@@ -383,28 +383,12 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		case "IS TRUE":
 			_, ok := set.collect(env, x.X)
 			return false, ok
-		case "NOT", "IS FALSE":
-			if f, ok := x.X.(*Func); ok {
-				nullable, ok := set.arrayKeys(env, f, true)
-				return x.Op == "NOT" && nullable, ok
-			}
-			if x.Op != "NOT" {
-				return false, false
-			}
-			b, ok := x.X.(*Binary)
-			if !ok {
-				return false, false
-			}
-			positive := *b
-			switch b.Op {
-			case "<>":
-				positive.Op = "="
-			case "IS DISTINCT FROM":
-				positive.Op = "IS NOT DISTINCT FROM"
-			default:
-				return false, false
-			}
-			return set.collect(env, &positive)
+		case "IS FALSE":
+			set.orderedGuard = true
+			_, ok := set.negatedKeys(env, x.X)
+			return false, ok
+		case "NOT":
+			return set.negatedKeys(env, x.X)
 		default:
 			return false, false
 		}
@@ -445,11 +429,20 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 			return false, ok && !leftNull
 		case "IS NOT DISTINCT FROM":
 			nullSafe = true
-		case "=":
+		case "=", "IS DISTINCT FROM":
 		default:
 			return false, false
 		}
 		key, other := x.L, x.R
+		if wantTrue, ok := flexBooleanLiteral(other); ok {
+			return set.booleanComparisonKeys(env, x.Op, key, wantTrue)
+		}
+		if wantTrue, ok := flexBooleanLiteral(key); ok {
+			return set.booleanComparisonKeys(env, x.Op, other, wantTrue)
+		}
+		if x.Op == "IS DISTINCT FROM" {
+			return false, false
+		}
 		if localUnmanagedKey(other) {
 			key, other = other, key
 		}
@@ -484,6 +477,69 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		return false, false
 	}
 	return set.addValues(values, nullSafe)
+}
+
+func (set *flexUnmanagedKeySet) negatedKeys(env *evalEnv, expr Expr) (bool, bool) {
+	switch x := expr.(type) {
+	case *Func:
+		return set.arrayKeys(env, x, true)
+	case *Binary:
+		positive := *x
+		switch x.Op {
+		case "<>":
+			positive.Op = "="
+		case "IS DISTINCT FROM":
+			positive.Op = "IS NOT DISTINCT FROM"
+		default:
+			return false, false
+		}
+		return set.collect(env, &positive)
+	case *Unary:
+		set.orderedGuard = true
+		switch x.Op {
+		case "NOT":
+			return set.collect(env, x.X)
+		case "IS TRUE":
+			nullable, ok := set.collect(env, &Unary{Op: "NOT", X: x.X})
+			return false, ok && !nullable
+		case "IS FALSE":
+			nullable, ok := set.collect(env, x.X)
+			return false, ok && !nullable
+		}
+	}
+	return false, false
+}
+
+// A Boolean comparison uses the corresponding truth test for key discovery.
+// The original expression still runs on every fetched row.
+func (set *flexUnmanagedKeySet) booleanComparisonKeys(env *evalEnv, op string, predicate Expr, wantTrue bool) (bool, bool) {
+	set.orderedGuard = true
+	if op == "IS DISTINCT FROM" {
+		wantTrue = !wantTrue
+	}
+	if !wantTrue {
+		predicate = &Unary{Op: "NOT", X: predicate}
+	}
+	nullable, ok := set.collect(env, predicate)
+	switch op {
+	case "=":
+		return nullable, ok
+	case "IS NOT DISTINCT FROM":
+		return false, ok
+	case "IS DISTINCT FROM":
+		// DISTINCT accepts NULL. Use the opposite proof only when there
+		// cannot be a NULL outside its candidate keys.
+		return false, ok && !nullable
+	}
+	return false, false
+}
+
+func flexBooleanLiteral(expr Expr) (bool, bool) {
+	lit, ok := expr.(*Literal)
+	if !ok || lit.V.T.Kind != KindBool || lit.V.Null {
+		return false, false
+	}
+	return lit.V.I != 0, true
 }
 
 func (set *flexUnmanagedKeySet) addValues(values []Value, nullSafe bool) (nullable, ok bool) {
