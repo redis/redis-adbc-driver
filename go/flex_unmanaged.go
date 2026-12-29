@@ -165,7 +165,7 @@ func (d *flexUnmanagedScan) next(ctx context.Context) (keys []string, rows []agg
 		bytes += size
 		end++
 	}
-	keys, err = d.store.flexUnmanagedMembers(ctx, d.meta, d.pending[:end])
+	keys, err = d.store.flexUnmanagedMembers(ctx, d.meta, d.pending[:end], d.direct && len(d.pending) == 1)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -204,7 +204,7 @@ func (d *flexUnmanagedScan) checkIndex(ctx context.Context) error {
 	return nil
 }
 
-func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys []string) ([]string, error) {
+func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys []string, point bool) ([]string, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -255,5 +255,5 @@ func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys 
 	if !s.flexEnabled() || len(misses) == 0 {
 		return members, nil
 	}
-	return s.resolveFlexInkeysMisses(ctx, node, meta.index(), members, misses)
+	return s.resolveFlexInkeysMisses(ctx, node, meta.index(), members, misses, point)
 }

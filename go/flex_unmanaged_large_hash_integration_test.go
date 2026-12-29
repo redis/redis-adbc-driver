@@ -3,6 +3,7 @@
 package redis
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,8 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // A Flex singleton INKEYS lookup can miss indexed HASHes on both sides of
@@ -115,10 +118,130 @@ func TestFlexUnmanagedLargeHashes(t *testing.T) {
 	h.expectRows("SELECT n, blob IS NULL FROM t WHERE __key = 'app:4'", "4|true")
 }
 
-// The Flex UPDATE function refuses a change that would grow a HASH's bound to
-// 8 MiB or more, before writing it; its read-only check gives the same answer.
-// Changes that don't grow a HASH are applied without measuring it. Run on Flex
-// and RAM: the functions don't depend on the mode.
+func TestSQLUnmanagedUpdateWideHash(t *testing.T) {
+	h, raw, _ := unmanagedIngestFixture(t, false)
+	for start := 0; start < 9000; start += 1000 {
+		fields := make([]any, 0, 2000)
+		for i := start; i < start+1000; i++ {
+			fields = append(fields, fmt.Sprintf("field%d", i), "x")
+		}
+		if err := raw.HSet(h.ctx, "app:seed", fields...).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := raw.Expire(h.ctx, "app:seed", time.Hour).Err(); err != nil {
+		t.Fatal(err)
+	}
+	h.exec("UPDATE live SET extra = 'a longer value' WHERE __key = 'app:seed'")
+	h.expectRows("SELECT n, extra FROM live WHERE __key = 'app:seed'", "10|a longer value")
+	if fields := raw.HLen(h.ctx, "app:seed").Val(); fields != 9002 {
+		t.Fatalf("source HASH contains %d fields, want 9002", fields)
+	}
+	if ttl := raw.TTL(h.ctx, "app:seed").Val(); ttl < 59*time.Minute || ttl > time.Hour {
+		t.Fatalf("source HASH TTL is %s", ttl)
+	}
+}
+
+func TestSQLUnmanagedPointReadAboveMembershipLimit(t *testing.T) {
+	h, raw, _ := newSnapshotHarness(t)
+	if err := raw.Do(h.ctx, "FT.CREATE", "app_idx", "ON", "HASH", "PREFIX", 2, "app:", "other:",
+		"FILTER", "@n >= 0", "SCHEMA", "n", "NUMERIC").Err(); err != nil {
+		t.Fatal(err)
+	}
+	const filler = flexInkeysPointProofLimit - 3
+	for start := 0; start < filler; start += 256 {
+		pipe := raw.Pipeline()
+		for i := start; i < min(start+256, filler); i++ {
+			pipe.HSet(h.ctx, "app:small"+strconv.Itoa(i), "n", i)
+		}
+		if _, err := pipe.Exec(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := raw.HSet(h.ctx, "app:2", "n", 91, "extra", strings.Repeat("x", 9<<20)).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.HSet(h.ctx, "other:nested:excluded", "n", -1).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.HSet(h.ctx, "other:nested:included", "n", 92).Err(); err != nil {
+		t.Fatal(err)
+	}
+	source := &store{client: raw}
+	waitFor(t, "large source index populated", func() bool {
+		n, err := source.countMatches(h.ctx, "app_idx", "*")
+		return err == nil && n == filler+2
+	})
+	for _, option := range [][2]string{{OptionStringForeignIndexesMode, "unmanaged"}, {OptionStringForeignIndexes, "true"}} {
+		if err := h.setConnOption(option[0], option[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reply, err := raw.Do(h.ctx, "FT.SEARCH", "app_idx", "*", "INKEYS", 1, "app:2", "LIMIT", 0, 0, "DIALECT", 2).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, err := parseSearchCount(reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("native INKEYS count: %d", count)
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'app:2'", "91")
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'other:nested:included'", "92")
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'other:nested:excluded'")
+}
+
+type flexWideHashWatchHook struct {
+	snapshotHook
+	change func() error
+}
+
+func (h *flexWideHashWatchHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []goredis.Cmder) error {
+		if err := next(ctx, cmds); err != nil {
+			return err
+		}
+		for _, cmd := range cmds {
+			if args := cmd.Args(); len(args) > 1 && args[1] == flexWideHashPage.Name() && h.change != nil {
+				change := h.change
+				h.change = nil
+				return change()
+			}
+		}
+		return nil
+	}
+}
+
+func TestFlexWideUpdateWatch(t *testing.T) {
+	h, raw, _ := newSnapshotHarnessOptions(t, false, false, nil)
+	const key = "upd:wide"
+	if err := raw.HSet(h.ctx, key, "n", "1").Err(); err != nil {
+		t.Fatal(err)
+	}
+	s := snapshotTestStore(t, raw)
+	addTestHook(s.client, &flexWideHashWatchHook{change: func() error {
+		return raw.HSet(h.ctx, key, "source", "racer").Err()
+	}})
+	change := rowChange{key: key, set: []any{"n", "123"}}
+	if _, err := s.checkOrUpdateFlexWideHash(h.ctx, change, true); sqlState(err) != "40001" {
+		t.Fatalf("concurrent mutation returned %v, want SQLSTATE 40001", err)
+	}
+	if got := raw.HGet(h.ctx, key, "n").Val(); got != "1" {
+		t.Fatalf("aborted UPDATE wrote n=%s", got)
+	}
+	if err := raw.HSet(h.ctx, key, "blob", strings.Repeat("x", 8<<20)).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.checkOrUpdateFlexWideHash(h.ctx, change, true); err != nil || n != -2 {
+		t.Fatalf("wide UPDATE of oversized HASH returned %d, %v", n, err)
+	}
+	if got := raw.HGet(h.ctx, key, "n").Val(); got != "1" {
+		t.Fatalf("over-limit UPDATE wrote n=%s", got)
+	}
+}
+
+// The single-function size check refuses oversized writes and defers wide
+// HASHes. Changes that do not grow a HASH need no measurement.
 func TestFlexKeyRowUpdateSizeCheck(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessOptions(t, false, false, nil)
 	ctx := h.ctx

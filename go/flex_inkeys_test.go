@@ -130,7 +130,9 @@ func TestFlexInkeysMissesUseApplicationIndex(t *testing.T) {
 		s, hook := flexInkeysStore(t, true, counts, types)
 		hook.count = 3
 		hook.proof = []any{int64(3), "app:hit", binaryKey, binaryKey}
-		read := s.flexUnmanagedMembers
+		read := func(ctx context.Context, meta *tableMeta, keys []string) ([]string, error) {
+			return s.flexUnmanagedMembers(ctx, meta, keys, false)
+		}
 		if retained {
 			read = (&retainedCapture{store: s}).members
 		}
@@ -157,7 +159,7 @@ func TestFlexInkeysMissesRequireCompleteProof(t *testing.T) {
 			s, hook := flexInkeysStore(t, true, map[string]int64{"app:hit": 1, "app:miss": 0}, map[string]any{"app:miss": "hash"})
 			hook.count = 2
 			hook.proof = proof
-			members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:hit", "app:miss"})
+			members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:hit", "app:miss"}, false)
 			if members != nil || err == nil || hook.proofs != 1 {
 				t.Fatalf("proof %v returned members %v and error %v", proof, members, err)
 			}
@@ -165,7 +167,7 @@ func TestFlexInkeysMissesRequireCompleteProof(t *testing.T) {
 	}
 	s, hook := flexInkeysStore(t, true, map[string]int64{"app:miss": 0}, map[string]any{"app:miss": "hash"})
 	hook.count = flexInkeysProofLimit
-	if members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:miss"}); err == nil || members != nil || hook.proofs != 0 {
+	if members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:miss"}, false); err == nil || members != nil || hook.proofs != 0 {
 		t.Fatalf("over-budget index returned members %v and error %v", members, err)
 	}
 }
@@ -173,22 +175,44 @@ func TestFlexInkeysMissesRequireCompleteProof(t *testing.T) {
 func TestFlexInkeysMissesRequireDirectTypeReplies(t *testing.T) {
 	for _, reply := range []any{goredis.Nil, int64(42), "", errors.New("NOPERM TYPE denied")} {
 		s, hook := flexInkeysStore(t, true, map[string]int64{"app:miss": 0}, map[string]any{"app:miss": reply})
-		if members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:miss"}); err == nil || members != nil || hook.proofs != 0 {
+		if members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:miss"}, false); err == nil || members != nil || hook.proofs != 0 {
 			t.Fatalf("TYPE %v returned members %v and error %v", reply, members, err)
 		}
 	}
 	s, hook := flexInkeysStore(t, true, nil, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := s.resolveFlexInkeysMisses(ctx, searchConn{s.client}, "app_idx", nil, []string{"app:miss"}); err == nil || len(hook.typed) != 0 {
+	if _, err := s.resolveFlexInkeysMisses(ctx, searchConn{s.client}, "app_idx", nil, []string{"app:miss"}, false); err == nil || len(hook.typed) != 0 {
 		t.Fatalf("cancelled check: %v after %v", err, hook.typed)
+	}
+}
+
+func TestFlexInkeysPointProofLimit(t *testing.T) {
+	s, hook := flexInkeysStore(t, true, map[string]int64{"app:miss": 0}, map[string]any{"app:miss": "hash"})
+	hook.count = flexInkeysPointProofLimit - 1
+	proof := make([]any, hook.count+1)
+	proof[0] = hook.count
+	proof[1] = "app:miss"
+	for i := 2; i < len(proof); i++ {
+		proof[i] = fmt.Sprintf("app:other-%d", i)
+	}
+	hook.proof = proof
+	keys := []string{"app:miss"}
+	members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, keys, true)
+	if err != nil || !slices.Equal(members, keys) || hook.proofs != 1 {
+		t.Fatalf("point proof: members %q, proof requests %d, error %v", members, hook.proofs, err)
+	}
+	hook.count++
+	members, err = s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, keys, true)
+	if err == nil || members != nil || hook.proofs != 1 {
+		t.Fatalf("oversize point proof: members %q, proof requests %d, error %v", members, hook.proofs, err)
 	}
 }
 
 func TestFlexInkeysAbsentKeysNeedNoProof(t *testing.T) {
 	for _, flex := range []bool{false, true} {
 		s, hook := flexInkeysStore(t, flex, map[string]int64{"app:hit": 1, "app:gone": 0}, map[string]any{"app:gone": "none"})
-		members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:hit", "app:gone"})
+		members, err := s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, []string{"app:hit", "app:gone"}, false)
 		if err != nil || !slices.Equal(members, []string{"app:hit"}) || hook.proofs != 0 || (len(hook.typed) > 0) != flex {
 			t.Fatalf("flex=%v: members %v, types %v, proofs %d, err %v", flex, members, hook.typed, hook.proofs, err)
 		}
@@ -251,7 +275,6 @@ func TestFlexUpdateSizeCheckBeforeWriting(t *testing.T) {
 		text  string
 	}{
 		"limit":     {int64(-2), adbc.StatusInvalidArgument, `unmanaged UPDATE would grow HASH "app:b" to 8 MiB or more`},
-		"budget":    {int64(-3), adbc.StatusNotImplemented, `cannot check whether unmanaged UPDATE would grow HASH "app:b" to 8 MiB`},
 		"code":      {int64(2), adbc.StatusIO, "invalid Flex unmanaged UPDATE size reply"},
 		"empties":   {int64(-1), adbc.StatusIO, "invalid Flex unmanaged UPDATE size reply"},
 		"string":    {"1", adbc.StatusIO, "invalid Flex unmanaged UPDATE size reply"},

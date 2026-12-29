@@ -277,7 +277,7 @@ func (c *retainedCapture) members(ctx context.Context, meta *tableMeta, keys []s
 		var members []string
 		for first := 0; first < len(keys); first += 128 {
 			batch := keys[first:min(first+128, len(keys))]
-			matched, err := c.store.flexUnmanagedMembers(ctx, meta, batch)
+			matched, err := c.store.flexUnmanagedMembers(ctx, meta, batch, false)
 			if err != nil {
 				return nil, err
 			}

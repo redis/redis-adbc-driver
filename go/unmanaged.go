@@ -189,7 +189,7 @@ func (s *store) registerUnmanagedExpected(ctx context.Context, meta *tableMeta, 
 	if s.flexEnabled() {
 		// Verify the exact singleton membership command before advertising a
 		// registration. This reads index membership without changing the source.
-		if _, err := s.flexUnmanagedMembers(wctx, meta, []string{meta.prefix()}); err != nil {
+		if _, err := s.flexUnmanagedMembers(wctx, meta, []string{meta.prefix()}, false); err != nil {
 			return err
 		}
 	}
@@ -376,6 +376,9 @@ func (s *store) updateUnmanagedRows(ctx context.Context, meta *tableMeta, change
 		args := append(update.Args(1), change.key)
 		args = append(args, keyRowArgs(change)...)
 		n, err := once(rowCtx, s.client, args...).Int64()
+		if err == nil && n == -3 && s.flexEnabled() {
+			n, err = s.checkOrUpdateFlexWideHash(ctx, change, true)
+		}
 		if err != nil {
 			return wrapRedis(err, "unmanaged UPDATE failed; source writes may be partially applied")
 		}

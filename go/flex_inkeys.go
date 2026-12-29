@@ -24,7 +24,11 @@ func flexHashBytes(fields, bytes int) int { return 32 + 24*fields + bytes }
 // even if the server reports its total as the page size.
 const flexInkeysProofLimit = 4096
 
-func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string) ([]string, error) {
+// A single explicit key lookup may read a larger proof once. Source scans
+// retain the smaller bound because each scan page can require its own proof.
+const flexInkeysPointProofLimit = 16384
+
+func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string, point bool) ([]string, error) {
 	if err := cancelled(ctx); err != nil {
 		return nil, err
 	}
@@ -73,8 +77,12 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 	if err != nil {
 		return nil, err
 	}
-	if expected < 0 || expected >= flexInkeysProofLimit {
-		return nil, errorf(adbc.StatusNotImplemented, "cannot verify Flex INKEYS miss for %.256q: application index %q must return fewer than %d keys", unresolved[0], index, flexInkeysProofLimit)
+	limit := flexInkeysProofLimit
+	if point {
+		limit = flexInkeysPointProofLimit
+	}
+	if expected < 0 || expected >= int64(limit) {
+		return nil, errorf(adbc.StatusNotImplemented, "cannot verify Flex INKEYS miss for %.256q: application index %q must return fewer than %d keys", unresolved[0], index, limit)
 	}
 	// Deliberately omit INKEYS and do not infer membership from source HASHes.
 	// Search applies the application index's own FILTER and prefix rules.
@@ -151,8 +159,8 @@ if grow > 0 then
 end
 `
 
-// flexKeyRowSizeBudget is flexKeyRowSizeLua's work budget. Unlike a read, an
-// update can't resume its measurement in a later call and stay atomic.
+// flexKeyRowSizeBudget is the work budget for the single-function size check.
+// A wider HASH falls back to paged measurement under WATCH.
 const flexKeyRowSizeBudget = 8192
 
 // flexKeyRowUpdateLua is keyRowUpdateLua with flexKeyRowSizeLua's refusals.
@@ -193,7 +201,14 @@ func (s *store) checkFlexKeyRowSizes(ctx context.Context, changes []rowChange) e
 			if err != nil {
 				return wrapRedis(err, "Flex unmanaged UPDATE size check failed")
 			}
-			if n, ok := reply.(int64); !ok || n != 0 && n != 1 {
+			n, ok := reply.(int64)
+			if ok && n == -3 {
+				n, err = s.checkOrUpdateFlexWideHash(ctx, chunk[i], false)
+				if err != nil {
+					return wrapRedis(err, "Flex unmanaged UPDATE size check failed")
+				}
+			}
+			if !ok || n != 0 && n != 1 {
 				return flexKeyRowSizeError(chunk[i].key, n, false)
 			}
 		}
@@ -216,7 +231,7 @@ func flexKeyRowSizeError(key string, code int64, written bool) error {
 	case -2:
 		return errorf(adbc.StatusInvalidArgument, "unmanaged UPDATE would grow HASH %.256q to 8 MiB or more; Search on Flex FT.SEARCH INKEYS can miss such HASHes, so Flex reads could not return it%s", key, suffix)
 	case -3:
-		return errorf(adbc.StatusNotImplemented, "Flex mode cannot check whether unmanaged UPDATE would grow HASH %.256q to 8 MiB: it has more fields than one atomic check measures (about 8,000), and Search on Flex FT.SEARCH INKEYS can miss HASHes of 8 MiB or more%s", key, suffix)
+		return errorf(adbc.StatusNotImplemented, "Flex mode cannot check whether unmanaged UPDATE would grow HASH %.256q to 8 MiB within the paged measurement budget%s", key, suffix)
 	}
 	return errorf(adbc.StatusIO, "invalid Flex unmanaged UPDATE size reply%s", suffix)
 }
