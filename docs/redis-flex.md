@@ -400,7 +400,12 @@ can check one complete list with up to 16,383 results when the lookup fits
 one batch of 128 terms and 1 MiB of key requests. This includes `IN`,
 equality `ANY` with exact string arrays, `IS NOT DISTINCT FROM`, and
 `OR` branches bounded by such predicates. Positive uncorrelated membership
-subqueries can also supply exact keys from their cached result rows. A leading key guard can bound a
+subqueries can supply exact keys from cached rows or a small, read-only
+projection, including under `OR`. A decorrelated `EXISTS` with one byte-exact
+correlation to `__key` can use the keys of its bounded inner relation. The
+driver limits early reads to already materialized rows or small managed
+snapshots and keeps volatile projections and complex predicates on the
+ordinary evaluation path. A leading key guard can bound a
 branch with extra filters when it is false outside the explicit keys.
 The driver still evaluates the full predicate. SQL comparisons that ignore
 CHAR padding use ordinary scan evaluation. Multiple documents for one HASH

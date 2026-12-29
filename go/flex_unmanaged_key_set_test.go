@@ -74,3 +74,24 @@ func TestFlexUnmanagedCachedMembershipKeys(t *testing.T) {
 		t.Fatal("an oversized subquery supplied exact keys")
 	}
 }
+
+func TestFlexUnmanagedUncachedKeyBodyBudget(t *testing.T) {
+	col := &ColumnRef{Name: "k"}
+	body := &selectPlan{
+		sel:   &SelectStmt{Where: &IsNull{X: col, Not: true}},
+		meta:  &tableMeta{isMem: true, mem: make([]map[string]Value, flexUnmanagedBatchRows/2)},
+		items: []planItem{{expr: col, typ: typeString}},
+	}
+	var keys flexUnmanagedKeySet
+	if !keys.allowSubquery(t.Context(), body) || !keys.allowSubquery(t.Context(), body) {
+		t.Fatal("small read-only projections should fit the combined budget")
+	}
+	if keys.allowSubquery(t.Context(), body) {
+		t.Fatal("a further body would exceed the combined probe budget")
+	}
+	keys = flexUnmanagedKeySet{}
+	body.items[0].expr = &Cast{X: &Func{Name: "NEXTVAL", Args: []Expr{&Literal{V: stringValue("seq")}}}, T: typeString}
+	if keys.allowSubquery(t.Context(), body) {
+		t.Fatal("a sequence read cannot be evaluated to discover a candidate set")
+	}
+}

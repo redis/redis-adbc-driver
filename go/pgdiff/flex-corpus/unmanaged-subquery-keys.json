@@ -41,15 +41,20 @@
   ],
   "probe_matrix": {
     "queries": {
-      "rows": "SELECT n FROM redis_foreign.{{schema}}_app WHERE {{predicate}} ORDER BY n",
-      "aggregates": "SELECT count(*), sum(n) FROM redis_foreign.{{schema}}_app WHERE {{predicate}}"
+      "rows": "SELECT n FROM redis_foreign.{{schema}}_app AS a WHERE {{predicate}} ORDER BY n",
+      "aggregates": "SELECT count(*), sum(n) FROM redis_foreign.{{schema}}_app AS a WHERE {{predicate}}"
     },
     "predicates": {
       "in-values": "__key IN (VALUES ('{{schema}}:app:wide'), ('{{schema}}:app:other'), ('{{schema}}:app:wide'), ('{{schema}}:app:excluded'), ('{{schema}}:other:outside'), (NULL))",
       "in-table": "__key IN (SELECT k FROM wanted)",
       "any-table": "__key = ANY (SELECT k FROM wanted)",
       "in-cte": "__key IN (WITH wanted_keys AS (SELECT k FROM wanted) SELECT k FROM wanted_keys)",
-      "concat-in": "__key IN ('{{schema}}:app:' || 'wide', '{{schema}}:app:other', '{{schema}}:app:excluded')"
+      "concat-in": "__key IN ('{{schema}}:app:' || 'wide', '{{schema}}:app:other', '{{schema}}:app:excluded')",
+      "correlated-exists": "EXISTS (SELECT 1 FROM wanted WHERE k = a.__key)",
+      "correlated-exists-or": "EXISTS (SELECT 1 FROM wanted WHERE k = a.__key AND k IS NOT NULL) OR __key = '{{schema}}:app:other'",
+      "in-table-or": "__key IN (SELECT k FROM wanted) OR __key = '{{schema}}:app:other'",
+      "in-table-or-guard": "(__key IN (SELECT k FROM wanted WHERE k IS NOT NULL) AND n = 9001) OR __key = '{{schema}}:app:excluded'",
+      "in-values-on-right": "__key = '{{schema}}:app:wide' OR __key IN (VALUES ('{{schema}}:app:other'), ('{{schema}}:app:excluded'), (NULL))"
     }
   }
 }

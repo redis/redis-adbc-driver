@@ -148,8 +148,9 @@ func flexUnmanagedArrayKeys(env *evalEnv, f *Func) ([]Value, bool, bool) {
 }
 
 type flexUnmanagedKeySet struct {
-	values []Value
-	nodes  int
+	values    []Value
+	nodes     int
+	probeRows int
 }
 
 // collect proves that the expression cannot match outside the collected keys.
@@ -208,7 +209,7 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 			return false, false
 		}
 	case *Subquery:
-		values, ok = flexCachedUnmanagedKeys(env, x)
+		values, ok = set.subqueryKeys(env, x)
 		if !ok {
 			return false, false
 		}
@@ -228,16 +229,31 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	return nullable, true
 }
 
-// The WHERE planner already materializes positive uncorrelated membership
-// conjuncts to check for an empty set. Reuse their rows and leave a nested
-// subquery that has not run to normal SQL evaluation and short-circuiting.
-func flexCachedUnmanagedKeys(env *evalEnv, sq *Subquery) ([]Value, bool) {
-	if sq.Kind != SubqueryIn || sq.Not || sq.correlated || sq.semi != nil || sq.rowCompare ||
-		!localUnmanagedKey(sq.X) || env.exec == nil || env.exec.cache == nil {
+// subqueryKeys reuses positive IN's already materialized rows or proves that
+// an unread simple body is safe to materialize for candidate discovery.
+func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery) ([]Value, bool) {
+	e := env.exec
+	if sq.Not || e == nil || e.cache == nil || e.planOnly {
 		return nil, false
 	}
-	rows, cached := env.exec.cache.sub[sq]
-	if !cached || len(rows) > flexUnmanagedBatchRows {
+	if sq.Kind == SubqueryExists {
+		return set.existsKeys(env, sq)
+	}
+	if sq.Kind != SubqueryIn || sq.correlated || sq.semi != nil || sq.rowCompare || !localUnmanagedKey(sq.X) {
+		return nil, false
+	}
+	rows, cached := e.cache.sub[sq]
+	if !cached {
+		if !set.allowSubquery(env.ctx, sq.plan) {
+			return nil, false
+		}
+		var err error
+		rows, err = e.subqueryRows(env.ctx, sq, env)
+		if err != nil {
+			return nil, false // only the ordinary residual decides if the branch reports an error
+		}
+	}
+	if len(rows) > flexUnmanagedBatchRows {
 		return nil, false
 	}
 	values := make([]Value, 0, len(rows))
@@ -248,6 +264,91 @@ func flexCachedUnmanagedKeys(env *evalEnv, sq *Subquery) ([]Value, bool) {
 		values = append(values, row[0])
 	}
 	return values, true
+}
+
+// existsKeys uses the complete key set of a single equality correlation to
+// the physical key. The semi-join planner has checked the correlation and
+// the residual still evaluates EXISTS on every fetched row.
+func (set *flexUnmanagedKeySet) existsKeys(env *evalEnv, sq *Subquery) ([]Value, bool) {
+	sj := sq.semi
+	if sj == nil || len(sj.outer) != 1 || sj.outer[0].name != keyField || len(sj.resid) != 0 ||
+		!unmanagedExactKeyType(sj.types[0]) {
+		return nil, false
+	}
+	e := env.exec
+	r := e.cache.semi[sq]
+	if r == nil || !r.built {
+		if r != nil && (r.failed || r.projectedErr != nil) || !set.allowSubquery(env.ctx, sj.plan) {
+			return nil, false
+		}
+		// Only build this bounded body. The shared semi-join path may
+		// evaluate other predicates, which this disjunction need not visit.
+		r = &semiResult{eager: true}
+		b := newSemiBuilder(e, sq, r)
+		subqueryStats.semiJoins.Add(1)
+		if err := e.isolatedChild().visitSelectRows(env.ctx, sj.plan, e.params, b.add); err != nil {
+			return nil, false
+		}
+		b.finish()
+		e.cache.semi[sq] = r
+	}
+	if len(r.distinct) != 1 || len(r.distinct[0]) > min(maxUnionTerms, flexUnmanagedBatchRows) {
+		return nil, false
+	}
+	return r.distinct[0], true
+}
+
+// allowSubquery bounds speculative reads across all arms using materialized
+// rows or immutable snapshot counts. Limit speculation to a plain projection
+// and predicates that cannot touch session state or execute another query.
+func (set *flexUnmanagedKeySet) allowSubquery(ctx context.Context, p *selectPlan) bool {
+	if p == nil || p.meta == nil || len(p.items) != 1 || !unmanagedExactKeyType(p.items[0].typ) ||
+		p.setop != nil || p.recursive != nil || p.aggregate || p.grouping != nil || p.windowed() ||
+		len(p.order) != 0 || p.having != nil || p.distinct || len(p.distinctOn) != 0 || len(p.sel.With) != 0 {
+		return false
+	}
+	col, ok := p.items[0].expr.(*ColumnRef)
+	if !ok || col.Outer != 0 || col.whole != nil || col.outerAgg != nil ||
+		exprContains(p.sel.Where, func(x Expr) bool {
+			switch n := x.(type) {
+			case *Literal, *IsNull:
+				return false
+			case *ColumnRef:
+				return n.Outer != 0 || n.whole != nil || n.outerAgg != nil
+			case *Binary:
+				return n.Op != "AND" && n.Op != "OR"
+			default:
+				return true
+			}
+		}) {
+		return false
+	}
+	m := p.meta
+	if m.lazy != nil || m.join != nil || m.group != nil || m.view != nil {
+		return false
+	}
+	remaining := int64(flexUnmanagedBatchRows - set.probeRows)
+	rows := int64(0)
+	if m.isMem {
+		rows = int64(m.memLen())
+	} else {
+		scope := snapshotOf(ctx)
+		if scope == nil || scope.pin == nil || !managedRowIDTable(m) || m.SnapshotRows == nil ||
+			snapshotOwns(ctx, m.prefix()) || validateSnapshotDescriptor(ctx, m) != nil {
+			return false
+		}
+		for _, seg := range m.snapshotSegments() {
+			if seg.Rows > remaining-rows {
+				return false
+			}
+			rows += seg.Rows
+		}
+	}
+	if rows > remaining {
+		return false
+	}
+	set.probeRows += int(rows)
+	return true
 }
 
 // Read one bounded batch of byte-exact keys for an explicit key predicate.
