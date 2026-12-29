@@ -123,33 +123,34 @@ func flexLocalColumn(ref *ColumnRef) bool {
 
 // Keep only row operands that can be evaluated without running an expression
 // on rows that the projected key proof will skip.
-func flexMembershipKeyColumn(operand Expr) (keyColumn, width int, ok bool) {
-	if localUnmanagedKey(operand) {
-		return 0, 1, true
+func flexMembershipKeyColumn(env *evalEnv, operand Expr) (keyColumn, width int, affixes []flexKeyAffix, ok bool) {
+	if parts, ok := keyAffixes(env, operand); ok {
+		return 0, 1, parts, true
 	}
 	row, ok := operand.(*RowExpr)
 	if !ok {
-		return 0, 0, false
+		return 0, 0, nil, false
 	}
 	keyColumn = -1
 	for i, item := range row.Items {
-		if localUnmanagedKey(item) {
+		if parts, ok := keyAffixes(env, item); ok {
 			if keyColumn < 0 {
 				keyColumn = i
+				affixes = parts
 			}
 			continue
 		}
 		switch x := item.(type) {
 		case *ColumnRef:
 			if !flexLocalColumn(x) {
-				return 0, 0, false
+				return 0, 0, nil, false
 			}
 		case *Literal:
 		default:
-			return 0, 0, false
+			return 0, 0, nil, false
 		}
 	}
-	return keyColumn, len(row.Items), keyColumn >= 0
+	return keyColumn, len(row.Items), affixes, keyColumn >= 0
 }
 
 // Accept literal or bound values, text casts, concatenation and array
@@ -222,7 +223,7 @@ func keyAffixes(env *evalEnv, expr Expr) ([]flexKeyAffix, bool) {
 }
 
 func (set *flexUnmanagedKeySet) arrayKeys(env *evalEnv, f *Func, negated bool) (bool, bool) {
-	if f.Name != "__ARRAY_COMPARE" || len(f.Args) != 4 || !localUnmanagedKey(f.Args[0]) {
+	if f.Name != "__ARRAY_COMPARE" || len(f.Args) != 4 {
 		return false, false
 	}
 	op, opOK := f.Args[2].(*Literal)
@@ -233,10 +234,14 @@ func (set *flexUnmanagedKeySet) arrayKeys(env *evalEnv, f *Func, negated bool) (
 	if (!negated && op.V.S != "=") || (negated && op.V.S != "<>" && op.V.S != "!=") {
 		return false, false
 	}
+	parts, ok := keyAffixes(env, f.Args[0])
+	if !ok {
+		return false, false
+	}
 	// NOT (k <> ANY(a)) has the same truth value as k = ALL(a),
 	// and NOT (k <> ALL(a)) has the same truth value as k = ANY(a).
 	all := (quantifier.V.I != 0) != negated
-	set.orderedGuard = set.orderedGuard || negated || all
+	set.orderedGuard = set.orderedGuard || negated || all || len(parts) > 0
 	v, err := env.eval(f.Args[1])
 	if err != nil {
 		return false, false
@@ -247,11 +252,7 @@ func (set *flexUnmanagedKeySet) arrayKeys(env *evalEnv, f *Func, negated bool) (
 	if v.T.Kind != KindArray || !unmanagedExactKeyType(v.T.element()) {
 		return false, false
 	}
-	values := v.fields()
-	if !all {
-		return set.addValues(values, false)
-	}
-	return set.addAllValues(values)
+	return set.addAffixedValues(v.fields(), parts, all, false)
 }
 
 func (set *flexUnmanagedKeySet) addAllValues(values []Value) (bool, bool) {
@@ -282,7 +283,7 @@ func (set *flexUnmanagedKeySet) addAllValues(values []Value) (bool, bool) {
 // byte string. LIKE works on runes, so a replacement rune could also match
 // invalid UTF-8 bytes in an application-owned Redis key.
 func flexLiteralLikeKey(env *evalEnv, f *Func) (Value, bool) {
-	if len(f.Args) < 2 || len(f.Args) > 3 || !localUnmanagedKey(f.Args[0]) || !flexKeyConstant(f.Args[1]) {
+	if len(f.Args) < 2 || len(f.Args) > 3 || !flexKeyConstant(f.Args[1]) {
 		return Value{}, false
 	}
 	pattern, err := env.eval(f.Args[1])
@@ -422,8 +423,6 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	if set.nodes >= 3*flexUnmanagedKeyTerms {
 		return false, false
 	}
-	var values []Value
-	nullSafe := false
 	switch x := expr.(type) {
 	case *Case:
 		set.orderedGuard = true
@@ -443,6 +442,7 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 			return false, false
 		}
 	case *Binary:
+		nullSafe := false
 		// Row comparisons can mark their scalar items as nested. A leading
 		// equality on the physical key still bounds that row comparison.
 		// The checks below require a scalar key and a byte-exact value.
@@ -505,27 +505,7 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 		if !ok {
 			return false, false
 		}
-		if len(parts) > 0 {
-			set.orderedGuard = true
-			if !v.Null {
-				if !unmanagedExactKeyType(v.T) {
-					return false, false
-				}
-				key := v.S
-				for _, part := range parts {
-					if part.prefix {
-						key, ok = strings.CutPrefix(key, part.text)
-					} else {
-						key, ok = strings.CutSuffix(key, part.text)
-					}
-					if !ok {
-						return false, true
-					}
-				}
-				v = stringValue(key)
-			}
-		}
-		values = []Value{v}
+		return set.addAffixedValues([]Value{v}, parts, false, nullSafe)
 	case *Func:
 		switch x.Name {
 		case "COALESCE":
@@ -536,7 +516,11 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 			if !ok {
 				return false, false
 			}
-			values = []Value{v}
+			parts, ok := keyAffixes(env, x.Args[0])
+			if !ok {
+				return false, false
+			}
+			return set.addAffixedValues([]Value{v}, parts, false, false)
 		default:
 			return set.arrayKeys(env, x, false)
 		}
@@ -545,7 +529,53 @@ func (set *flexUnmanagedKeySet) collect(env *evalEnv, expr Expr) (nullable, ok b
 	default:
 		return false, false
 	}
+}
+
+// Values without the fixed text cannot equal the concatenated key. For ALL,
+// one such value makes the predicate false, even when other values are NULL.
+func (set *flexUnmanagedKeySet) addAffixedValues(values []Value, parts []flexKeyAffix, all, nullSafe bool) (bool, bool) {
+	if len(parts) > 0 {
+		set.orderedGuard = true
+		if len(values) > flexUnmanagedKeyTerms || (!all && len(values) > flexUnmanagedKeyTerms-len(set.values)) {
+			return false, false
+		}
+		keys := make([]Value, 0, len(values))
+		for _, v := range values {
+			if v.Null {
+				keys = append(keys, v)
+				continue
+			}
+			if !unmanagedExactKeyType(v.T) {
+				return false, false
+			}
+			if key, ok := stripKeyAffixes(v.S, parts); ok {
+				keys = append(keys, stringValue(key))
+			}
+		}
+		if all && len(keys) != len(values) {
+			return false, true
+		}
+		values = keys
+	}
+	if all {
+		return set.addAllValues(values)
+	}
 	return set.addValues(values, nullSafe)
+}
+
+func stripKeyAffixes(key string, parts []flexKeyAffix) (string, bool) {
+	for _, part := range parts {
+		var ok bool
+		if part.prefix {
+			key, ok = strings.CutPrefix(key, part.text)
+		} else {
+			key, ok = strings.CutSuffix(key, part.text)
+		}
+		if !ok {
+			return "", false
+		}
+	}
+	return key, true
 }
 
 func (set *flexUnmanagedKeySet) keyValue(env *evalEnv, expr Expr) (Value, bool) {
@@ -725,7 +755,7 @@ func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery, negated
 	default:
 		return false, false
 	}
-	keyColumn, width, ok := flexMembershipKeyColumn(sq.X)
+	keyColumn, width, parts, ok := flexMembershipKeyColumn(env, sq.X)
 	if !ok || all && width != 1 {
 		return false, false
 	}
@@ -746,10 +776,7 @@ func (set *flexUnmanagedKeySet) subqueryKeys(env *evalEnv, sq *Subquery, negated
 		}
 		values = append(values, row[keyColumn])
 	}
-	if all {
-		return set.addAllValues(values)
-	}
-	return set.addValues(values, false)
+	return set.addAffixedValues(values, parts, all, false)
 }
 
 // A scalar subquery supplies a key only after its row count is known.

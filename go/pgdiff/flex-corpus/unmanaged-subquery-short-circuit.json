@@ -42,6 +42,10 @@
     "CREATE SEQUENCE concat_null_seq START WITH 100",
     "CREATE SEQUENCE concat_volatile_seq START WITH 100",
     "CREATE SEQUENCE concat_false_seq START WITH 100",
+    "CREATE SEQUENCE concat_any_null_seq START WITH 100",
+    "CREATE SEQUENCE concat_all_false_seq START WITH 100",
+    "CREATE SEQUENCE concat_member_body_seq START WITH 100",
+    "CREATE SEQUENCE concat_like_prior_seq START WITH 100",
     "CREATE TABLE scalar_many (k TEXT)",
     "INSERT INTO scalar_many VALUES ('{{schema}}:app:one'), ('{{schema}}:app:one')",
     "CREATE TABLE scalar_bounds (id INTEGER, k TEXT)",
@@ -318,6 +322,34 @@
       "steps": [
         {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ('urn:' || __key) = 'other:{{schema}}:app:one' AND nextval('concat_false_seq') > 0"},
         {"sql": "SELECT nextval('concat_false_seq')"}
+      ]
+    },
+    {
+      "id": "concatenated-any-null-keeps-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ('urn:' || __key) = ANY(ARRAY['bad',NULL]::TEXT[]) AND nextval('concat_any_null_seq') > 0"},
+        {"sql": "SELECT nextval('concat_any_null_seq')"}
+      ]
+    },
+    {
+      "id": "concatenated-all-impossible-short-circuits-following-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE ('urn:' || __key) = ALL(ARRAY['bad',NULL]::TEXT[]) AND nextval('concat_all_false_seq') > 0"},
+        {"sql": "SELECT nextval('concat_all_false_seq')"}
+      ]
+    },
+    {
+      "id": "concatenated-membership-keeps-volatile-subquery-short-circuited",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:one' OR ('urn:' || __key) IN (SELECT nextval('concat_member_body_seq')::TEXT FROM wanted)"},
+        {"sql": "SELECT nextval('concat_member_body_seq')"}
+      ]
+    },
+    {
+      "id": "concatenated-like-keeps-earlier-conjunct",
+      "steps": [
+        {"sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE nextval('concat_like_prior_seq') > 0 AND ('urn:' || __key) LIKE 'urn:{{schema_escaped}}:app:absent' ESCAPE '!'"},
+        {"sql": "SELECT nextval('concat_like_prior_seq')"}
       ]
     },
     {
