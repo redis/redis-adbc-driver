@@ -9,9 +9,11 @@ Base revision `f8e1ab21` contains PR #1259. Replays use Go's race detector again
 | `TestSnapshotUtilitySingleRowByteBoundary` | Passed in 36.87s. Two exact 24 MiB packets were accepted, the one-byte-over packet was refused, and the test verified the written row images and cleanup |
 | `TestSnapshotWriteAdmissionWaitsForCompactionPublication` | Passed in 40.79s. The writer waited at the publication gate, resumed after release, and left no pin after the timeout case |
 | `TestSnapshotCatalogDMLMetadataDependencies` | Passed in 46.06s |
+| `TestSnapshotCatalogAdmissionWaitsBeforeArrowInput` | All four cases passed across two runs. The append cancellation case passed on replay in 27.43s |
 | `TestSnapshotIngestAdmissionWaitsBeforeInput` | Passed in 65.71s. The independent target published while the first writer waited without consuming its input |
+| `TestSnapshotIngestAdmissionCancellation` | All three cases passed across two runs. The deadline case passed with the corrected join timer in 32.26s |
 | `TestSnapshotSQLAdmissionConcurrentDML` | Passed all five cases in 378.94s, covering INSERT, UPDATE, DELETE, MERGE, and mixed SQL and Arrow writers |
-| `TestSnapshotSQLAdmissionCancellation` | Passed cancellation, deadline, and close cases in 109.41s |
+| `TestSnapshotSQLAdmissionCancellation` | Passed cancellation, deadline, and close cases in 109.41s. The deadline case also passed with the corrected join timer in 34.79s |
 | `TestSnapshotSQLAdmissionWaitsBeforeExecution` | Passed in 49.58s |
 | `TestSnapshotWriterHandoffIndependentDatabases` | Passed handoff and closing a queued writer in 92.52s |
 | `TestSnapshotWriterHandoffUncoordinatedNativeGate` | Passed cancellation and lost-reply cases in 110.65s |
@@ -19,8 +21,9 @@ Base revision `f8e1ab21` contains PR #1259. Replays use Go's race detector again
 | `TestSQLRekeyCloseGivesUp` | Passed in 129.92s. Close returned in 154 ms with the expected incomplete-cleanup error. The test verified safe reclamation and retained the original one-second bound |
 | `TestSnapshotNestedReadsShareRoot` | Passed all five join, CTE, subquery and row-ID cases in 208.06s |
 | `TestSnapshotSelectiveCompactionRepairsIncompleteTombstoneBatch` | Passed in 53.03s. The resumed Flex compaction retained the winning tombstone and published the expected rows |
+| `TestSnapshotStagingReferencesAndServerDataFence` | Passed in 67.87s. Both ownership checks refused the original mixed-owner DEL and both rows remained until their expected reclamation points |
 | `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
-| Fixture-independent Go suite | Passed across all packages |
+| Fixture-independent Go suite | Passed across all packages, including a separate `go test -race -count=1 -p 1 ./...` run with Terra fixture variables unset |
 
 The initial close replay reported incomplete execution cleanup but exceeded the test's one-second wall-clock bound. The successful replay used the existing 150 ms caller deadline and one-second assertion.
 
