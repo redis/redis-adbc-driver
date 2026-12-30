@@ -69,14 +69,14 @@ MOD-22185 tracks native Redis behavior at the UTF-8 TAG boundary. The managed SQ
 
 ## Replay of outstanding failures
 
-The next replay selects the original failed subcases that still lacked a passing Terra Flex result across #1259 and #1261. It runs serially against the same disposable two-primary fixture with Go's race detector. The final reset is a cleanup check. Provider failover was unverified in the baseline and is outside this failure replay.
+This replay uses driver revision `f039bbeb` and selects the original failed subcases that still lacked a passing Terra Flex result across #1259 and #1261. It runs serially against the same disposable two-primary fixture with Go's race detector. The final reset is a cleanup check. Provider failover was unverified in the baseline and is outside this failure replay.
 
 | Selected case | Count | Result |
 | --- | ---: | --- |
 | `TestArrowAcceptanceStorage` | 48 | Pending. The `uint8` and `uint64` replays already passed in #1259 |
 | `TestArrowLayoutInventoryStorage` | 14 | Pending. The `fixed_size_list` and `map` replays already passed in #1261 |
 | `TestSnapshotCompactionExceedsStatementRowBudgetInBatches` | 1 | Failed in 899.75s. Both updates completed, including the update that timed out in the baseline. A subsequent copy step exhausted the unchanged two-minute compaction deadline before the whole-job row-count assertions |
-| `TestOperationAPICallerStopAtEveryCommand/prepare_foreign` | 1 | Pending |
+| `TestOperationAPICallerStopAtEveryCommand/prepare_foreign` | 1 | Passed in 2,342.74s. The replay stopped at all 107 cancellation points and all 106 deadline points |
 | `TestSQLTagLongValues` | 1 | Passed in 117.89s, including UTF-8 boundary values, equality and LIKE checks, a later update, and index rebuild |
 
 [Intent](intent.md) · [Specification](spec.md) · [Plan](plan.md)
