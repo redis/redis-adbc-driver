@@ -26,37 +26,38 @@ func (snapshotMissingScoreCmd) NoRetry() bool { return true }
 func (s *store) verifySnapshotMissingRows(ctx context.Context, seg snapshotSegment, keys []string) error {
 	client := s.redis(ctx)
 	directory := snapshotMembers(snapshotDataID(seg.Prefix))
-	if snapshotOwns(ctx, seg.Prefix) {
-		for _, key := range keys {
-			score := goredis.NewFloatCmd(ctx, "zscore", directory, snapshotDirectoryMember(key))
-			err := client.Process(ctx, snapshotMissingScoreCmd{score})
-			if err := verifySnapshotMissingScore(score, err); err != nil {
-				return err
-			}
-		}
-		return nil
+	published := !snapshotOwns(ctx, seg.Prefix)
+	if !published && len(keys) == 1 {
+		score := goredis.NewFloatCmd(ctx, "zscore", directory, snapshotDirectoryMember(keys[0]))
+		return verifySnapshotMissingScore(score, client.Process(ctx, snapshotMissingScoreCmd{score}))
 	}
 	for offset := 0; offset < len(keys); offset += snapshotDeltaPage {
 		page := keys[offset:min(offset+snapshotDeltaPage, len(keys))]
-		if err := verifySnapshotMissingPage(ctx, client, directory, seg.Rows, page); err != nil {
+		if err := verifySnapshotMissingPage(ctx, client, directory, seg.Rows, published, page); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func verifySnapshotMissingPage(ctx context.Context, client goredis.UniversalClient, directory string, rows int64, keys []string) error {
+func verifySnapshotMissingPage(ctx context.Context, client goredis.UniversalClient, directory string, rows int64, published bool, keys []string) error {
 	pipe := client.Pipeline()
-	counts := make([]*goredis.IntCmd, len(keys))
+	defer pipe.Discard()
+	var counts []*goredis.IntCmd
+	if published {
+		counts = make([]*goredis.IntCmd, len(keys))
+	}
 	scores := make([]*goredis.FloatCmd, len(keys))
 	for i, key := range keys {
-		counts[i] = goredis.NewIntCmd(ctx, "zcard", directory)
-		scores[i] = goredis.NewFloatCmd(ctx, "zscore", directory, snapshotDirectoryMember(key))
-		for _, cmd := range []goredis.Cmder{snapshotMissingCountCmd{counts[i]}, snapshotMissingScoreCmd{scores[i]}} {
-			if err := pipe.Process(ctx, cmd); err != nil {
-				pipe.Discard()
+		if published {
+			counts[i] = goredis.NewIntCmd(ctx, "zcard", directory)
+			if err := pipe.Process(ctx, snapshotMissingCountCmd{counts[i]}); err != nil {
 				return wrapRedis(err, "failed to verify snapshot row directory")
 			}
+		}
+		scores[i] = goredis.NewFloatCmd(ctx, "zscore", directory, snapshotDirectoryMember(key))
+		if err := pipe.Process(ctx, snapshotMissingScoreCmd{scores[i]}); err != nil {
+			return wrapRedis(err, "failed to verify snapshot row directory")
 		}
 	}
 	_, commandErr := pipe.Exec(ctx)
@@ -68,15 +69,17 @@ func verifySnapshotMissingPage(ctx context.Context, client goredis.UniversalClie
 			}
 		}
 	}
-	for i, count := range counts {
-		n, err := count.Result()
-		if err != nil {
-			return wrapRedis(err, "failed to verify snapshot row directory")
+	for i, score := range scores {
+		if published {
+			n, err := counts[i].Result()
+			if err != nil {
+				return wrapRedis(err, "failed to verify snapshot row directory")
+			}
+			if n != rows {
+				return errorf(adbc.StatusIO, "published snapshot row directory changed")
+			}
 		}
-		if n != rows {
-			return errorf(adbc.StatusIO, "published snapshot row directory changed")
-		}
-		if err := verifySnapshotMissingScore(scores[i], commandErr); err != nil {
+		if err := verifySnapshotMissingScore(score, commandErr); err != nil {
 			return err
 		}
 	}

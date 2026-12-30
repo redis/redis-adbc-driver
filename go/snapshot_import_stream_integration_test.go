@@ -393,6 +393,7 @@ func TestSnapshotHashImportBeyondCandidateQuota(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Log("seeded 200,001 source HASHes for managed import")
 	result, err := AdoptHashes(h.ctx, retainedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}), HashAdoptOptions{Prefix: prefix, Table: "large_hash_copy", Apply: true, OwnIndex: true, IndexColumns: []string{}})
 	if err != nil || result == nil || !result.Applied {
 		t.Fatalf("large HASH capture: %v", err)

@@ -19,7 +19,7 @@ type snapshotMissingReplies struct {
 	countErr, scoreErr, outerErr                         error
 	registered                                           string
 	olderReads, proofBatches, scalarScores, scalarCounts int
-	retryableProofs                                      int
+	retryableProofs, countCommands                       int
 }
 
 func (*snapshotMissingReplies) DialHook(next goredis.DialHook) goredis.DialHook { return next }
@@ -45,6 +45,7 @@ func (h *snapshotMissingReplies) reply(c goredis.Cmder) error {
 		SetVal(int64)
 		SetErr(error)
 	}:
+		h.countCommands++
 		c.SetVal(h.count)
 		c.SetErr(h.countErr)
 		return h.countErr
@@ -79,7 +80,7 @@ func (h *snapshotMissingReplies) ProcessHook(_ goredis.ProcessHook) goredis.Proc
 }
 func (h *snapshotMissingReplies) ProcessPipelineHook(_ goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
 	return func(_ context.Context, cs []goredis.Cmder) error {
-		proof := len(cs) > 0 && cs[0].Name() == "zcard"
+		proof := len(cs) > 0 && (cs[0].Name() == "zcard" || cs[0].Name() == "zscore")
 		if proof {
 			h.proofBatches++
 		}
@@ -140,15 +141,15 @@ func TestSnapshotMissingRowNativeProofRetainsExactOlderImage(t *testing.T) {
 			if h.retryableProofs != 0 {
 				t.Fatal("absence proof may retry after a lost reply", h.retryableProofs)
 			}
-			if h.scalarCounts != 0 {
-				t.Fatal("published directory count was not batched", h.scalarCounts)
+			if h.scalarCounts != 0 || h.scalarScores != 0 || h.proofBatches != 2 {
+				t.Fatal("missing rows did not use one proof pipeline per segment", h.scalarCounts, h.scalarScores, h.proofBatches)
 			}
+			wantCounts := 3
 			if private {
-				if h.scalarScores != 2 || h.proofBatches != 1 {
-					t.Fatal("private images gained a count proof or lost score-only path", h.scalarScores, h.proofBatches)
-				}
-			} else if h.scalarScores != 0 || h.proofBatches != 2 {
-				t.Fatal("published missing rows did not use one proof pipeline per segment", h.scalarScores, h.proofBatches)
+				wantCounts = 1 // Only the older, published segment needs a count proof.
+			}
+			if h.countCommands != wantCounts {
+				t.Fatalf("directory count commands = %d, want %d", h.countCommands, wantCounts)
 			}
 		})
 	}

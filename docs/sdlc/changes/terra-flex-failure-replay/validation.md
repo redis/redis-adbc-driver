@@ -32,7 +32,7 @@ The initial catalog replay passed three of its four cases. The append cancellati
 
 The mixed-owner replay found both rows present before the delete and the private row missing afterward. The inspection hook was splitting the multi-key command before the driver's snapshot hook saw it. The revised test sends the original command through the driver connection and checks the explicit ownership refusal and each row after both fence checks.
 
-The historical 100,001-row update reached its statement deadline while verifying row-directory membership. A two-row missing-image fixture now issues one pipeline for the two proofs in the newer segment. Each proof still sends both native commands, so a page of 256 missing images queues up to 512 commands. The fixture-independent race run passed, including uncertain replies, count mismatches, and a missing HASH registered in the second proof. The Terra workload replays use the original row counts.
+The historical 100,001-row update reached its statement deadline while verifying row-directory membership. The first concurrent aggregate replay also exhausted its 12-minute package deadline while an update was checking missing private images one at a time. A two-row missing-image fixture now issues one pipeline for both proofs in the newer segment. A page of 256 missing images queues up to 512 commands for a published directory or 256 membership checks for a private directory. The race tests cover uncertain replies, count mismatches, and a missing HASH registered in the second proof. The Terra workload replays use the original row counts.
 
 Additional targeted replays are in progress.
 
