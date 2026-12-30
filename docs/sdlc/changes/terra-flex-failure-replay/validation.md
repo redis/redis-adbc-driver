@@ -20,7 +20,7 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSnapshotWriterHandoffIndependentDatabases` | Passed handoff and closing a queued writer in 92.52s |
 | `TestSnapshotWriterHandoffUncoordinatedNativeGate` | Passed cancellation and lost-reply cases in 110.65s |
 | `TestSQLRekeyCloseAfterSwitch` | Passed with both acknowledged and lost replies in 164.57s. Each case preserved the committed rename and finished cleanup |
-| `TestSQLRekeyCloseGivesUp` | Passed in 129.92s. Close returned in 154 ms with the expected incomplete-cleanup error. The test verified safe reclamation and retained the original one-second bound |
+| `TestSQLRekeyCloseGivesUp` | Passed in 129.92s. Close returned in 154 ms with the expected incomplete-cleanup error and verified safe reclamation. The replay with the five-second cluster compaction step also passed, with Close returning in 155 ms |
 | `TestSnapshotNestedReadsShareRoot` | Passed all five join, CTE, subquery and row-ID cases in 208.06s |
 | `TestSnapshotSelectiveCompactionRepairsIncompleteTombstoneBatch` | Passed in 53.03s. The resumed Flex compaction retained the winning tombstone and published the expected rows |
 | `TestSnapshotStagingReferencesAndServerDataFence` | Passed in 67.87s. Both ownership checks refused the original mixed-owner DEL and both rows remained until their expected reclamation points |
@@ -37,6 +37,8 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSnapshotParallelAppendCoordinatesExclusiveWriters` | Passed in 102.26s across INSERT, TRUNCATE, and `ALTER TABLE ... ADD COLUMN`. Each waited for the earlier append and verified the published result |
 | `TestSnapshotSweepConcurrentRetirement` | Passed in 28.96s with concurrent collectors |
 | `TestSnapshotCompactionBurst/takeover` | Passed in 58.53s. The successor reconciled the durable checkpoint after an injected lost reply and verified the final rows |
+| `TestSQLRekeyConcurrentWriters` | Both cases passed in 335.75s with the five-second cluster step and the same five-cycle condition. The test verified active writer backpressure and retained every acknowledged insert. The earlier attempts had stalled with a durable compaction job waiting to install and no active writer pin |
+| `TestSQLRekeyTakeoverWait` | Passed in 130.90s with separate arrival and join deadlines. The replacement connection recovered while the old collector was held, and the stale collector left the new catalog root intact |
 | `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
 | Fixture-independent Go suite | Passed across all packages, including a separate `go test -race -count=1 -p 1 ./...` run with Terra fixture variables unset |
 

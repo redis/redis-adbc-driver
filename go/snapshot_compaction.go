@@ -25,6 +25,7 @@ const snapshotCompactionCopyBatchesPerStep = 4
 const snapshotCompactionBurstMinRows = 1024
 const snapshotCompactionBatchBytes = 1 << 20
 const snapshotCompactionStepTimeout = 2 * time.Second
+const snapshotClusterCompactionStepTimeout = 5 * time.Second
 
 // snapshotCloseDrain bounds the reclamation a closing connection's worker
 // runs before it stops (#862). A short-lived connection otherwise leaves the
@@ -145,6 +146,12 @@ func (c *snapshotCompactor) run(ctx context.Context) {
 		defer cancel()
 		_ = c.store.releaseSnapshotCompaction(bg, c.token)
 	}()
+	stepTimeout := snapshotCompactionStepTimeout
+	if _, cluster := c.store.client.(*goredis.ClusterClient); cluster {
+		// A cluster step does its routing, catalog proofs and publication over
+		// a shared metadata slot. Give it the full publication-gate window.
+		stepTimeout = snapshotClusterCompactionStepTimeout
+	}
 	delay := time.Second
 	active := false
 	lastOrphanCheck := time.Time{}
@@ -177,7 +184,7 @@ func (c *snapshotCompactor) run(ctx context.Context) {
 				lastOrphanCheck = time.Now()
 			}
 		}
-		step, cancel := context.WithTimeout(ctx, snapshotCompactionStepTimeout)
+		step, cancel := context.WithTimeout(ctx, stepTimeout)
 		progress, err := c.store.snapshotCompactionStep(step, c.token)
 		cancel()
 		// Keep the active cadence while compaction or reclamation makes

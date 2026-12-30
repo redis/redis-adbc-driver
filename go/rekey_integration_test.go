@@ -832,15 +832,16 @@ func testSQLRekeyConcurrentWriters(t *testing.T, quiesce bool) {
 	writer := newSQLHarness(t)
 	stop, stopped := make(chan struct{}), make(chan struct{})
 	var stopOnce sync.Once
+	stopBudget := snapshotFixtureTimeout(raw, 2*time.Second, 30*time.Second)
 	stopWriter := func() {
 		stopOnce.Do(func() { close(stop) })
 		select {
 		case <-stopped:
-		case <-time.After(2 * time.Second):
+		case <-time.After(stopBudget):
 			_ = writer.conn.Close(h.ctx)
 			select {
 			case <-stopped:
-			case <-time.After(2 * time.Second):
+			case <-time.After(stopBudget):
 				t.Error("writer did not stop")
 			}
 		}
@@ -901,7 +902,7 @@ func testSQLRekeyConcurrentWriters(t *testing.T, quiesce bool) {
 			progress.Add(1)
 		}
 	}()
-	progressUntil := time.Now().Add(snapshotFixtureTimeout(raw, 5*time.Second, 45*time.Second))
+	progressUntil := time.Now().Add(snapshotFixtureTimeout(raw, 5*time.Second, 2*time.Minute))
 	for progress.Load() < 5 {
 		if time.Now().After(progressUntil) {
 			t.Fatalf("writer completed %d of five statements before rekey", progress.Load())
@@ -912,7 +913,7 @@ func testSQLRekeyConcurrentWriters(t *testing.T, quiesce bool) {
 	if quiesce {
 		select {
 		case park <- release:
-		case <-time.After(5 * time.Second):
+		case <-time.After(snapshotFixtureTimeout(raw, 5*time.Second, 30*time.Second)):
 			t.Fatal("writer did not reach a statement boundary")
 		}
 		stopMatviewTestMaintenance(t, h)
@@ -944,20 +945,26 @@ func testSQLRekeyConcurrentWriters(t *testing.T, quiesce bool) {
 		close(release) // The writer's next statement now overlaps the paused copy.
 	}
 	sourceChanged, backpressure := false, false
-	waitFor(t, "intervening source change or verified writer admission", func() bool {
+	overlapUntil := time.Now().Add(snapshotFixtureTimeout(raw, 5*time.Second, 45*time.Second))
+	for !sourceChanged && !backpressure {
 		if h.storedTableJSON(raw, defaultSchema, from) != input {
 			sourceChanged = true
-			return true
-		}
-		if pending.Load() && rekeyWriterBackpressure(t, h, raw, from, scope.pin.token) {
+		} else if pending.Load() && rekeyWriterBackpressure(t, h, raw, from, scope.pin.token) {
 			backpressure = true
-			return true
+		} else if time.Now().After(overlapUntil) {
+			t.Fatal("no intervening source change or verified writer admission")
+		} else {
+			time.Sleep(50 * time.Millisecond)
 		}
-		return false
-	})
+	}
 	// Release the writer intent before waiting for a backpressured DML statement.
 	resume()
-	renameErr := snapshotAwaitAlterError(t, done)
+	var renameErr error
+	select {
+	case renameErr = <-done:
+	case <-time.After(snapshotFixtureTimeout(raw, 2*time.Second, 2*time.Minute)):
+		t.Fatal("resumed rekey did not finish")
+	}
 	if sourceChanged && sqlState(renameErr) != "40001" {
 		t.Fatal("changed-input rekey did not conflict", renameErr)
 	}
