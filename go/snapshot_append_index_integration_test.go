@@ -19,7 +19,7 @@ type snapshotAppendIndexObserver struct {
 	creates, rows, notifications atomic.Int64
 	fault                        string
 	index                        string
-	raw                          *goredis.Client
+	raw                          goredis.UniversalClient
 }
 
 func snapshotAppendIndexTransport(t *testing.T, ctx context.Context, st adbc.StatementWithContext, hooks ...goredis.Hook) context.Context {

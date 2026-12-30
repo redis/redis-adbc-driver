@@ -17,7 +17,7 @@ package redis
 // Integration tests with Redis ACL users: the command lists that the driver reference
 // documents ("ACL permissions"), a read-only user, the errors of commands
 // refused inside MULTI, and what key patterns don't cover. The tests create
-// users it_acl_* (on every master of a cluster) and delete them afterwards,
+// users it_acl_* (on every authentication endpoint of a cluster) and delete them afterwards,
 // so the user at adminURI needs the ACL command. Redis Software refuses ACL
 // SETUSER on the data path; there the tests create the same users through its
 // management API instead (see acl_software_integration_test.go).
@@ -35,6 +35,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -90,21 +91,54 @@ func newACLHarness(t *testing.T) *aclHarness {
 	return a
 }
 
-// searchOnFlex reports whether the server is a Flex database with Search on
-// disk. Call it after a.user: only Redis Software has Flex, and its proxy
-// refuses ACL SETUSER, so a.software is set there; Redis Open Source has none.
+// Software fixtures learn the disk-index setting from their management API.
+// Cluster endpoints with node-local ACLs use the SQL fixture's detected mode.
 func (a *aclHarness) searchOnFlex() bool {
 	a.t.Helper()
-	return a.software != nil && a.software.searchOnFlex()
+	if a.software != nil {
+		return a.software.searchOnFlex()
+	}
+	return a.isFlex()
 }
 
-// eachNode runs fn on the server, or on every master of a cluster (ACL
-// users are per node).
+// Bootstrap AUTH can reach a replica or the seed listener before the client
+// discovers primaries. ACL users must be installed and removed on all of those
+// endpoints. Visit them sequentially so callbacks can collect ACL logs safely.
 func (a *aclHarness) eachNode(fn func(*goredis.Client) error) error {
-	if cc, ok := a.raw.(*goredis.ClusterClient); ok {
-		return cc.ForEachMaster(a.ctx, func(_ context.Context, n *goredis.Client) error { return fn(n) })
+	cc, ok := a.raw.(*goredis.ClusterClient)
+	if !ok {
+		return fn(a.raw.(*goredis.Client))
 	}
-	return fn(a.raw.(*goredis.Client))
+	var mu sync.Mutex
+	nodes := map[string]*goredis.Client{}
+	if err := cc.ForEachShard(a.ctx, func(_ context.Context, node *goredis.Client) error {
+		mu.Lock()
+		nodes[node.Options().Addr] = node
+		mu.Unlock()
+		return nil
+	}); err != nil {
+		return err
+	}
+	seedOptions, err := goredis.ParseURL(adminURI())
+	if err != nil {
+		return err
+	}
+	if _, exists := nodes[seedOptions.Addr]; !exists {
+		if err := configureTLSRoots(seedOptions, os.Getenv("REDIS_RETAINED_TLS_CA_FILE")); err != nil {
+			return err
+		}
+		seedOptions.Protocol = 3
+		seedOptions.DisableIdentity = true
+		seed := goredis.NewClient(seedOptions)
+		defer seed.Close()
+		nodes[seedOptions.Addr] = seed
+	}
+	var result error
+	for _, node := range nodes {
+		// Complete every node's cleanup even if an earlier node refused it.
+		result = errors.Join(result, fn(node))
+	}
+	return result
 }
 
 // user creates an ACL user with the given rules (on top of reset), resets
@@ -323,10 +357,10 @@ func (a *aclHarness) connect(name string, opts map[string]string) *sqlHarness {
 // drop the Flex detection index, such as the documented read-only user. On a
 // Flex database such a user must set adbc.redis.flex=true
 // (docs/redis-flex.md#selecting-the-mode); with auto it stays in default
-// mode, which refuses the Flex tables the harness created. The management
-// API decides, not the driver's detection, so a detection regression can't
-// choose the mode this asserts in. TestACLFlexReadOnlyUser covers the auto
-// path. Call it after a.user.
+// mode, which refuses the Flex tables the harness created. Use the management
+// setting on Software or the unrestricted fixture connection on a native
+// Cluster API endpoint. TestACLFlexReadOnlyUser covers automatic detection
+// independently. Call this after a.user.
 func (a *aclHarness) connectReader(name string, opts map[string]string) *sqlHarness {
 	a.t.Helper()
 	if !a.searchOnFlex() {

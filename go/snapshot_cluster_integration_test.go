@@ -57,28 +57,19 @@ func snapshotClusterHarness(t *testing.T) (*sqlHarness, *goredis.ClusterClient, 
 	uri := os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI")
 	raw := snapshotClusterClient(t)
 	ctx := context.Background()
-	reset := func() {
-		indexes, err := raw.Do(ctx, "FT._LIST").StringSlice()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, index := range indexes {
-			if err := raw.Do(ctx, "FT.DROPINDEX", index).Err(); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := raw.ForEachMaster(ctx, func(ctx context.Context, node *goredis.Client) error { return node.FlushDB(ctx).Err() }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	reset()
-	t.Cleanup(func() {
-		if !t.Failed() || os.Getenv("REDIS_SNAPSHOT_KEEP_FAILED_FIXTURE") != "1" {
-			reset()
-		} else {
-			t.Log("failed owned recovery fixture retained for diagnosis")
-		}
+	if err := resetSnapshotFixture(ctx, raw); err != nil {
 		_ = raw.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		defer raw.Close()
+		if t.Failed() && os.Getenv("REDIS_SNAPSHOT_KEEP_FAILED_FIXTURE") == "1" {
+			t.Log("failed owned recovery fixture retained for diagnosis")
+			return
+		}
+		if err := resetSnapshotFixture(ctx, raw); err != nil {
+			t.Errorf("reset snapshot cluster: %v", err)
+		}
 	})
 	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringCluster: "true"}))
 	if err != nil {
@@ -188,11 +179,10 @@ func TestSnapshotClusterManagedStatements(t *testing.T) {
 		}
 		owners[slot.Nodes[0].Addr] = true
 	}
-	// A promoted replica can share an endpoint with another primary. The
-	// orchestrator verifies three physical primaries; require multiple routed
-	// endpoints here, without assuming one primary per node after failover.
-	if os.Getenv("REDIS_SNAPSHOT_CLUSTER_PRIMARIES") != "3" || len(owners) < 2 {
-		t.Fatal("requires three verified primaries and multiple routed endpoints")
+	// This SQL case exercises multiple routed owners. The recovery cases
+	// separately verify the owned orchestrator's physical topology.
+	if len(owners) < 2 {
+		t.Fatal("requires multiple routed primary endpoints")
 	}
 	h.exec("CREATE TABLE t(id INTEGER,v BIGINT)")
 	h.exec("INSERT INTO t VALUES (1,9007199254740993),(2,20),(3,30)")
@@ -205,9 +195,13 @@ func TestSnapshotClusterManagedStatements(t *testing.T) {
 	h.expectRows("SELECT id,v FROM t WHERE __rowid=3")
 	h.expectRows("SELECT id,v FROM t WHERE __rowid=2", "2|42")
 	h.expectRows("SELECT id,v FROM t WHERE __rowid=1", "1|9007199254740993")
-	h.exec("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7")
-	h.expectRows("SELECT id,v,n FROM t ORDER BY id", "1|9007199254740993|7", "2|42|7")
-	h.expectRows("SELECT id,v,n FROM t WHERE __rowid=2", "2|42|7")
+	if h.isFlex() {
+		checkFlexRefusal(t, "managed schema change", h.execErr("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7"), "ALTER TABLE")
+	} else {
+		h.exec("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7")
+		h.expectRows("SELECT id,v,n FROM t ORDER BY id", "1|9007199254740993|7", "2|42|7")
+		h.expectRows("SELECT id,v,n FROM t WHERE __rowid=2", "2|42|7")
+	}
 	h.exec("CREATE TEMP TABLE temp_t(v INTEGER)")
 	h.exec("INSERT INTO temp_t VALUES (99)")
 	other, err := db.Open(h.ctx)
@@ -724,10 +718,15 @@ func TestSnapshotClusterRowBatchOutcomes(t *testing.T) {
 	s := stmt.(*statementImpl).conn.store
 	observer := &snapshotInsertBatchInterruption{after: true}
 	addTestHook(s.client, observer)
+	rewrite := "ALTER TABLE t ALTER COLUMN v TYPE BIGINT USING v+1"
+	if h.isFlex() {
+		checkFlexRefusal(t, "managed schema change", h.execErr(rewrite), "ALTER TABLE")
+		rewrite = "UPDATE t SET v=v+1"
+	}
 	for _, test := range []struct{ sql, want string }{
 		{"INSERT INTO t SELECT i FROM generate_series(1,600) AS g(i)", "600|1|600"},
 		{"UPDATE t SET v=v+1", "600|2|601"},
-		{"ALTER TABLE t ALTER COLUMN v TYPE BIGINT USING v+1", "600|3|602"},
+		{rewrite, "600|3|602"},
 		{"DELETE FROM t", "0|NULL|NULL"},
 	} {
 		observer.calls, observer.rows, observer.maxRows = 0, 0, 0
@@ -855,7 +854,7 @@ func TestSnapshotClusterReclaimsLateSearchCreate(t *testing.T) {
 	var resumed sync.Once
 	resume := func() { resumed.Do(func() { close(pause.resume) }) }
 	defer resume()
-	meta := &tableMeta{Schema: "public", Name: "late", KeyPrefix: names.prefix, IndexName: names.index, Columns: []columnMeta{{Name: "v", Type: typeInt32, Indexed: true}}}
+	meta := &tableMeta{Schema: "public", Name: "late", KeyPrefix: names.prefix, IndexName: names.index, PlainIndex: s.flexEnabled(), Columns: []columnMeta{{Name: "v", Type: typeInt32, Indexed: true}}}
 	done := make(chan error, 1)
 	go func() { done <- s.searchDo(wctx, names.index, snapshotScannedIndexArgs(meta)...).Err() }()
 	select {
@@ -916,7 +915,7 @@ func TestSnapshotClusterImportsAcrossPrimaries(t *testing.T) {
 	if len(owners) < 2 {
 		t.Fatal("external capture did not span multiple primary endpoints")
 	}
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true", OptionStringDefaultSchema: defaultSchema}
 	if _, err := CopyHashes(h.ctx, options, HashCopyOptions{Prefix: "application:", Table: "imported"}); err != nil {
 		t.Fatal(err)
 	}
@@ -938,12 +937,10 @@ func TestSnapshotClusterAutoAndPartitionProduction(t *testing.T) {
 	h.exec("UPDATE t SET v=25 WHERE id=2")
 	h.exec("DELETE FROM t WHERE id=1")
 	storage := retainedFixture(t, raw, defaultRetainedLimits())
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(map[string]string{
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, retainedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyURI:                    os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"),
 		OptionStringCluster:                  "auto",
 		OptionStringPartitionResultNamespace: storage.namespace,
-		// The owned orchestrator verifies noeviction before invoking this test.
-		OptionStringPartitionControlPersistence: "guaranteed",
 	}))
 	if err != nil {
 		t.Fatal(err)

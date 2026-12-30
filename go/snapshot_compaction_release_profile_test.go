@@ -89,9 +89,9 @@ func (h *compactionReleaseHook) ProcessHook(next goredis.ProcessHook) goredis.Pr
 	}
 }
 
-func newCompactionReleaseProfileClient(t *testing.T, raw *goredis.Client, io *compactionReleaseIO) *goredis.Client {
+func newCompactionReleaseProfileClient(t *testing.T, raw goredis.UniversalClient, io *compactionReleaseIO) *goredis.Client {
 	t.Helper()
-	options := *raw.Options()
+	options := *snapshotFixtureOptions(t, raw)
 	options.ContextTimeoutEnabled = true
 	dial := goredis.NewDialer(&options)
 	options.Dialer = func(ctx context.Context, network, address string) (net.Conn, error) {

@@ -78,7 +78,7 @@ func TestSnapshotCopyChecklistPrivateNames(t *testing.T) {
 // database, before any driver connection has created its snapshot catalog.
 func TestSnapshotCopyChecklistBeforeCatalogCreation(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
-	if err := raw.FlushDB(h.ctx).Err(); err != nil {
+	if err := flushSnapshotFixtureKeys(h.ctx, raw); err != nil {
 		t.Fatal(err)
 	}
 	const table = "it_hc_first_copy"

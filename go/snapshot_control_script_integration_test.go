@@ -137,10 +137,10 @@ func TestSnapshotControlScriptPointLeaseSoftware(t *testing.T) {
 		t.Fatal("private lease workspace reservation failed")
 	}
 	opts, err := goredis.ParseURL(uri)
-	if err != nil || opts.Addr != raw.Options().Addr || opts.DB != raw.Options().DB || opts.Username == "" || raw.Options().TLSConfig == nil {
+	if err != nil || opts.Addr != snapshotFixtureOptions(t, raw).Addr || opts.DB != snapshotFixtureOptions(t, raw).DB || opts.Username == "" || snapshotFixtureOptions(t, raw).TLSConfig == nil {
 		t.Fatal("point-lease operator differs from owned strict-TLS endpoint")
 	}
-	opts.TLSConfig = raw.Options().TLSConfig.Clone()
+	opts.TLSConfig = snapshotFixtureOptions(t, raw).TLSConfig.Clone()
 	opts.ContextTimeoutEnabled = true
 	client := goredis.NewClient(opts)
 	defer client.Close()

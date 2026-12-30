@@ -218,7 +218,7 @@ func TestSnapshotAppendIndexProfile(t *testing.T) {
 }
 
 // INFO CPU is optional on Software proxies; absence is reported, not imputed.
-func appendIndexServerCPU(ctx context.Context, client *goredis.Client) (float64, bool) {
+func appendIndexServerCPU(ctx context.Context, client goredis.UniversalClient) (float64, bool) {
 	raw, err := client.Info(ctx, "cpu").Result()
 	if err != nil {
 		return 0, false

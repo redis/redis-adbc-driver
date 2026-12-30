@@ -102,13 +102,17 @@ func TestFlexReadRobustness(t *testing.T) {
 			if err := options.SetOption(h.ctx, OptionStringReadTimeout, timeout); err != nil {
 				t.Fatal(err)
 			}
-			original := c.clientCfg.single.Dialer
+			target := &c.clientCfg.single.Dialer
+			if _, cluster := c.store.client.(*goredis.ClusterClient); cluster {
+				target = &c.clientCfg.cluster.Dialer
+			}
+			original := *target
 			dial := original
 			if dial == nil {
 				dial = goredis.NewDialer(c.clientCfg.single)
 			}
 			fault := &flexReadFault{mode: mode, started: make(chan struct{})}
-			c.clientCfg.single.Dialer = func(ctx context.Context, network, address string) (net.Conn, error) {
+			*target = func(ctx context.Context, network, address string) (net.Conn, error) {
 				conn, err := dial(ctx, network, address)
 				if err != nil {
 					return nil, err
@@ -120,7 +124,7 @@ func TestFlexReadRobustness(t *testing.T) {
 			// must dial through this subtest's fault.
 			c.store.closeIdleExecutionPool()
 			defer func() {
-				c.clientCfg.single.Dialer = original
+				*target = original
 				_ = options.SetOption(h.ctx, OptionStringReadTimeout, "5s")
 			}()
 			ctx, cancel := context.WithCancel(context.Background())
@@ -152,11 +156,17 @@ func TestFlexReadRobustness(t *testing.T) {
 			delivered := int(reader.RecordBatch().NumRows())
 			fault.armed.Store(true)
 			done := make(chan error, 1)
+			finished := make(chan struct{})
 			go func() {
+				defer close(finished)
 				for reader.Next() {
 					delivered += int(reader.RecordBatch().NumRows())
 				}
 				done <- reader.Err()
+			}()
+			defer func() {
+				cancel()
+				<-finished
 			}()
 			select {
 			case <-fault.started:

@@ -30,7 +30,7 @@ import (
 
 // REDIS_SNAPSHOT_URI must name a DISPOSABLE database. These tests initialize a
 // different storage format and clear that database before/after each test.
-func newSnapshotHarness(t *testing.T) (*sqlHarness, *goredis.Client, adbc.DatabaseWithContext) {
+func newSnapshotHarness(t *testing.T) (*sqlHarness, goredis.UniversalClient, adbc.DatabaseWithContext) {
 	return newSnapshotHarnessMode(t, false, true)
 }
 
@@ -48,12 +48,7 @@ func clusterEndpoint(ctx context.Context, c goredis.UniversalClient) bool {
 // single-endpoint store (#675), else a plain one. It closes with the test.
 func testStoreClient(t *testing.T, opts *goredis.Options) goredis.UniversalClient {
 	t.Helper()
-	var c goredis.UniversalClient = goredis.NewClient(opts)
-	if clusterEndpoint(context.Background(), c) {
-		_ = c.Close()
-		c = goredis.NewClusterClient(&goredis.ClusterOptions{Addrs: []string{opts.Addr}, Username: opts.Username, Password: opts.Password,
-			TLSConfig: opts.TLSConfig, Protocol: opts.Protocol, DisableIdentity: opts.DisableIdentity})
-	}
+	c := snapshotFixtureClient(context.Background(), opts)
 	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
@@ -96,7 +91,7 @@ func (perKeyHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.
 	return next
 }
 
-func newSnapshotHarnessMode(t *testing.T, background, drain bool) (*sqlHarness, *goredis.Client, adbc.DatabaseWithContext) {
+func newSnapshotHarnessMode(t *testing.T, background, drain bool) (*sqlHarness, goredis.UniversalClient, adbc.DatabaseWithContext) {
 	options := map[string]string{OptionStringFlex: fmt.Sprint(os.Getenv("REDIS_SNAPSHOT_FLEX") == "true")}
 	// Explicit test-only switch exercises unchanged SQL/Arrow safety suites with
 	// the public opt-in; absent means the production default remains false.
@@ -106,7 +101,7 @@ func newSnapshotHarnessMode(t *testing.T, background, drain bool) (*sqlHarness, 
 	return newSnapshotHarnessOptions(t, background, drain, options)
 }
 
-func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map[string]string) (*sqlHarness, *goredis.Client, adbc.DatabaseWithContext) {
+func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map[string]string) (*sqlHarness, goredis.UniversalClient, adbc.DatabaseWithContext) {
 	t.Helper()
 	uri := os.Getenv("REDIS_SNAPSHOT_URI")
 	if uri == "" {
@@ -123,31 +118,17 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 			t.Fatal(err)
 		}
 	}
-	raw := goredis.NewClient(opts)
 	ctx := context.Background()
-	if clusterEndpoint(ctx, raw) {
-		raw.AddHook(perKeyHook{})
-	}
-	if err := raw.FlushDB(ctx).Err(); err != nil {
-		t.Fatal(err)
-	}
-	// FLUSHDB does not drop Search definitions. This explicitly disposable
-	// database must have neither old keys nor indexes before initialization.
-	indexes, err := raw.Do(ctx, "FT._LIST").StringSlice()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, index := range indexes {
-		_ = raw.Do(ctx, "FT.DROPINDEX", index).Err()
-	}
+	raw := snapshotFixtureClient(ctx, opts)
 	t.Cleanup(func() {
-		indexes, _ := raw.Do(ctx, "FT._LIST").StringSlice()
-		for _, index := range indexes {
-			_ = raw.Do(ctx, "FT.DROPINDEX", index).Err()
+		defer raw.Close()
+		if err := resetSnapshotFixture(ctx, raw); err != nil {
+			t.Errorf("reset snapshot fixture: %v", err)
 		}
-		_ = raw.FlushDB(ctx).Err()
-		_ = raw.Close()
 	})
+	if err := resetSnapshotFixture(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
 	settings := map[string]string{adbc.OptionKeyURI: uri,
 		OptionStringDefaultSchema: defaultSchema, OptionStringSchemaOwnership: "managed", OptionStringLiveTables: "false"}
 	for key, value := range options {
@@ -182,12 +163,21 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 	return h, raw, db
 }
 
-func snapshotTestStore(t *testing.T, raw *goredis.Client) *store {
+func snapshotTestStore(t *testing.T, raw goredis.UniversalClient) *store {
 	t.Helper()
-	opts := *raw.Options()
-	opts.ContextTimeoutEnabled = true
-	c := goredis.NewClient(&opts)
-	c.AddHook(snapshotHook{})
+	var c goredis.UniversalClient
+	switch client := raw.(type) {
+	case *goredis.Client:
+		opts := *client.Options()
+		opts.ContextTimeoutEnabled = true
+		c = goredis.NewClient(&opts)
+	case *goredis.ClusterClient:
+		c = cloneStoreClient(t, client)
+		c.AddHook(perKeyHook{})
+	default:
+		t.Fatalf("unsupported snapshot fixture client %T", raw)
+	}
+	addTestHook(c, snapshotHook{})
 	t.Cleanup(func() { _ = c.Close() })
 	return &store{client: c, snapshots: true, flex: os.Getenv("REDIS_SNAPSHOT_FLEX") == "true"}
 }

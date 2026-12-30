@@ -31,7 +31,7 @@ type unmanagedPartitionTestRow struct {
 	N, V, S string
 }
 
-func unmanagedPartitionFixture(t *testing.T) (*sqlHarness, *goredis.Client, adbc.DatabaseWithContext, map[string]unmanagedPartitionTestRow) {
+func unmanagedPartitionFixture(t *testing.T) (*sqlHarness, goredis.UniversalClient, adbc.DatabaseWithContext, map[string]unmanagedPartitionTestRow) {
 	t.Helper()
 	h, raw, db := newSnapshotHarnessMode(t, false, false)
 	expected := map[string]unmanagedPartitionTestRow{}

@@ -127,7 +127,7 @@ func TestSnapshotCompactionAtomicCopyBatch(t *testing.T) {
 	}
 }
 
-func compactionAtomicFixture(t *testing.T) (*sqlHarness, *goredis.Client, *store, *snapshotCompactionJob, string) {
+func compactionAtomicFixture(t *testing.T) (*sqlHarness, goredis.UniversalClient, *store, *snapshotCompactionJob, string) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	h.exec("CREATE TABLE t(id INTEGER,v INTEGER)")

@@ -23,21 +23,16 @@ func livePrefixOf(t *testing.T, h *sqlHarness, schema, table string) string {
 	return rows[0]
 }
 
-func scanLiveKeys(t *testing.T, h *sqlHarness, raw *goredis.Client, pattern string) []string {
+func scanLiveKeys(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, pattern string) []string {
 	t.Helper()
-	var keys []string
-	iter := raw.Scan(h.ctx, 0, pattern, 1000).Iterator()
-	for iter.Next(h.ctx) {
-		keys = append(keys, iter.Val())
-	}
-	if err := iter.Err(); err != nil {
+	keys, err := scanSnapshotFixture(h.ctx, raw, pattern)
+	if err != nil {
 		t.Fatal(err)
 	}
-	slices.Sort(keys)
-	return slices.Compact(keys)
+	return keys
 }
 
-func deleteKeys(t *testing.T, h *sqlHarness, raw *goredis.Client, pattern string) {
+func deleteKeys(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, pattern string) {
 	t.Helper()
 	if keys := scanLiveKeys(t, h, raw, pattern); len(keys) > 0 {
 		if err := raw.Del(h.ctx, keys...).Err(); err != nil {

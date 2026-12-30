@@ -32,7 +32,7 @@ func unmanagedArrowDatabaseOptions() map[string]string {
 	return opts
 }
 
-func unmanagedIngestFixture(t *testing.T, foreign bool) (*sqlHarness, *goredis.Client, string) {
+func unmanagedIngestFixture(t *testing.T, foreign bool) (*sqlHarness, goredis.UniversalClient, string) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarness(t)
 	if err := raw.HSet(h.ctx, "app:seed", "n", "10", "extra", "keep").Err(); err != nil {

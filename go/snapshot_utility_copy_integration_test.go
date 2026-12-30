@@ -21,7 +21,7 @@ import (
 
 const snapshotUtilitySource = "app:utility:"
 
-func snapshotUtilitySeed(t *testing.T, h *sqlHarness, raw *goredis.Client, rows int, payload string) {
+func snapshotUtilitySeed(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, rows int, payload string) {
 	t.Helper()
 	for start := 1; start <= rows; start += 256 {
 		pipe := raw.Pipeline()
@@ -38,7 +38,7 @@ func snapshotUtilitySeed(t *testing.T, h *sqlHarness, raw *goredis.Client, rows 
 	}
 }
 
-func snapshotUtilitySourceUnchanged(t *testing.T, h *sqlHarness, raw *goredis.Client, rows int, payload string) {
+func snapshotUtilitySourceUnchanged(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, rows int, payload string) {
 	t.Helper()
 	for start := 1; start <= rows; start += 128 {
 		pipe := raw.Pipeline()

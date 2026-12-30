@@ -331,7 +331,7 @@ func TestSnapshotImportStartsBesideExternalData(t *testing.T) {
 	if err := h.conn.Close(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := raw.FlushDB(h.ctx).Err(); err != nil {
+	if err := flushSnapshotFixtureKeys(h.ctx, raw); err != nil {
 		t.Fatal(err)
 	}
 	if err := raw.HSet(h.ctx, "source:1", "v", "5").Err(); err != nil {

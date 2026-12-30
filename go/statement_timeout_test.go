@@ -240,7 +240,7 @@ func TestStatementTimeoutApplicationOwnedModes(t *testing.T) {
 	for _, live := range []bool{false, true} {
 		t.Run(map[bool]string{false: "application_indexes", true: "driver_indexes"}[live], func(t *testing.T) {
 			var h *sqlHarness
-			var raw *goredis.Client
+			var raw goredis.UniversalClient
 			var schema string
 			if live {
 				h, raw, _ = newSnapshotHarnessMode(t, false, false)

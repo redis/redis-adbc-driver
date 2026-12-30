@@ -40,7 +40,7 @@ func (a flexRowIndexAudit) String() string {
 }
 
 // auditFlexRowIndexes reads every managed row index with raw commands.
-func auditFlexRowIndexes(t *testing.T, ctx context.Context, raw *goredis.Client) []flexRowIndexAudit {
+func auditFlexRowIndexes(t *testing.T, ctx context.Context, raw goredis.UniversalClient) []flexRowIndexAudit {
 	t.Helper()
 	indexes, err := raw.Do(ctx, "FT._LIST").StringSlice()
 	if err != nil {

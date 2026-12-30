@@ -55,7 +55,7 @@ func TestSnapshotOpenConcurrentInitialization(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			client := testStoreClient(t, raw.Options())
+			client := testStoreClient(t, snapshotFixtureOptions(t, raw))
 			hook := &snapshotStaleOpen{databaseSize: databaseSize}
 			addTestHook(client, hook)
 			s := &store{client: client}
@@ -96,7 +96,7 @@ func TestSnapshotOpenConcurrentInitializationRefusals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			client := goredis.NewClient(raw.Options())
+			client := goredis.NewClient(snapshotFixtureOptions(t, raw))
 			defer client.Close()
 			client.AddHook(&snapshotStaleOpen{formatError: tc.fault})
 			err = (&store{client: client}).openSnapshotCatalog(h.ctx, false)

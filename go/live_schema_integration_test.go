@@ -16,7 +16,7 @@ import (
 
 // Named live schema suites use the disposable snapshot database: they create
 // catalog entries, indexes and source HASHes, and FLUSHDB precedes each test.
-func liveSchemaHarness(t *testing.T) (*sqlHarness, *goredis.Client) {
+func liveSchemaHarness(t *testing.T) (*sqlHarness, goredis.UniversalClient) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarness(t)
 	setConnOption(t, h, OptionStringLiveTables, "true")
@@ -41,7 +41,7 @@ func liveSchemaStore(t *testing.T, h *sqlHarness) *store {
 	return st.(*statementImpl).conn.store
 }
 
-func expectIndexGone(t *testing.T, raw *goredis.Client, index string) {
+func expectIndexGone(t *testing.T, raw goredis.UniversalClient, index string) {
 	t.Helper()
 	if err := raw.Do(context.Background(), "FT.INFO", index).Err(); err == nil || !isUnknownIndex(err) {
 		t.Fatalf("driver-owned live index %s was not removed: %v", index, err)
@@ -589,12 +589,8 @@ func TestLiveSchemaCreateTable(t *testing.T) {
 		t.Fatal("CREATE TABLE AS inserted", n)
 	}
 	h.expectRows("SELECT name, age FROM app.adults", "Ada|37")
-	var keys []string
-	iter := raw.Scan(ctx, 0, livePrefixOf(t, h, "app", "adults")+"*", 1000).Iterator()
-	for iter.Next(ctx) {
-		keys = append(keys, iter.Val())
-	}
-	if err := iter.Err(); err != nil || len(keys) != 1 {
+	keys, err := scanSnapshotFixture(ctx, raw, livePrefixOf(t, h, "app", "adults")+"*")
+	if err != nil || len(keys) != 1 {
 		t.Fatal(keys, err)
 	}
 	// #816: a live CREATE TABLE AS may read managed and temporary tables.

@@ -186,7 +186,7 @@ func TestFlexUnmanagedLookupChecksIndex(t *testing.T) {
 	}
 }
 
-func flexUnmanagedFixture(t *testing.T) (*sqlHarness, *store, context.Context, *tableMeta, *goredis.Client) {
+func flexUnmanagedFixture(t *testing.T) (*sqlHarness, *store, context.Context, *tableMeta, goredis.UniversalClient) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarnessOptions(t, false, false, map[string]string{OptionStringFlex: "true"})
 	if err := raw.Do(h.ctx, "FT.CREATE", "app_idx", "ON", "HASH", "PREFIX", 1, "app:", "SKIPINITIALSCAN", "SCHEMA", "n", "NUMERIC").Err(); err != nil {

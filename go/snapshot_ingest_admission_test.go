@@ -130,7 +130,7 @@ func holdIngestAdmission(t *testing.T, h *sqlHarness, s *store, table string) (c
 	t.Cleanup(pin.release)
 	return ctx, pin
 }
-func noAdmissionPins(t *testing.T, h *sqlHarness, raw *goredis.Client) {
+func noAdmissionPins(t *testing.T, h *sqlHarness, raw goredis.UniversalClient) {
 	t.Helper()
 	fields, err := raw.HKeys(h.ctx, snapshotCatalogKey).Result()
 	if err != nil {

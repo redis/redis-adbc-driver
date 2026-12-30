@@ -185,10 +185,10 @@ def partition(inventory, shards, timings):
     return [sorted(group) for group in groups], loads
 
 
-def go_command(package, names, race):
+def go_command(package, names, race, timeout="30m"):
     if not names or any(not TEST_NAME.fullmatch(name) for name in names):
         raise ValueError("refusing an empty or invalid test selection")
-    command = ["go", "test", "-json", "-v", "-count=1", "-p", "1", "-timeout=30m"]
+    command = ["go", "test", "-json", "-v", "-count=1", "-p", "1", f"-timeout={timeout}"]
     if race:
         command.append("-race")
     return command + ["-run", "^(" + "|".join(names) + ")$", package]
@@ -247,8 +247,8 @@ def run_shard(args):
         # Packages stay sequential on this shard's database. No t.Parallel changes.
         for package in sorted({p for p, _ in selected}):
             names = [name for p, name in selected if p == package]
-            process = subprocess.Popen(go_command(package, names, race), text=True,
-                                       stdout=subprocess.PIPE)
+            command = go_command(package, names, race, getattr(args, "test_timeout", "30m"))
+            process = subprocess.Popen(command, text=True, stdout=subprocess.PIPE)
             outcome = outcomes.setdefault(package, {})
             try:
                 for line in process.stdout:
@@ -419,6 +419,7 @@ def main():
     run.add_argument("--shard", required=True, type=int)
     run.add_argument("--shards", required=True, type=int)
     run.add_argument("--report", required=True, type=Path)
+    run.add_argument("--test-timeout", default="30m", help="Go package test timeout")
     run.add_argument("--known-failures", type=Path,
                      help="leaf tests that must fail on this fixture (flex_uri_known_failures.txt format)")
     verify = commands.add_parser("verify")

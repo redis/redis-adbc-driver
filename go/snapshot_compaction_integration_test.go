@@ -504,7 +504,7 @@ func TestSnapshotCompactionCloseReleasesRecoverableJob(t *testing.T) {
 	// A real background controller waits behind the test's lease until its
 	// cancellation-aware hook is installed, then takes over the durable job.
 	owner := snapshotTestStore(t, raw)
-	opts := *raw.Options()
+	opts := *snapshotFixtureOptions(t, raw)
 	opts.ContextTimeoutEnabled = true
 	barrier := &snapshotPauseCompaction{reached: make(chan struct{})}
 	owner.startSnapshotCompactor(newClientConfig(&opts), timeouts{}, barrier)

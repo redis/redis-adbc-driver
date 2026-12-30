@@ -238,7 +238,7 @@ func TestSnapshotInsertBatchPermissionPreflight(t *testing.T) {
 	if err != nil {
 		t.Fatal("invalid private principal configuration")
 	}
-	opts := *raw.Options()
+	opts := *snapshotFixtureOptions(t, raw)
 	opts.Username, opts.Password = credentials.Username, credentials.Password
 	limited := goredis.NewClient(&opts)
 	defer limited.Close()

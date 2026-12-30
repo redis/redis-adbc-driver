@@ -124,7 +124,7 @@ func TestOperationProcessHelper(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true", OptionStringDefaultSchema: defaultSchema}
 	handle := os.Getenv("REDIS_OPERATION_TEST_HANDLE")
 	var status *SnapshotOperationStatus
 	var err error

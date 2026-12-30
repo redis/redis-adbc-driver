@@ -68,7 +68,7 @@ func connStore(t *testing.T, h *sqlHarness) *store {
 
 // createAppIndex creates an application HASH index over prefix name+":"
 // with one row whose n is value.
-func createAppIndex(t *testing.T, raw *goredis.Client, name string, value int) {
+func createAppIndex(t *testing.T, raw goredis.UniversalClient, name string, value int) {
 	t.Helper()
 	ctx := context.Background()
 	if err := raw.HSet(ctx, name+":1", "n", value).Err(); err != nil {
@@ -114,7 +114,7 @@ func drainQuery(ctx context.Context, conn adbc.ConnectionWithContext, sql string
 // matching command for it (counted from zero), as if the application had
 // dropped the index between two discovery steps.
 type dropIndexHook struct {
-	raw            *goredis.Client
+	raw            goredis.UniversalClient
 	index, command string
 	after          int
 	mu             sync.Mutex

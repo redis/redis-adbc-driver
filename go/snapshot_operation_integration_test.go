@@ -255,7 +255,7 @@ func TestSnapshotClusterOperationSQLDependencyConflict(t *testing.T) {
 
 func TestSnapshotClusterOperationNativeAdoption(t *testing.T) {
 	h, raw, _ := snapshotClusterHarness(t)
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true", OptionStringDefaultSchema: defaultSchema}
 	key := "operation:source:\x00\xff"
 	if err := raw.HSet(h.ctx, key, "v", "9007199254740993", "payload", "\x00\xff").Err(); err != nil {
 		t.Fatal(err)
@@ -311,7 +311,7 @@ func TestSnapshotClusterOperationNativeAdoption(t *testing.T) {
 
 func TestSnapshotClusterOperationNativeCopy(t *testing.T) {
 	h, raw, _ := snapshotClusterHarness(t)
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true", OptionStringDefaultSchema: defaultSchema}
 	keys := []string{"operation:copy:\x00\xff", "operation:copy:empty"}
 	if err := raw.HSet(h.ctx, keys[0], "v", "9007199254740993").Err(); err != nil {
 		t.Fatal(err)
@@ -354,6 +354,13 @@ func TestSnapshotClusterOperationForeignRefresh(t *testing.T) {
 	})
 	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
 	prepared, err := PrepareForeignIndexRefresh(h.ctx, options, index, time.Hour)
+	if h.isFlex() {
+		checkFlexRefusal(t, "prepare managed foreign refresh", err, "foreign indexes")
+		if prepared != nil || raw.HGet(h.ctx, "operation:foreign:1", "v").Val() != "7" {
+			t.Fatal("refused refresh changed its source or created a prepared operation")
+		}
+		return
+	}
 	if err != nil || prepared.State != "ready" {
 		t.Fatal(prepared, err)
 	}
@@ -501,19 +508,25 @@ func TestSnapshotClusterOperationAlterAndTemporaryTarget(t *testing.T) {
 	if err := st.SetSqlQuery(h.ctx, "ALTER TABLE operation_alter RENAME COLUMN v TO renamed"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ExecuteUpdate(h.ctx); err != nil {
-		t.Fatal(err)
+	if h.isFlex() {
+		_, err := st.ExecuteUpdate(h.ctx)
+		checkFlexRefusal(t, "prepare column rename", err, "ALTER TABLE")
+		h.expectRows("SELECT v FROM operation_alter", "9007199254740993")
+	} else {
+		if _, err := st.ExecuteUpdate(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		handle, err := st.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringOperationHandle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.expectRows("SELECT v FROM operation_alter", "9007199254740993")
+		options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
+		if _, err := ResumeOperation(h.ctx, options, handle); err != nil {
+			t.Fatal(err)
+		}
+		h.expectRows("SELECT renamed FROM operation_alter", "9007199254740993")
 	}
-	handle, err := st.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringOperationHandle)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.expectRows("SELECT v FROM operation_alter", "9007199254740993")
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
-	if _, err := ResumeOperation(h.ctx, options, handle); err != nil {
-		t.Fatal(err)
-	}
-	h.expectRows("SELECT renamed FROM operation_alter", "9007199254740993")
 	if err := st.SetSqlQuery(h.ctx, "CREATE TEMPORARY TABLE operation_temporary(v INTEGER)"); err != nil {
 		t.Fatal(err)
 	}

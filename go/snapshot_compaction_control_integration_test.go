@@ -123,7 +123,7 @@ func (h *compactionLateCatalogOriginal) ProcessHook(next goredis.ProcessHook) go
 	}
 }
 
-func newCompactionControlJob(t *testing.T) (*sqlHarness, *goredis.Client, *store, string, *snapshotCompactionJob) {
+func newCompactionControlJob(t *testing.T) (*sqlHarness, goredis.UniversalClient, *store, string, *snapshotCompactionJob) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	h.exec("CREATE TABLE t(id INTEGER,v BIGINT)")
