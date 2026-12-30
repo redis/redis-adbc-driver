@@ -361,6 +361,7 @@ func TestSnapshotCompactionAtomicIncompleteCopyResumes(t *testing.T) {
 	if raw.ZCard(h.ctx, snapshotMembers(job.Data)).Val() != 64 || raw.Exists(h.ctx, job.Prefix+"1").Val() != 1 || raw.Exists(h.ctx, job.Prefix+"2").Val() != 0 {
 		t.Fatal("injection did not leave registered incomplete output")
 	}
+	t.Log("partial-copy fault reached the catalog primary and left the durable incomplete marker")
 	// Omitting the pending marker in a caller-supplied checkpoint cannot bypass
 	// the durable incomplete-batch fence and begin indexing partial output.
 	for _, phase := range []string{"copy", "index"} {

@@ -30,6 +30,7 @@ type flexReadFault struct {
 	armed   atomic.Bool
 	fired   atomic.Int64
 	mode    string
+	command string // published by closing started
 	started chan struct{}
 }
 type flexFaultSocket struct {
@@ -45,6 +46,7 @@ func (c *flexFaultSocket) Write(b []byte) (int, error) {
 		wire := bytes.ToUpper(b)
 		for _, command := range []string{"FT.SEARCH", "ZRANGE", "ZRANGEBYLEX", "HGETALL", "HMGET"} {
 			if bytes.Contains(wire, fmt.Appendf(nil, "\r\n$%d\r\n%s\r\n", len(command), command)) && c.fault.armed.CompareAndSwap(true, false) {
+				c.fault.command = command
 				c.pending.Store(true)
 				break
 			}
@@ -81,7 +83,9 @@ func TestFlexReadRobustness(t *testing.T) {
 	t.Setenv("REDIS_URI", uri)
 	h, c := flexBenchConn(t, true)
 	name := "it_flex_read_faults"
-	const rows = 4*snapshotDeltaPage + 1
+	// A simple projection reads up to wideFetchChunk physical rows at once.
+	// Cross that boundary and consume the buffered page in two Arrow batches.
+	const rows = wideFetchChunk + 1
 	h.exec("DROP TABLE IF EXISTS " + name)
 	h.exec("CREATE TABLE " + name + " (n BIGINT)")
 	defer h.exec("DROP TABLE IF EXISTS " + name)
@@ -130,7 +134,7 @@ func TestFlexReadRobustness(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close(h.ctx)
-			if err := st.SetOption(ctx, OptionIntStreamBatchRows, "2"); err != nil {
+			if err := st.SetOption(ctx, OptionIntStreamBatchRows, strconv.Itoa(wideFetchChunk/2)); err != nil {
 				t.Fatal(err)
 			}
 			if err := st.SetOption(ctx, OptionStringStreamRequired, "true"); err != nil {
@@ -209,7 +213,7 @@ func TestFlexReadRobustness(t *testing.T) {
 			if reader.Next() {
 				t.Fatal("terminal reader resumed after failure")
 			}
-			t.Logf("%s: delivered=%d, terminal lag=%s, faults=%d", mode, delivered, time.Since(started), fault.fired.Load())
+			t.Logf("%s: command=%s, delivered=%d, terminal lag=%s, faults=%d", mode, fault.command, delivered, time.Since(started), fault.fired.Load())
 			reader.Release()
 			reader = nil
 			// A whole new SQL statement is the retry contract. Check every row once;

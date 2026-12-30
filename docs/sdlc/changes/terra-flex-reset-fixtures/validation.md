@@ -47,5 +47,22 @@ Targeted replays used the same disposable Terra Flex cluster and Go's race detec
 | `TestSnapshotClusterOperationForeignRefresh` | Passed in 57.10s. Direct refresh published the original values, preparation left them visible, and resume published the captured values after source removal |
 | `TestACLFlexDetection` | Passed in 36.10s |
 | `TestACLFlexCapabilityProbe` | Passed in 23.94s. The cluster-aware probe reached the owning primary |
+| `TestSnapshotClusterOperationForeignRefresh` with an injected INKEYS miss | Passed in 57.23s. The real Search inventory recovered the missing membership and resume published both rows |
+| `TestLiveCollectionIncrementalStream` | Passed all five cases in 45.62s |
+| `TestLiveCollectionStreamLifecycle` | Passed all ten cases in 47.46s, including uncertain SCAN and HASH replies, cancellation and buffered-result checks |
+| `TestSnapshotIngestAdmissionLostReplyDoesNotReplay` | Passed in 29.96s |
+| `TestSnapshotSQLAdmissionLostReplyDoesNotExecuteOrReplay` | Passed in 34.93s |
+| `TestUnmanagedArrowDoesNotClaimManagedAdmission` | Passed in 23.02s |
+| `TestUnmanagedArrowCreateRefusesMissedInitialRow` | Passed in 12.40s |
+| `TestSQLSnapshotCleanupDeniedRecovery` | Passed in 37.12s |
+| `TestManagedStatementTimeoutSQL` | Passed in 48.14s |
+| `TestStatementTimeoutApplicationOwnedModes` | Passed both application-index and driver-index cases in 120.76s |
+| `TestStatementTimeoutSessionDefaults` | Passed in 16.40s |
+| `TestStatementTimeoutStreamLifetime` | Passed in 25.03s |
+| `TestUnmanagedPartitionsExpiryAndActiveReader` | Passed in 35.43s. The worker joined within the fixture TTL and the test expired admission explicitly |
+| `TestUnmanagedArrowReplaceCancelAndClose` | Passed both interruption cases in 57.05s |
+| `TestSnapshotUtilityCopyBoundaries/beyond_total_bytes` | Passed in 124.88s with the original 33 × 2 MiB source. COPY wrote all 33 rows in 33 bounded batches. The source equality check passed |
+| Fixture-independent Go suite | Passed across all packages |
+| CI runner Python tests | 17 passed |
 
 [Intent](intent.md) · [Specification](spec.md) · [Plan](plan.md)

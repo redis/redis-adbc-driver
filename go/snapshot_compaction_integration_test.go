@@ -20,7 +20,13 @@ import (
 
 func snapshotDrainCompactionTest(t *testing.T, s *store) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	budget := 15 * time.Second
+	if _, cluster := s.client.(*goredis.ClusterClient); cluster {
+		// This deadline covers the complete drain, including every validation
+		// round trip. The production worker sets a deadline on each step.
+		budget = time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	token := snapshotID()
 	for i := 0; i < 10000; i++ {
