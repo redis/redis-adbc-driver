@@ -364,6 +364,7 @@ func (s *store) resolveSnapshotVisible(ctx context.Context, m *tableMeta, keys, 
 				return nil, sent, err
 			}
 		}
+		var missing []string
 		for j, row := range rows {
 			if strict {
 				if row == nil && members[j] {
@@ -376,10 +377,7 @@ func (s *store) resolveSnapshotVisible(ctx context.Context, m *tableMeta, keys, 
 					continue
 				}
 			} else if row == nil && !absenceVerified {
-				sent = true
-				if err := s.verifySnapshotMissingRow(ctx, segments[seg], physical[j]); err != nil {
-					return nil, sent, err
-				}
+				missing = append(missing, physical[j])
 			}
 			if row != nil {
 				if row[rowIDField] != strings.TrimPrefix(physical[j], segments[seg].Prefix) {
@@ -390,6 +388,12 @@ func (s *store) resolveSnapshotVisible(ctx context.Context, m *tableMeta, keys, 
 				if row[snapshotDeletedField] != "1" {
 					out[i] = row
 				}
+			}
+		}
+		if len(missing) > 0 {
+			sent = true
+			if err := s.verifySnapshotMissingRows(ctx, segments[seg], missing); err != nil {
+				return nil, sent, err
 			}
 		}
 	}

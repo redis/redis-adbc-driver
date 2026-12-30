@@ -22,6 +22,7 @@ Base revision `f8e1ab21` contains PR #1259. Replays use Go's race detector again
 | `TestSnapshotNestedReadsShareRoot` | Passed all five join, CTE, subquery and row-ID cases in 208.06s |
 | `TestSnapshotSelectiveCompactionRepairsIncompleteTombstoneBatch` | Passed in 53.03s. The resumed Flex compaction retained the winning tombstone and published the expected rows |
 | `TestSnapshotStagingReferencesAndServerDataFence` | Passed in 67.87s. Both ownership checks refused the original mixed-owner DEL and both rows remained until their expected reclamation points |
+| `TestSnapshotDirectoryAggregateExactAndPinned` before batching missing-row checks | Passed in 550.90s after using the driver connection's transport budget |
 | `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
 | Fixture-independent Go suite | Passed across all packages, including a separate `go test -race -count=1 -p 1 ./...` run with Terra fixture variables unset |
 
@@ -30,6 +31,8 @@ The initial close replay reported incomplete execution cleanup but exceeded the 
 The initial catalog replay passed three of its four cases. The append cancellation case hit transport errors during fixture setup and cleanup. The initial ingest cancellation replay passed explicit cancellation and connection close. Its deadline case reached the blocked admission, but the test's join timer expired before the caller deadline. The join timer now starts from the caller's deadline for that case.
 
 The mixed-owner replay found both rows present before the delete and the private row missing afterward. The inspection hook was splitting the multi-key command before the driver's snapshot hook saw it. The revised test sends the original command through the driver connection and checks the explicit ownership refusal and each row after both fence checks.
+
+The historical 100,001-row update reached its statement deadline while verifying row-directory membership. A two-row missing-image fixture now issues one pipeline for the two proofs in the newer segment. Each proof still sends both native commands, so a page of 256 missing images queues up to 512 commands. The fixture-independent race run passed, including uncertain replies, count mismatches, and a missing HASH registered in the second proof. The Terra workload replays use the original row counts.
 
 Additional targeted replays are in progress.
 

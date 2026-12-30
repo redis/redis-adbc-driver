@@ -17,6 +17,7 @@ type snapshotMissingReplies struct {
 	newer, older                                         string
 	count                                                int64
 	countErr, scoreErr, outerErr                         error
+	registered                                           string
 	olderReads, proofBatches, scalarScores, scalarCounts int
 	retryableProofs                                      int
 }
@@ -54,6 +55,9 @@ func (h *snapshotMissingReplies) reply(c goredis.Cmder) error {
 		var err error = goredis.Nil
 		if fmt.Sprint(args[1]) == snapshotMembers(snapshotDataID(h.newer)) {
 			err = h.scoreErr
+			if args[2] == h.registered {
+				err = nil
+			}
 		}
 		c.SetErr(err)
 		return err
@@ -143,8 +147,8 @@ func TestSnapshotMissingRowNativeProofRetainsExactOlderImage(t *testing.T) {
 				if h.scalarScores != 2 || h.proofBatches != 1 {
 					t.Fatal("private images gained a count proof or lost score-only path", h.scalarScores, h.proofBatches)
 				}
-			} else if h.scalarScores != 0 || h.proofBatches != 3 {
-				t.Fatal("published missing rows did not use one proof pipeline each", h.scalarScores, h.proofBatches)
+			} else if h.scalarScores != 0 || h.proofBatches != 2 {
+				t.Fatal("published missing rows did not use one proof pipeline per segment", h.scalarScores, h.proofBatches)
 			}
 		})
 	}
@@ -189,5 +193,18 @@ func TestSnapshotMissingRowNativeProofFailurePrecedence(t *testing.T) {
 				t.Fatal("failed proof replayed or split into multiple requests", h.proofBatches, h.scalarScores, h.scalarCounts)
 			}
 		})
+	}
+}
+
+func TestSnapshotMissingRowLaterProofRejectsRegisteredMissingImage(t *testing.T) {
+	s, ctx, m, h := snapshotMissingFixture(t, false)
+	keys := []string{m.prefix() + "1", m.prefix() + "2"}
+	h.registered = snapshotDirectoryMember(keys[1])
+	_, err := s.fetchSnapshotVisible(ctx, m, keys, nil)
+	if err == nil || !strings.Contains(err.Error(), "snapshot directory references a missing row") || h.olderReads != 0 {
+		t.Fatalf("the second proof exposed an older row: err=%v older_reads=%d", err, h.olderReads)
+	}
+	if h.proofBatches != 1 || h.retryableProofs != 0 {
+		t.Fatal("the proof batch split or allowed a retry", h.proofBatches, h.retryableProofs)
 	}
 }
