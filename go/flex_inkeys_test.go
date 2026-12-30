@@ -37,7 +37,7 @@ func (h *flexInkeysHook) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
 			query.SetVal([]any{h.count})
 			return nil
 		}
-		want := []any{"FT.SEARCH", "app_idx", "*", "NOCONTENT", "LIMIT", 0, int(h.count) + 1, "TIMEOUT", 0, "DIALECT", 2}
+		want := []any{"FT.SEARCH", "app_idx", "*", "NOCONTENT", "LIMIT", 0, h.count + 1, "TIMEOUT", 0, "DIALECT", 2}
 		if !ok || !slices.Equal(query.Args(), want) || h.proof == nil {
 			h.t.Fatalf("unexpected membership proof %v", cmd.Args())
 		}
@@ -220,9 +220,9 @@ func TestFlexInkeysMissesRequireDirectTypeReplies(t *testing.T) {
 	}
 }
 
-func TestFlexInkeysPointProofLimit(t *testing.T) {
+func TestFlexInkeysPointProofAboveFormerLimit(t *testing.T) {
 	s, hook := flexInkeysStore(t, true, map[string]int64{"app:miss": 0, "app:excluded": 0}, map[string]any{"app:miss": "hash", "app:excluded": "hash"})
-	hook.count = flexInkeysPointProofLimit - 1
+	hook.count = 32768
 	proof := make([]any, hook.count+1)
 	proof[0] = hook.count
 	proof[1] = "app:miss"
@@ -235,16 +235,16 @@ func TestFlexInkeysPointProofLimit(t *testing.T) {
 	if err != nil || !slices.Equal(members, keys[:1]) || hook.proofs != 1 {
 		t.Fatalf("point proof: members %q, proof requests %d, error %v", members, hook.proofs, err)
 	}
-	hook.count++
+	hook.proof = errors.New("SEARCH_LIMIT_OVER LIMIT exceeds maximum")
 	members, err = s.flexUnmanagedMembers(context.Background(), flexInkeysMeta, keys, true)
-	if err == nil || members != nil || hook.proofs != 1 {
-		t.Fatalf("oversize point proof: members %q, proof requests %d, error %v", members, hook.proofs, err)
+	if err == nil || !strings.Contains(err.Error(), "SEARCH_LIMIT_OVER") || members != nil || hook.proofs != 2 {
+		t.Fatalf("Search refused point proof: members %q, proof requests %d, error %v", members, hook.proofs, err)
 	}
 }
 
 func TestFlexInkeysScanCanSwitchToCompleteInventory(t *testing.T) {
 	s, hook := flexInkeysStore(t, true, map[string]int64{"app:miss": 0}, map[string]any{"app:miss": "hash"})
-	hook.count = flexInkeysProofLimit
+	hook.count = 16384
 	proof := []any{hook.count, "app:already", "app:miss", "app:miss", "other:outside", "app:child:metadata", "app:queued"}
 	for len(proof) <= int(hook.count) {
 		proof = append(proof, fmt.Sprintf("app:filler-%d", len(proof)))
@@ -252,25 +252,23 @@ func TestFlexInkeysScanCanSwitchToCompleteInventory(t *testing.T) {
 	hook.proof = proof
 	var inventory []string
 	got, err := s.flexUnmanagedMembersWithInventory(t.Context(), flexInkeysMeta, []string{"app:miss"}, false, &inventory)
-	if err != nil || got != nil || len(inventory) != flexInkeysProofLimit || hook.proofs != 1 {
+	if err != nil || got != nil || len(inventory) != int(hook.count) || hook.proofs != 1 {
 		t.Fatalf("scan membership=%v, inventory size=%d, proofs=%d, error=%v", got, len(inventory), hook.proofs, err)
 	}
 	scan := &flexUnmanagedScan{meta: flexInkeysMeta, seen: map[string]bool{"app:already": true, "app:queued": false, "app:miss": false}}
 	scan.useIndexInventory(inventory)
-	if !scan.direct || !scan.membersReady || scan.seen != nil || len(scan.pending) != flexInkeysProofLimit-4 ||
+	if !scan.direct || !scan.membersReady || scan.seen != nil || len(scan.pending) != int(hook.count)-4 ||
 		!slices.Equal(scan.pending[:2], []string{"app:miss", "app:queued"}) {
 		t.Fatalf("invalid inventory transition: direct=%t, ready=%t, seen=%v, pending size=%d", scan.direct, scan.membersReady, scan.seen, len(scan.pending))
 	}
-	for _, expected := range []int64{flexInkeysProofLimit, flexInkeysPointProofLimit} {
-		hook.count, hook.proof = expected, proof[:len(proof)-1]
-		inventory = nil
-		got, err = s.flexUnmanagedMembersWithInventory(t.Context(), flexInkeysMeta, []string{"app:miss"}, false, &inventory)
-		if err == nil || got != nil || inventory != nil {
-			t.Fatalf("invalid inventory escaped the proof: count=%d, error=%v", expected, err)
-		}
+	hook.proof = proof[:len(proof)-1]
+	inventory = nil
+	got, err = s.flexUnmanagedMembersWithInventory(t.Context(), flexInkeysMeta, []string{"app:miss"}, false, &inventory)
+	if err == nil || got != nil || inventory != nil {
+		t.Fatalf("incomplete inventory escaped the proof: count=%d, error=%v", hook.count, err)
 	}
 	if hook.proofs != 2 {
-		t.Fatalf("oversized inventory was fetched: %d proof requests", hook.proofs)
+		t.Fatalf("expected two inventory proof requests, got %d", hook.proofs)
 	}
 }
 

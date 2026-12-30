@@ -4,6 +4,7 @@ package redis
 
 import (
 	"context"
+	"math"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -20,13 +21,8 @@ const flexInkeysHashBytes = 8 << 20
 // per field) fit within those allowances.
 func flexHashBytes(fields, bytes int) int { return 32 + 24*fields + bytes }
 
-// Bound the match-all fallback to one reply. A full page cannot prove absence,
-// even if the server reports its total as the page size.
+// Keep repeated per-page proofs small for retained partition and import reads.
 const flexInkeysProofLimit = 4096
-
-// An explicit key set or a scan that switches to one complete inventory
-// may read a larger proof. Per-page proofs retain the smaller bound.
-const flexInkeysPointProofLimit = 16384
 
 func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string, explicitKeys bool, inventory *[]string) ([]string, error) {
 	var unresolved []string
@@ -52,17 +48,18 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 	if err != nil {
 		return nil, err
 	}
-	limit := flexInkeysProofLimit
 	useInventory := inventory != nil && expected >= flexInkeysProofLimit
-	if explicitKeys || useInventory {
-		limit = flexInkeysPointProofLimit
+	if expected < 0 || expected == math.MaxInt64 {
+		return nil, errorf(adbc.StatusIO, "invalid Flex INKEYS membership count %d for application index %q", expected, index)
 	}
-	if expected < 0 || expected >= int64(limit) {
-		return nil, errorf(adbc.StatusNotImplemented, "cannot verify Flex INKEYS miss for %.256q: application index %q must return fewer than %d keys", unresolved[0], index, limit)
+	if !explicitKeys && !useInventory && expected >= flexInkeysProofLimit {
+		return nil, errorf(adbc.StatusNotImplemented, "cannot verify Flex INKEYS miss for %.256q: application index %q must return fewer than %d keys", unresolved[0], index, flexInkeysProofLimit)
 	}
 	// Deliberately omit INKEYS and do not infer membership from source HASHes.
 	// Search applies the application index's own FILTER and prefix rules.
-	reply, err := node.Do(ctx, "FT.SEARCH", index, "*", "NOCONTENT", "LIMIT", 0, int(expected)+1, "TIMEOUT", 0, "DIALECT", 2).Result()
+	// Request one extra result to prove completeness without relying on an
+	// ordering across pages. Search enforces its configured result limit.
+	reply, err := node.Do(ctx, "FT.SEARCH", index, "*", "NOCONTENT", "LIMIT", 0, expected+1, "TIMEOUT", 0, "DIALECT", 2).Result()
 	if err != nil {
 		return nil, wrapRedis(err, "Flex INKEYS membership fallback failed")
 	}
@@ -85,11 +82,16 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 		*inventory = keys
 		return nil, nil
 	}
-	indexed := make(map[string]bool, len(keys))
+	indexed := make(map[string]bool, len(unresolved))
+	for _, key := range unresolved {
+		indexed[key] = false
+	}
 	for _, key := range keys {
 		// Search can retain two documents for one HASH after a large write.
 		// The counts above account for documents. SQL membership is per key.
-		indexed[key] = true
+		if _, requested := indexed[key]; requested {
+			indexed[key] = true
+		}
 	}
 	for _, key := range unresolved {
 		if indexed[key] {
