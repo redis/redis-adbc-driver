@@ -65,7 +65,7 @@ Some coverage requires RAM-only Search paths. Other cases need an owned Software
 
 The snapshot continuation reported missing cluster URI settings across 37 top-level groups. The separate Cluster API inventory passed 36 of those groups. Its one failure was the foreign-refresh operation, which passed the targeted replay in #1259. Historical feature guards reflect the revision that ran them. `ADD COLUMN` passed the Substrait retention and parallel append admission replays on the current branch.
 
-The long UTF-8 TAG indexing failure remains tracked in MOD-22185. Provider failover still requires a supported Terra trigger.
+MOD-22185 tracks native Redis behavior at the UTF-8 TAG boundary. The managed SQL replay now passes with the driver's [managed TAG workaround](../ram-flex-sql-parity/validation.md). Provider failover still requires a supported Terra trigger.
 
 ## Replay of outstanding failures
 
@@ -77,6 +77,6 @@ The next replay selects the original failed subcases that still lacked a passing
 | `TestArrowLayoutInventoryStorage` | 14 | Pending. The `fixed_size_list` and `map` replays already passed in #1261 |
 | `TestSnapshotCompactionExceedsStatementRowBudgetInBatches` | 1 | Pending |
 | `TestOperationAPICallerStopAtEveryCommand/prepare_foreign` | 1 | Pending |
-| `TestSQLTagLongValues` | 1 | Pending. The original UTF-8 TAG failure is tracked in MOD-22185 |
+| `TestSQLTagLongValues` | 1 | Passed in 117.89s, including UTF-8 boundary values, equality and LIKE checks, a later update, and index rebuild |
 
 [Intent](intent.md) · [Specification](spec.md) · [Plan](plan.md)
