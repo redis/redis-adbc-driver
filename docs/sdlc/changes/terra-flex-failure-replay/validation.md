@@ -41,6 +41,8 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSnapshotCompactionQueueSustainsTwoTablesWithoutCallerRetries` | Passed in 309.01s. All 64 alternating updates completed without a caller retry, and the pinned reader still saw both original values |
 | `TestSnapshotParallelAppendCompactionPressure` | Passed in 134.02s. All 12 concurrent appenders published one row apiece, with distinct values and row IDs and a bounded segment count |
 | `TestArrowLayoutInventoryStorage` | The selected `fixed_size_list` and `map` cases passed in 117.04s total, including the partition readback and cleanup |
+| `TestOperationAPICallerStopAtEveryCommand/status` | Passed in 218.77s. Both caller cancellation and deadline exhaustion stopped the operation at each of its 16 Redis commands |
+| `TestFlexCompactionIncompleteCopyLargeRow` | Passed in 148.21s using the driver transport. The injected failure left the marker after writing the 9 MiB HASH. Flex retired that output and published exact rows with no duplicate Search documents |
 | `TestSQLRekeyConcurrentWriters` | Both cases passed in 335.75s with the five-second cluster step and the same five-cycle condition. The test verified active writer backpressure and retained every acknowledged insert. The earlier attempts had stalled with a durable compaction job waiting to install and no active writer pin |
 | `TestSQLRekeyTakeoverWait` | Passed in 130.90s with separate arrival and join deadlines. The replacement connection recovered while the old collector was held, and the stale collector left the new catalog root intact |
 | `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
