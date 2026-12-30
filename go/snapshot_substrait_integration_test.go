@@ -11,6 +11,7 @@ import (
 
 	sp "github.com/adbc-drivers/redis/go/internal/substrait/gen/substrait"
 	"github.com/apache/arrow-go/v18/arrow/array"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func TestSnapshotSubstraitSegmentVisibility(t *testing.T) {
@@ -63,7 +64,13 @@ func TestSnapshotSubstraitRetainsGeneration(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer statement.Close(h.ctx)
-			if err := statement.SetOption(h.ctx, OptionIntStreamBatchRows, "7"); err != nil {
+			batchRows := int64(7)
+			if _, cluster := raw.(*goredis.ClusterClient); cluster {
+				// Every Arrow batch validates its pinned snapshot over the network.
+				// Keep multiple batches and directory pages inside the runtime cap.
+				batchRows = 64
+			}
+			if err := statement.SetOption(h.ctx, OptionIntStreamBatchRows, fmt.Sprint(batchRows)); err != nil {
 				t.Fatal(err)
 			}
 			if err := statement.SetSubstraitPlan(h.ctx, subBytes(t, subTestPlan(t, "t", []string{"id", "v", "payload"}, subI64, subI64, subStr))); err != nil {
@@ -103,7 +110,7 @@ func TestSnapshotSubstraitRetainsGeneration(t *testing.T) {
 			if !reader.Next() {
 				t.Fatal(reader.Err())
 			}
-			check(7)
+			check(batchRows)
 			maintenance := snapshotTestStore(t, raw)
 			switch change {
 			case "compact_drop":

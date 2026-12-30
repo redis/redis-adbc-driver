@@ -41,12 +41,17 @@ func directoryAggregatePlan(t *testing.T, h *sqlHarness, s *store, ctx context.C
 }
 
 func TestSnapshotDirectoryAggregateExactAndPinned(t *testing.T) {
-	h, raw, _ := newSnapshotHarnessOptions(t, false, false, map[string]string{OptionStringFlex: strconv.FormatBool(os.Getenv("REDIS_SNAPSHOT_FLEX") == "true"), OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4", OptionStringAggregatePushdown: PushdownNone})
+	h, _, _ := newSnapshotHarnessOptions(t, false, false, map[string]string{OptionStringFlex: strconv.FormatBool(os.Getenv("REDIS_SNAPSHOT_FLEX") == "true"), OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4", OptionStringAggregatePushdown: PushdownNone})
 	h.exec("CREATE TABLE t(id BIGINT, v BIGINT, d DECIMAL(30,4), f DOUBLE PRECISION)")
 	h.exec("INSERT INTO t SELECT i,CASE WHEN i%5=0 THEN NULL WHEN i%2=0 THEN 9007199254740993 ELSE -9007199254740993 END,CAST(i AS DECIMAL(30,4)),CAST(i AS DOUBLE PRECISION)/7 FROM generate_series(1,4096) AS g(i)")
 	h.exec("UPDATE t SET v=7,d=NULL WHERE id IN (1024,2048,4096)")
 	h.exec("DELETE FROM t WHERE id IN (1,1025,2049,3073)")
-	s := snapshotTestStore(t, raw)
+	stmt, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stmt.Close(h.ctx)
+	s := stmt.(*statementImpl).conn.store
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -484,7 +489,7 @@ func TestSnapshotDirectoryAggregateConcurrentPublication(t *testing.T) {
 	defer pin.release()
 	budget := &workerBudget{configured: 4}
 	e, plan, wp := directoryAggregatePlan(t, h, s, ctx, "SELECT COUNT(*),SUM(v) FROM t", 4, budget)
-	run, cancel := context.WithTimeout(context.WithValue(ctx, directoryAggregateObservation{}, true), 15*time.Second)
+	run, cancel := context.WithTimeout(context.WithValue(ctx, directoryAggregateObservation{}, true), snapshotFixtureTimeout(raw, 15*time.Second, 2*time.Minute))
 	defer cancel()
 	type outcome struct {
 		groups  []aggGroup

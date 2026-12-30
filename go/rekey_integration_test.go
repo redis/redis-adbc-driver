@@ -901,7 +901,13 @@ func testSQLRekeyConcurrentWriters(t *testing.T, quiesce bool) {
 			progress.Add(1)
 		}
 	}()
-	waitFor(t, "writer progress", func() bool { return progress.Load() >= 5 })
+	progressUntil := time.Now().Add(snapshotFixtureTimeout(raw, 5*time.Second, 45*time.Second))
+	for progress.Load() < 5 {
+		if time.Now().After(progressUntil) {
+			t.Fatalf("writer completed %d of five statements before rekey", progress.Load())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	release := make(chan struct{})
 	if quiesce {
 		select {

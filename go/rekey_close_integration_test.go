@@ -207,7 +207,7 @@ func TestSQLRekeyCloseAfterSwitch(t *testing.T) {
 			if err := stmt.SetSqlQuery(h.ctx, "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
 				t.Fatal(err)
 			}
-			base, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+			base, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 10*time.Second, 45*time.Second))
 			defer cancel()
 			ctx, transport := impl.executionContext(base, &stmt.(*statementImpl).streams, &impl.streams)
 			counter := &snapshotAlterReadCounter{prefix: old.prefix()}
@@ -221,7 +221,7 @@ func TestSQLRekeyCloseAfterSwitch(t *testing.T) {
 				scope = snapshotOf(pubCtx)
 			case err := <-done:
 				t.Fatalf("rename did not reach committed reply: %v", err)
-			case <-time.After(5 * time.Second):
+			case <-time.After(snapshotFixtureTimeout(raw, 5*time.Second, 30*time.Second)):
 				t.Fatal("rename did not commit")
 			}
 			if scope == nil {
@@ -296,8 +296,10 @@ func TestSQLRekeyCloseGivesUp(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "active execution cleanup did not finish before Close") {
 		t.Fatal("Close did not report bounded incomplete cleanup", err)
 	}
-	if time.Since(began) > time.Second {
-		t.Fatal("uncooperative rewrite exceeded Close bound")
+	elapsed := time.Since(began)
+	t.Logf("Close returned after %s", elapsed)
+	if elapsed > time.Second {
+		t.Fatalf("uncooperative rewrite exceeded Close bound: %s", elapsed)
 	}
 	if n := len(scope.store.activeExecutions()); n != 1 {
 		t.Fatal("Close hid an unfinished execution", n)

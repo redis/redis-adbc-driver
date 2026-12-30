@@ -535,7 +535,7 @@ func TestSnapshotParallelAppendCompactionPressure(t *testing.T) {
 	for i := range statements {
 		statements[i], _ = admissionStatement(t, admissionConnection(t, db), "t", adbc.OptionValueIngestModeCreateAppend, int64(i), nil)
 	}
-	ctx, cancel := context.WithTimeout(h.ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 45*time.Second, 2*time.Minute))
 	defer cancel()
 	done := make(chan error, writers)
 	for _, st := range statements {
@@ -594,7 +594,7 @@ func TestSnapshotParallelAppendCoordinatesExclusiveWriters(t *testing.T) {
 			observer := &ingestAdmissionObserver{operation: op, busy: make(chan struct{})}
 			addTestHook(impl.conn.store.client, observer)
 			done := make(chan error, 1)
-			run, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+			run, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 10*time.Second, 45*time.Second))
 			defer cancel()
 			go func() { _, err := st.ExecuteUpdate(run); done <- err }()
 			select {

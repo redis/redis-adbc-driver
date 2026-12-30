@@ -159,7 +159,7 @@ func TestSnapshotIngestAdmissionWaitsBeforeInput(t *testing.T) {
 	observer := &ingestAdmissionObserver{busy: make(chan struct{})}
 	st, input := admissionStatement(t, admissionConnection(t, db), "t", adbc.OptionValueIngestModeAppend, 2, observer)
 	done := make(chan error, 1)
-	ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 10*time.Second, 45*time.Second))
 	defer cancel()
 	go func() { _, err := st.ExecuteUpdate(ctx); done <- err }()
 	select {
@@ -225,9 +225,9 @@ func TestSnapshotIngestAdmissionCancellation(t *testing.T) {
 			conn := admissionConnection(t, db)
 			observer := &ingestAdmissionObserver{busy: make(chan struct{})}
 			st, input := admissionStatement(t, conn, "t", adbc.OptionValueIngestModeAppend, 2, observer)
-			duration := 10 * time.Second
+			duration := snapshotFixtureTimeout(raw, 10*time.Second, 30*time.Second)
 			if mode == "deadline" {
-				duration = 2 * time.Second
+				duration = snapshotFixtureTimeout(raw, 2*time.Second, 8*time.Second)
 			}
 			ctx, cancel := context.WithTimeout(h.ctx, duration)
 			defer cancel()
@@ -248,10 +248,15 @@ func TestSnapshotIngestAdmissionCancellation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			joinBudget := snapshotFixtureTimeout(raw, 5*time.Second, 10*time.Second)
+			if mode == "deadline" {
+				deadline, _ := ctx.Deadline()
+				joinBudget += max(0, time.Until(deadline))
+			}
 			var err error
 			select {
 			case err = <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(joinBudget):
 				t.Fatal("waiting ingest did not stop")
 			}
 			want := adbc.StatusCancelled

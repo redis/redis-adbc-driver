@@ -90,14 +90,18 @@ func (s *store) wakeSnapshotCompactor() {
 		}
 	}
 }
-func (s *store) stopSnapshotCompactor() { s.stopSnapshotCompactorDrain(false) }
+func (s *store) stopSnapshotCompactor() {
+	s.stopSnapshotCompactorDrain(context.Background(), false)
+}
 
 // closeSnapshotCompactor stops the worker as a connection closes: after it
 // releases its compaction lease, it reclaims retired snapshot data for at
 // most snapshotCloseDrain (drain).
-func (s *store) closeSnapshotCompactor() { s.stopSnapshotCompactorDrain(true) }
+func (s *store) closeSnapshotCompactor(ctx context.Context) {
+	s.stopSnapshotCompactorDrain(ctx, true)
+}
 
-func (s *store) stopSnapshotCompactorDrain(drain bool) {
+func (s *store) stopSnapshotCompactorDrain(ctx context.Context, drain bool) {
 	s.mu.Lock()
 	c := s.compactor
 	s.compactor = nil
@@ -108,16 +112,27 @@ func (s *store) stopSnapshotCompactorDrain(drain bool) {
 	if drain {
 		// Written before cancel, read after the worker sees ctx.Done().
 		c.drainUntil = time.Now().Add(snapshotCloseDrain)
+		if deadline, ok := ctx.Deadline(); ok && deadline.Before(c.drainUntil) {
+			c.drainUntil = deadline
+		}
 	}
 	c.cancel()
+	timer := time.NewTimer(snapshotCompactionStepTimeout + 500*time.Millisecond)
+	defer timer.Stop()
 	select {
 	case <-c.done:
 		return
-	case <-time.After(snapshotCompactionStepTimeout + 500*time.Millisecond):
+	case <-ctx.Done():
+		// The worker owns its pool and closes it after releasing its lease.
+		return
+	case <-timer.C:
 		// Force interruption of an in-flight socket. The durable lease/checkpoint
 		// remains recoverable if cooperative release cannot reach Redis.
 		_ = c.store.client.Close()
-		<-c.done
+		select {
+		case <-c.done:
+		case <-ctx.Done():
+		}
 	}
 }
 func (c *snapshotCompactor) run(ctx context.Context) {

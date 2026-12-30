@@ -44,7 +44,7 @@ func TestSnapshotWriteAdmissionWaitsForCompactionPublication(t *testing.T) {
 	s := snapshotTestStore(t, raw)
 	token := snapshotID()
 	defer s.releaseSnapshotCompaction(context.Background(), token)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(snapshotFixtureTimeout(raw, 3*time.Second, 45*time.Second))
 	for {
 		j, err := s.readSnapshotCompaction(h.ctx)
 		if err != nil {
@@ -62,7 +62,7 @@ func TestSnapshotWriteAdmissionWaitsForCompactionPublication(t *testing.T) {
 	}
 	observed := &snapshotAdmissionObserved{ready: make(chan struct{})}
 	addTestHook(s.client, observed)
-	ctx, cancel := context.WithTimeout(h.ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 2*time.Second, 15*time.Second))
 	defer cancel()
 	type answer struct {
 		pin *snapshotPin
@@ -138,7 +138,7 @@ func TestSnapshotSQLAdmissionWaitsForFullLineageWithoutReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &executor{store: s, sess: newSession("public"), schema: "public", pushdown: "exact"}
-	ctx, cancel := context.WithTimeout(h.ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 20*time.Second, 2*time.Minute))
 	defer cancel()
 	for i := 0; i < 20; i++ {
 		res, err := e.execute(ctx, parsed[0], nil, nil, nil)

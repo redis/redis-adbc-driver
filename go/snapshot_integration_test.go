@@ -928,7 +928,7 @@ func TestSnapshotNestedReadsShareRoot(t *testing.T) {
 				err error
 			}
 			done := make(chan answer, 1)
-			ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 10*time.Second, 45*time.Second))
 			defer cancel()
 			go func() { res, err := e.execute(ctx, parsed[0], nil, nil, nil); done <- answer{res, err} }()
 			select {

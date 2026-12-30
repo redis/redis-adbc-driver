@@ -349,7 +349,7 @@ func TestSnapshotSweepConcurrentRetirement(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	s := snapshotTestStore(t, raw)
 	meta, _ := snapshotSweepGarbage(t, h, s, false)
-	ctx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 5*time.Second, 30*time.Second))
 	defer cancel()
 	calls := &atomic.Int64{}
 	ready, firstDone := make(chan struct{}), make(chan struct{})

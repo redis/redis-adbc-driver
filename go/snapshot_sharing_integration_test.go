@@ -225,7 +225,13 @@ func TestSnapshotStagingReferencesAndServerDataFence(t *testing.T) {
 	h, raw, _ := newSnapshotHarness(t)
 	h.exec("CREATE TABLE t(v INTEGER)")
 	h.exec("INSERT INTO t VALUES(7)")
-	s := snapshotTestStore(t, raw)
+	stmt, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stmt.Close(h.ctx)
+	// Exercise the multi-key command before any fixture routing can split it.
+	s := stmt.(*statementImpl).conn.store
 	base, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -237,41 +243,47 @@ func TestSnapshotStagingReferencesAndServerDataFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.abortSnapshot(pin, id)
-	if err := s.client.HSet(wctx, shared.prefix()+"1", "v", "999").Err(); err == nil {
-		t.Fatal("writer mutated inherited generation")
+	const immutable = "shared snapshot data is immutable"
+	if err := s.client.HSet(wctx, shared.prefix()+"1", "v", "999").Err(); err == nil || !strings.Contains(err.Error(), immutable) {
+		t.Fatalf("Go fence must refuse a write to inherited data: %v", err)
 	}
 	// Even bypassing the Go scope validator cannot mutate another owner's data.
 	forged := fenceSnapshotCommand(wctx, goredis.NewCmd(wctx, "HSET", shared.prefix()+"1", "v", "999"))
-	if err := raw.Do(h.ctx, forged.Args()...).Err(); err == nil {
-		t.Fatal("server fence permitted mutation of shared data")
+	if err := raw.Do(h.ctx, forged.Args()...).Err(); err == nil || !strings.Contains(err.Error(), immutable) {
+		t.Fatalf("server fence must refuse a write to inherited data: %v", err)
 	}
 	if err := s.prepareSnapshotTable(wctx, "public", "t"); err != nil {
 		t.Fatal(err)
 	}
 	snapshotExecuteTest(t, s, wctx, "UPDATE t SET v=70")
 	private := snapshotTableTest(t, s, wctx, "t")
-	if err := s.client.Del(wctx, private.prefix()+"1", shared.prefix()+"1").Err(); err == nil {
-		t.Fatal("mixed-owner DEL passed the Go scope")
+	privateKey, sharedKey := private.prefix()+"1", shared.prefix()+"1"
+	checkRows := func(wantPrivate, wantShared int64) {
+		t.Helper()
+		for _, row := range []struct {
+			key  string
+			want int64
+		}{{privateKey, wantPrivate}, {sharedKey, wantShared}} {
+			if got, err := raw.Exists(h.ctx, row.key).Result(); err != nil || got != row.want {
+				t.Fatalf("row %q existence = %d, want %d, err=%v", row.key, got, row.want, err)
+			}
+		}
 	}
-	mixed := fenceSnapshotCommand(wctx, goredis.NewCmd(wctx, "DEL", private.prefix()+"1", shared.prefix()+"1"))
-	if err := raw.Do(h.ctx, mixed.Args()...).Err(); err == nil {
-		t.Fatal("mixed-owner DEL passed the server fence")
+	checkRows(1, 1)
+	if err := s.client.Del(wctx, privateKey, sharedKey).Err(); err == nil || !strings.Contains(err.Error(), immutable) {
+		t.Fatalf("Go fence must refuse mixed-owner DEL: %v", err)
 	}
-	if raw.Exists(h.ctx, private.prefix()+"1", shared.prefix()+"1").Val() != 2 {
-		t.Fatal("rejected mixed-owner DEL partially deleted rows")
+	checkRows(1, 1)
+	mixed := fenceSnapshotCommand(wctx, goredis.NewCmd(wctx, "DEL", privateKey, sharedKey))
+	if err := raw.Do(h.ctx, mixed.Args()...).Err(); err == nil || !strings.Contains(err.Error(), immutable) {
+		t.Fatalf("server fence must refuse mixed-owner DEL: %v", err)
 	}
+	checkRows(1, 1)
 	h.exec("UPDATE t SET v=8")
 	snapshotReapTest(s, h.ctx)
-	if raw.Exists(h.ctx, private.prefix()+"1", shared.prefix()+"1").Val() != 2 {
-		t.Fatal("active writer's referenced data reclaimed")
-	}
+	checkRows(1, 1)
 	s.abortSnapshot(pin, id)
 	snapshotReapTest(s, h.ctx)
-	if raw.Exists(h.ctx, private.prefix()+"1").Val() != 0 {
-		t.Fatal("aborted private table leaked")
-	}
-	if raw.Exists(h.ctx, shared.prefix()+"1").Val() != 1 {
-		t.Fatal("abort deleted pinned base data")
-	}
+	checkRows(0, 1)
 	h.expectRows("SELECT v FROM t", "8")
 }

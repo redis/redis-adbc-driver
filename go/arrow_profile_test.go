@@ -160,7 +160,7 @@ func testSnapshotManagedArrowProfile(t *testing.T, backend string) {
 	for _, profile := range []string{"fastest", "standard"} {
 		t.Run(profile, func(t *testing.T) {
 			opts := map[string]string{
-				OptionStringBackend: backend, OptionStringFlex: "false",
+				OptionStringBackend:           backend,
 				OptionStringAggregatePushdown: PushdownNone,
 			}
 			if profile == "standard" {

@@ -381,7 +381,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 	collector := &store{client: h.rawClient(barrier), snapshots: true, flex: h.isFlex()}
 	abandoned.pin.release()
 	expireRekeyControl(t, h, raw, "w:"+abandoned.id)
-	ctx, cancel := context.WithTimeout(h.ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 15*time.Second, time.Minute))
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
@@ -430,7 +430,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close(h.ctx)
-	openCtx, stopOpen := context.WithTimeout(h.ctx, 5*time.Second)
+	openCtx, stopOpen := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 5*time.Second, 25*time.Second))
 	conn, err := db.Open(openCtx)
 	stopOpen()
 	if err != nil {

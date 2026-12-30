@@ -107,7 +107,9 @@ func TestSnapshotCatalogAdmissionWaitsBeforeArrowInput(t *testing.T) {
 				go func() { _, err := stmt.ExecuteUpdate(ctx); done <- err }()
 				select {
 				case <-observer.busy:
-				case <-time.After(5 * time.Second):
+				case err := <-done:
+					t.Fatal("catalog waiter stopped before admission", err)
+				case <-time.After(snapshotFixtureTimeout(raw, 5*time.Second, 20*time.Second)):
 					t.Fatal("catalog waiter did not reach admission")
 				}
 				if input.calls.Load() != 0 {
@@ -129,7 +131,7 @@ func TestSnapshotCatalogAdmissionWaitsBeforeArrowInput(t *testing.T) {
 					} else if err != nil {
 						t.Fatal(err)
 					}
-				case <-time.After(5 * time.Second):
+				case <-time.After(snapshotFixtureTimeout(raw, 5*time.Second, 20*time.Second)):
 					t.Fatal("catalog waiter did not finish")
 				}
 				if cancelWaiting {
@@ -272,7 +274,7 @@ func TestSnapshotCatalogDMLMetadataDependencies(t *testing.T) {
 	case <-observer.busy:
 	case err := <-done:
 		t.Fatal("catalog writer did not protect admitted DML dependencies", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(snapshotFixtureTimeout(raw, 5*time.Second, 20*time.Second)):
 		t.Fatal("catalog writer never reached admission")
 	}
 	if err := s.publishSnapshot(wctx, pin, id); err != nil {
@@ -284,7 +286,7 @@ func TestSnapshotCatalogDMLMetadataDependencies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(snapshotFixtureTimeout(raw, 5*time.Second, 20*time.Second)):
 		t.Fatal("catalog writer stranded")
 	}
 	h.expectRows("SELECT v FROM counts", "1")

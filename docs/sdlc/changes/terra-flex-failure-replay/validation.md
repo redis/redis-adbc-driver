@@ -1,0 +1,33 @@
+# Terra Flex follow-up validation
+
+Base revision `f8e1ab21` contains PR #1259. Replays use Go's race detector against the same disposable two-primary Terra Flex fixture. The original full-suite counts remain in the [baseline validation record](../terra-flex-reset-fixtures/validation.md).
+
+| Previously failed case | Result |
+| --- | --- |
+| `TestSnapshotManagedArrowProfile` | Passed both native profiles in 38.69s |
+| `TestLivePointReadRechecksReRegisteredIndex` | Passed in 33.64s, including rejection after the replacement Search index was removed |
+| `TestSnapshotUtilitySingleRowByteBoundary` | Passed in 36.87s. Two exact 24 MiB packets were accepted, the one-byte-over packet was refused, and the test verified the written row images and cleanup |
+| `TestSnapshotWriteAdmissionWaitsForCompactionPublication` | Passed in 40.79s. The writer waited at the publication gate, resumed after release, and left no pin after the timeout case |
+| `TestSnapshotCatalogDMLMetadataDependencies` | Passed in 46.06s |
+| `TestSnapshotIngestAdmissionWaitsBeforeInput` | Passed in 65.71s. The independent target published while the first writer waited without consuming its input |
+| `TestSnapshotSQLAdmissionConcurrentDML` | Passed all five cases in 378.94s, covering INSERT, UPDATE, DELETE, MERGE, and mixed SQL and Arrow writers |
+| `TestSnapshotSQLAdmissionCancellation` | Passed cancellation, deadline, and close cases in 109.41s |
+| `TestSnapshotSQLAdmissionWaitsBeforeExecution` | Passed in 49.58s |
+| `TestSnapshotWriterHandoffIndependentDatabases` | Passed handoff and closing a queued writer in 92.52s |
+| `TestSnapshotWriterHandoffUncoordinatedNativeGate` | Passed cancellation and lost-reply cases in 110.65s |
+| `TestSQLRekeyCloseAfterSwitch` | Passed with both acknowledged and lost replies in 164.57s. Each case preserved the committed rename and finished cleanup |
+| `TestSQLRekeyCloseGivesUp` | Passed in 129.92s. Close returned in 154 ms with the expected incomplete-cleanup error. The test verified safe reclamation and retained the original one-second bound |
+| `TestSnapshotNestedReadsShareRoot` | Passed all five join, CTE, subquery and row-ID cases in 208.06s |
+| `TestSnapshotSelectiveCompactionRepairsIncompleteTombstoneBatch` | Passed in 53.03s. The resumed Flex compaction retained the winning tombstone and published the expected rows |
+| `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
+| Fixture-independent Go suite | Passed across all packages |
+
+The initial close replay reported incomplete execution cleanup but exceeded the test's one-second wall-clock bound. The successful replay used the existing 150 ms caller deadline and one-second assertion.
+
+The initial catalog replay passed three of its four cases. The append cancellation case hit transport errors during fixture setup and cleanup. The initial ingest cancellation replay passed explicit cancellation and connection close. Its deadline case reached the blocked admission, but the test's join timer expired before the caller deadline. The join timer now starts from the caller's deadline for that case.
+
+The mixed-owner replay found both rows present before the delete and the private row missing afterward. The inspection hook was splitting the multi-key command before the driver's snapshot hook saw it. The revised test sends the original command through the driver connection and checks the explicit ownership refusal and each row after both fence checks.
+
+Additional targeted replays are in progress.
+
+[Intent](intent.md) · [Specification](spec.md) · [Plan](plan.md)

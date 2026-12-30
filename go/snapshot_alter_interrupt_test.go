@@ -64,7 +64,7 @@ func snapshotPausedAlter(t *testing.T, h *sqlHarness, sql, prefix string, timeou
 		t.Fatal(err)
 	}
 	impl := stmt.(*statementImpl)
-	limit := 10 * time.Second
+	limit := snapshotFixtureTimeout(impl.conn.store.client, 10*time.Second, 30*time.Second)
 	if len(timeout) > 0 {
 		limit = timeout[0]
 	}
@@ -83,7 +83,7 @@ func snapshotAwaitAlterBatch(t *testing.T, h *sqlHarness, raw goredis.UniversalC
 	case ctx = <-b.ready:
 	case err := <-done:
 		t.Fatalf("ALTER did not pause during a real rewrite: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(snapshotFixtureTimeout(raw, 5*time.Second, 20*time.Second)):
 		t.Fatal("ALTER never read its second source page")
 	}
 	scope := snapshotOf(ctx)

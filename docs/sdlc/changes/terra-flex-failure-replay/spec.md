@@ -1,0 +1,10 @@
+# Replay contract
+
+- The live re-registration and native Arrow profile cases select the server's supported Flex mode through normal driver discovery.
+- The single-row native packet test uses the driver's connection transport budget and retains both the exact-size success and one-byte-over refusal assertions.
+- Cluster admission, rekey, and publication-race fixtures have separate setup and completion budgets where remote round trips exhausted the original standalone budget. They still verify waiting, completion status, result equality, and absence of replay.
+- Connection close limits the compactor drain and join to the caller's deadline. The compactor can release its lease and close its separately owned pool after the caller returns.
+- The mixed-owner delete reaches the driver and server fences as one command. The test checks each physical row before deletion, after each ownership refusal and during reclamation.
+- The Substrait retention fixture uses larger Arrow batches on remote clusters, preserving the complete result and the runtime's 30-second deadline.
+
+[Intent](intent.md) · [Plan](plan.md) · [Validation](validation.md)
