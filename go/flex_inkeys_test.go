@@ -215,7 +215,7 @@ func TestFlexInkeysMissesRequireDirectTypeReplies(t *testing.T) {
 	s, hook := flexInkeysStore(t, true, nil, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := s.resolveFlexInkeysMisses(ctx, searchConn{s.client}, "app_idx", nil, []string{"app:miss"}, false, nil); err == nil || len(hook.typed) != 0 {
+	if _, err := s.resolveFlexInkeysMisses(ctx, searchConn{s.client}, flexInkeysMeta, nil, []string{"app:miss"}, false, nil); err == nil || len(hook.typed) != 0 {
 		t.Fatalf("cancelled check: %v after %v", err, hook.typed)
 	}
 }

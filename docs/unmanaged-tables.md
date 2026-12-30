@@ -337,9 +337,13 @@ FILTER and prefixes. The driver verifies the complete list against the
 reported total and a separate match-all count. Per-page proofs for retained
 partitions and import capture allow up to 4,095 documents. Ordinary SQL scans
 can switch to a complete index inventory and keep reading live HASH values.
-Explicit key sets can also use a complete inventory. Both require Search
-to accept a single reply request for the match-all count plus one slot.
-Comparisons that ignore CHAR
+Explicit key sets can also use a complete inventory. At Search's configured
+result limit, a warning-free reply with exactly the independently counted
+number of documents still proves membership and non-membership. Above that
+limit the driver accepts only positive evidence for each unresolved key from
+the same Search index. It checks a bounded match-all reply and can narrow
+the query using an indexed integer HASH value. If Search does not return the
+exact key, the statement errors. Comparisons that ignore CHAR
 padding still scan and apply the SQL predicate. Duplicate document keys
 count once for SQL membership. A positive INKEYS match needs no fallback.
 

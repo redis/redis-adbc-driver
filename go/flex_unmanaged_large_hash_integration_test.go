@@ -212,6 +212,95 @@ func TestSQLUnmanagedPointReadAboveMembershipLimit(t *testing.T) {
 	}
 }
 
+func TestSQLUnmanagedMembershipAboveSearchCap(t *testing.T) {
+	if os.Getenv("REDIS_FLEX_INKEYS_CAP_TEST") != "1" {
+		t.Skip("requires a disposable Redis Software database with Search CONFIG access")
+	}
+	h, raw, _ := newSnapshotHarness(t)
+	const config = "search-max-search-results"
+	const cap = "137"
+	original, err := raw.ConfigGet(h.ctx, config).Result()
+	if err != nil || original[config] == "" {
+		t.Fatalf("read Search result limit: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := raw.ConfigSet(ctx, config, original[config]).Err(); err != nil {
+			t.Errorf("restore Search result limit: %v", err)
+		}
+	})
+	if err := raw.ConfigSet(h.ctx, config, cap).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Do(h.ctx, "FT.CREATE", "app_idx", "ON", "HASH", "PREFIX", 1, "app:",
+		"FILTER", "@eligible == 1", "SCHEMA", "n", "NUMERIC").Err(); err != nil {
+		t.Fatal(err)
+	}
+	pipe := raw.Pipeline()
+	for i := range 256 {
+		pipe.HSet(h.ctx, "app:small"+strconv.Itoa(i), "n", i, "eligible", 1)
+	}
+	if _, err := pipe.Exec(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"app:wide1", "app:wide2"} {
+		if err := raw.HSet(h.ctx, key, "n", 5000, "eligible", 1, "extra", strings.Repeat("x", 9<<20)).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := raw.HSet(h.ctx, "app:excluded", "n", 5000, "eligible", 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	source := &store{client: raw}
+	waitFor(t, "source has 258 indexed documents", func() bool {
+		n, err := source.countMatches(h.ctx, "app_idx", "*")
+		return err == nil && n == 258
+	})
+	for _, key := range []string{"app:wide1", "app:wide2", "app:excluded"} {
+		reply, err := raw.Do(h.ctx, "FT.SEARCH", "app_idx", "*", "INKEYS", 1, key, "LIMIT", 0, 0, "DIALECT", 2).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		count, err := parseSearchCount(reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("native INKEYS on %s returned %d", key, count)
+	}
+	if err := raw.Do(h.ctx, "FT.SEARCH", "app_idx", "*", "NOCONTENT", "LIMIT", 0, 259, "DIALECT", 2).Err(); !strings.Contains(fmt.Sprint(err), "LIMIT exceeds maximum of "+cap) {
+		t.Fatalf("native Search did not reject LIMIT 259: %v", err)
+	}
+	for _, option := range [][2]string{{OptionStringForeignIndexesMode, "unmanaged"}, {OptionStringForeignIndexes, "true"}} {
+		if err := h.setConnOption(option[0], option[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'app:wide1'", "5000")
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key IN ('app:wide1', 'app:wide2', 'app:missing') ORDER BY __key", "5000", "5000")
+	excluded := "SELECT n FROM redis_foreign.app_idx WHERE __key = 'app:excluded'"
+	mixed := "SELECT n FROM redis_foreign.app_idx WHERE __key IN ('app:wide1', 'app:excluded')"
+	if os.Getenv("REDIS_SNAPSHOT_FLEX") == "true" {
+		h.expectError(excluded, "cannot verify Flex INKEYS miss")
+		h.expectError(mixed, "cannot verify Flex INKEYS miss")
+	} else {
+		h.expectRows(excluded)
+		h.expectRows(mixed, "5000")
+	}
+	if err := raw.ConfigSet(h.ctx, config, "258").Err(); err != nil {
+		t.Fatal(err)
+	}
+	h.expectRows(excluded)
+	h.expectRows(mixed, "5000")
+	if err := raw.ConfigSet(h.ctx, config, cap).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Del(h.ctx, "app:excluded").Err(); err != nil {
+		t.Fatal(err)
+	}
+	h.expectRows("SELECT count(*), max(n) FROM redis_foreign.app_idx", "258|5000")
+}
+
 func TestSQLUnmanagedKeyCharEquality(t *testing.T) {
 	h, raw, _ := unmanagedIngestFixture(t, true)
 	for key, n := range map[string]int{"app:pad": 91, "app:pad ": 92} {

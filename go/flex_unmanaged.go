@@ -1239,7 +1239,7 @@ func (s *store) flexUnmanagedMembersWithInventory(ctx context.Context, meta *tab
 	if !s.flexEnabled() || len(misses) == 0 {
 		return members, nil
 	}
-	return s.resolveFlexInkeysMisses(ctx, node, meta.index(), members, misses, explicitKeys, inventory)
+	return s.resolveFlexInkeysMisses(ctx, node, meta, members, misses, explicitKeys, inventory)
 }
 
 func flexUnmanagedInkeys(ctx context.Context, node searchConn, index string, keys []string) (members, misses []string, err error) {
