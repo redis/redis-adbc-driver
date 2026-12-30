@@ -495,7 +495,7 @@ func TestUnmanagedArrowReplacePermissionPreflight(t *testing.T) {
 			if err != nil {
 				t.Fatal("invalid private principal configuration")
 			}
-			opts := *raw.Options()
+			opts := *snapshotFixtureOptions(t, raw)
 			opts.Username, opts.Password = credentials.Username, credentials.Password
 			limited := goredis.NewClient(&opts)
 			defer limited.Close()
@@ -571,11 +571,21 @@ func TestUnmanagedArrowReplaceCancelAndClose(t *testing.T) {
 				err error
 			}
 			done := make(chan result, 1)
-			go func() { n, err := st.ExecuteUpdate(h.ctx); done <- result{n, err} }()
+			ctx, cancel := context.WithCancel(h.ctx)
+			defer cancel()
+			go func() { n, err := st.ExecuteUpdate(ctx); done <- result{n, err} }()
+			setupBudget := 5 * time.Second
+			if _, cluster := raw.(*goredis.ClusterClient); cluster {
+				setupBudget = 30 * time.Second
+			}
 			select {
 			case <-entered:
-			case <-time.After(5 * time.Second):
-				t.Fatal("replacement never reached delete")
+			case r := <-done:
+				t.Fatalf("replacement stopped before delete: n=%d error=%v", r.n, r.err)
+			case <-time.After(setupBudget):
+				cancel()
+				r := <-done
+				t.Fatalf("replacement never reached delete: n=%d error=%v", r.n, r.err)
 			}
 			closed := make(chan error, 1)
 			if mode == "statement_cancel" {

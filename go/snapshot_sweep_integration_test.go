@@ -417,7 +417,12 @@ func snapshotCheckCleanupRecovery(t *testing.T, h *sqlHarness, authorized, limit
 	// The entire denial/recovery check must finish before any failed-owner
 	// snapshot lease could expire; successful recovery cannot be explained by
 	// waiting out a lease. Data claims themselves intentionally have no lease.
-	const recoveryBudget = 10 * time.Second
+	recoveryBudget := 10 * time.Second
+	if _, cluster := raw.(*goredis.ClusterClient); cluster {
+		// A remote cluster can spend more time in routing and the queue
+		// checks. Keep the recovery bounded well below lease expiry.
+		recoveryBudget = 30 * time.Second
+	}
 	if recoveryBudget >= snapshotLease {
 		t.Fatal("cleanup recovery budget must be shorter than snapshot lease")
 	}
@@ -512,7 +517,7 @@ func TestSnapshotCleanupPermissionRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal("invalid private principal configuration")
 	}
-	opts := *raw.Options()
+	opts := *snapshotFixtureOptions(t, raw)
 	opts.Username, opts.Password = credentials.Username, credentials.Password
 	limited := goredis.NewClient(&opts)
 	defer limited.Close()

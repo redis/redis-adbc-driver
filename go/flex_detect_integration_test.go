@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/adbc-drivers/driverbase-go/driverbase"
@@ -48,7 +49,21 @@ func flexOptionOf(t *testing.T, ctx context.Context, conn adbc.ConnectionWithCon
 // adbc-flex-probe: namespace that earlier builds used.
 func flexProbeIndexes(t *testing.T, ctx context.Context, raw goredis.UniversalClient) []string {
 	t.Helper()
-	indexes, err := raw.Do(ctx, "FT._LIST").StringSlice()
+	var indexes []string
+	var mu sync.Mutex
+	list := func(ctx context.Context, node *goredis.Client) error {
+		found, err := node.Do(ctx, "FT._LIST").StringSlice()
+		mu.Lock()
+		indexes = append(indexes, found...)
+		mu.Unlock()
+		return err
+	}
+	var err error
+	if cluster, ok := raw.(*goredis.ClusterClient); ok {
+		err = cluster.ForEachMaster(ctx, list)
+	} else {
+		indexes, err = raw.Do(ctx, "FT._LIST").StringSlice()
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +288,12 @@ func TestACLFlexCapabilityProbe(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		client := goredis.NewClient(opts)
+		var client goredis.UniversalClient
+		if a.cluster {
+			client = goredis.NewClusterClient(clusterOptions(opts))
+		} else {
+			client = goredis.NewClient(opts)
+		}
 		st := &store{client: client}
 		probe, err := st.configureSearch(a.ctx, true)
 		_ = client.Close()

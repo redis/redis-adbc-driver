@@ -506,6 +506,19 @@ func TestFlexManagedForeignRefreshLargeHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.expectRows("SELECT n FROM redis_foreign."+index+" ORDER BY n", "1", "2")
+	if err := raw.HSet(h.ctx, key, "n", 3).Err(); err != nil {
+		t.Fatal(err)
+	}
+	options := testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: "true"})
+	prepared, err := PrepareForeignIndexRefresh(h.ctx, options, index, time.Hour)
+	if err != nil || prepared == nil || prepared.State != "ready" {
+		t.Fatal(prepared, err)
+	}
+	h.expectRows("SELECT n FROM redis_foreign."+index+" ORDER BY n", "1", "2")
+	if status, err := ResumeOperation(h.ctx, options, prepared.Handle); err != nil || status.State != "committed" {
+		t.Fatal(status, err)
+	}
+	h.expectRows("SELECT n FROM redis_foreign."+index+" ORDER BY n", "1", "3")
 	if n, err := raw.HStrLen(h.ctx, key, "blob").Result(); err != nil || n != 9<<20 {
 		t.Fatalf("refresh changed source HASH: size=%d err=%v", n, err)
 	}

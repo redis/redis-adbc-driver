@@ -43,7 +43,7 @@ func commitRollingUndoTestSQL(t *testing.T, h *sqlHarness, sql string) string {
 	return rollingUndoTestHandle(t, h, st)
 }
 
-func rollingUndoTestRecord(t *testing.T, h *sqlHarness, raw *goredis.Client, handle string) rollingUndoRecord {
+func rollingUndoTestRecord(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, handle string) rollingUndoRecord {
 	t.Helper()
 	_, key, _ := decodeRollingUndoHandle(handle)
 	var record rollingUndoRecord

@@ -50,7 +50,7 @@ func TestSnapshotReaderKeyCacheNativeMembership(t *testing.T) {
 	h, raw, _ := newSnapshotHarness(t)
 	s := snapshotTestStore(t, raw)
 	observer := &readerCacheObserver{}
-	s.client.(*goredis.Client).AddHook(observer)
+	addTestHook(s.client, observer)
 	old := snapshotReaderNamespace("cache-old-domain")
 	newName := snapshotReaderNamespace("cache-new-domain")
 	if err := raw.SAdd(h.ctx, snapshotReaderDirectory, old).Err(); err != nil {
@@ -106,7 +106,7 @@ func TestSnapshotReaderKeyCacheNativeWarmResourceGuards(t *testing.T) {
 			h, raw, _ := newSnapshotHarness(t)
 			s := snapshotTestStore(t, raw)
 			observer := &readerCacheObserver{}
-			s.client.(*goredis.Client).AddHook(observer)
+			addTestHook(s.client, observer)
 			ns := snapshotReaderNamespace("warm-resource-domain")
 			if err := raw.SAdd(h.ctx, snapshotReaderDirectory, ns).Err(); err != nil {
 				t.Fatal(err)

@@ -30,38 +30,54 @@ type flexReadFault struct {
 	armed   atomic.Bool
 	fired   atomic.Int64
 	mode    string
+	command string // published by closing started
 	started chan struct{}
+	first   sync.Once
 }
 type flexFaultSocket struct {
 	net.Conn
 	fault   *flexReadFault
-	pending atomic.Bool
+	pending atomic.Pointer[string]
 	closed  chan struct{}
 	once    sync.Once
 }
 
 func (c *flexFaultSocket) Write(b []byte) (int, error) {
-	if (bytes.Contains(bytes.ToUpper(b), []byte("FT.SEARCH")) || bytes.Contains(bytes.ToUpper(b), []byte("ZRANGE")) || bytes.Contains(bytes.ToUpper(b), []byte("HMGET"))) && c.fault.armed.CompareAndSwap(true, false) {
-		c.pending.Store(true)
+	if c.fault.armed.Load() {
+		wire := bytes.ToUpper(b)
+		for _, command := range []string{"FT.SEARCH", "ZRANGE", "ZRANGEBYLEX", "HGETALL", "HMGET"} {
+			if !bytes.Contains(wire, fmt.Appendf(nil, "\r\n$%d\r\n%s\r\n", len(command), command)) {
+				continue
+			}
+			// Cluster routing may safely retry an idempotent directory read.
+			// Keep disconnect and timeout active through those retry attempts.
+			if c.fault.mode != "cancel" || c.fault.armed.CompareAndSwap(true, false) {
+				c.pending.Store(&command)
+			}
+			break
+		}
 	}
 	return c.Conn.Write(b)
 }
 func (c *flexFaultSocket) Read(b []byte) (int, error) {
-	if c.pending.CompareAndSwap(true, false) {
+	command := c.pending.Load()
+	if c.fault.mode != "timeout" {
+		command = c.pending.Swap(nil)
+	}
+	if command != nil {
 		c.fault.fired.Add(1)
-		close(c.fault.started)
+		c.fault.first.Do(func() {
+			c.fault.command = *command
+			close(c.fault.started)
+		})
 		switch c.fault.mode {
 		case "disconnect":
 			_ = c.Close()
 			return 0, io.ErrUnexpectedEOF
 		case "timeout":
-			// Let the real socket deadline (500 ms) expire before permitting
-			// the next read.
-			select {
-			case <-time.After(time.Second):
-			case <-c.closed:
-				return 0, net.ErrClosed
-			}
+			// Preserve the timed-out read on this socket through retries.
+			// Closing it here can replace the timeout with a closed-socket error.
+			return 0, &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
 		case "cancel":
 			<-c.closed
 			return 0, net.ErrClosed
@@ -81,34 +97,36 @@ func TestFlexReadRobustness(t *testing.T) {
 	t.Setenv("REDIS_URI", uri)
 	h, c := flexBenchConn(t, true)
 	name := "it_flex_read_faults"
+	// A simple projection reads up to wideFetchChunk physical rows at once.
+	// Cross that boundary and consume the buffered page in two Arrow batches.
+	const rows = wideFetchChunk + 1
 	h.exec("DROP TABLE IF EXISTS " + name)
 	h.exec("CREATE TABLE " + name + " (n BIGINT)")
 	defer h.exec("DROP TABLE IF EXISTS " + name)
-	h.exec("INSERT INTO " + name + " SELECT i FROM generate_series(1,25000) AS t(i)")
+	h.exec(fmt.Sprintf("INSERT INTO %s SELECT i FROM generate_series(1,%d) AS t(i)", name, rows))
 	readCtx, meta := flexSnapshotTableTest(t, c.store, h.ctx, name)
 	waitFor(t, "robustness fixture indexed", func() bool {
 		n, err := c.store.countMatches(readCtx, meta.index(), "*")
-		return err == nil && n == 25000
+		return err == nil && n == rows
 	})
 	for _, mode := range []string{"disconnect", "timeout", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			options := h.conn.(adbc.GetSetOptionsWithContext)
-			// The deadline applies to every read in the subtest, not only
-			// the faulted one, so it stays well above a real reply's time.
-			timeout := "5s"
-			if mode == "timeout" {
-				timeout = "500ms"
-			}
-			if err := options.SetOption(h.ctx, OptionStringReadTimeout, timeout); err != nil {
+			if err := options.SetOption(h.ctx, OptionStringReadTimeout, "5s"); err != nil {
 				t.Fatal(err)
 			}
-			original := c.clientCfg.single.Dialer
+			// newExecutionPool wraps the single-options dialer for both topologies.
+			target := &c.clientCfg.single.Dialer
+			original := *target
 			dial := original
+			if dial == nil && c.clientCfg.direct {
+				dial = directDialer(c.clientCfg.single.TLSConfig, c.timeouts.dial)
+			}
 			if dial == nil {
 				dial = goredis.NewDialer(c.clientCfg.single)
 			}
 			fault := &flexReadFault{mode: mode, started: make(chan struct{})}
-			c.clientCfg.single.Dialer = func(ctx context.Context, network, address string) (net.Conn, error) {
+			*target = func(ctx context.Context, network, address string) (net.Conn, error) {
 				conn, err := dial(ctx, network, address)
 				if err != nil {
 					return nil, err
@@ -120,7 +138,7 @@ func TestFlexReadRobustness(t *testing.T) {
 			// must dial through this subtest's fault.
 			c.store.closeIdleExecutionPool()
 			defer func() {
-				c.clientCfg.single.Dialer = original
+				*target = original
 				_ = options.SetOption(h.ctx, OptionStringReadTimeout, "5s")
 			}()
 			ctx, cancel := context.WithCancel(context.Background())
@@ -130,13 +148,16 @@ func TestFlexReadRobustness(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close(h.ctx)
-			if err := st.SetOption(ctx, OptionIntStreamBatchRows, "2"); err != nil {
+			if err := st.SetOption(ctx, OptionIntStreamBatchRows, strconv.Itoa(wideFetchChunk/2)); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SetOption(ctx, OptionStringStreamRequired, "true"); err != nil {
 				t.Fatal(err)
 			}
 			if err := st.SetSqlQuery(ctx, "SELECT n FROM "+name); err != nil {
 				t.Fatal(err)
 			}
-			reader, _, err := st.ExecuteQuery(ctx)
+			reader, count, err := st.ExecuteQuery(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,6 +166,9 @@ func TestFlexReadRobustness(t *testing.T) {
 					reader.Release()
 				}
 			}()
+			if count != -1 {
+				t.Fatalf("expected a streamed result, got count %d", count)
+			}
 			// ExecuteQuery must have fetched a complete initial batch before the fault.
 			if !reader.Next() {
 				t.Fatal("no initial batch", reader.Err())
@@ -152,25 +176,42 @@ func TestFlexReadRobustness(t *testing.T) {
 			delivered := int(reader.RecordBatch().NumRows())
 			fault.armed.Store(true)
 			done := make(chan error, 1)
+			finished := make(chan struct{})
 			go func() {
+				defer close(finished)
 				for reader.Next() {
 					delivered += int(reader.RecordBatch().NumRows())
 				}
 				done <- reader.Err()
 			}()
+			defer func() {
+				cancel()
+				<-finished
+			}()
 			select {
 			case <-fault.started:
-			case <-time.After(5 * time.Second):
+			case err := <-done:
+				select {
+				case <-fault.started:
+					done <- err
+				default:
+					t.Fatalf("read ended before the fault: rows=%d error=%v", delivered, err)
+				}
+			case <-time.After(30 * time.Second):
 				t.Fatal("fault never reached a range read")
 			}
 			started := time.Now()
 			if mode == "cancel" {
 				cancel()
 			}
+			terminalBudget := 2 * time.Second
+			if _, cluster := c.store.client.(*goredis.ClusterClient); cluster && mode != "cancel" {
+				terminalBudget = 4 * time.Second
+			}
 			select {
 			case err := <-done:
 				if err == nil {
-					t.Fatal("failed read returned success")
+					t.Fatalf("failed %s read returned success: rows=%d faults=%d", fault.command, delivered, fault.fired.Load())
 				}
 				if mode == "cancel" && !isStatus(err, adbc.StatusCancelled) {
 					t.Fatalf("cancel status: %v", err)
@@ -181,18 +222,21 @@ func TestFlexReadRobustness(t *testing.T) {
 				if mode == "disconnect" && !isStatus(err, adbc.StatusIO) {
 					t.Fatalf("disconnect status: %v", err)
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(terminalBudget):
 				t.Fatal("failed read did not terminate promptly")
 			}
-			if delivered >= 25000 || delivered == 0 || fault.fired.Load() != 1 {
+			fault.armed.Store(false)
+			if fired := fault.fired.Load(); delivered >= rows || delivered == 0 || fired == 0 || mode == "cancel" && fired != 1 {
 				t.Fatalf("fault delivery accounting: rows=%d fired=%d", delivered, fault.fired.Load())
 			}
 			if reader.Next() {
 				t.Fatal("terminal reader resumed after failure")
 			}
-			t.Logf("%s: delivered=%d, terminal lag=%s, faults=%d", mode, delivered, time.Since(started), fault.fired.Load())
+			t.Logf("%s: command=%s, delivered=%d, terminal lag=%s, faults=%d", mode, fault.command, delivered, time.Since(started), fault.fired.Load())
 			reader.Release()
 			reader = nil
+			c.store.closeIdleExecutionPool()
+			*target = original
 			// A whole new SQL statement is the retry contract. Check every row once;
 			// partial results from the failed statement must not leak into the retry.
 			// It runs with the ordinary read timeout.
@@ -200,14 +244,14 @@ func TestFlexReadRobustness(t *testing.T) {
 				t.Fatal(err)
 			}
 			var want []string
-			for i := 1; i <= 25000; i++ {
+			for i := 1; i <= rows; i++ {
 				want = append(want, strconv.Itoa(i))
 			}
 			retry := &sqlHarness{t: t, ctx: h.ctx, conn: h.conn}
 			retry.expectRows("SELECT n FROM "+name, want...)
 		})
 	}
-	h.expectRows("SELECT count(*),sum(n) FROM "+name, fmt.Sprint("25000|312512500"))
+	h.expectRows("SELECT count(*),sum(n) FROM "+name, fmt.Sprintf("%d|%d", rows, rows*(rows+1)/2))
 }
 
 // This opt-in test restarts only a caller-designated disposable Software DB.

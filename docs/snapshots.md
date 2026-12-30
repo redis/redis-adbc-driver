@@ -147,6 +147,7 @@ status/resume/abort needs no SQL or bound input.
 
 In the native Go API, `PrepareCopyHashes`, `PrepareAdoptHashes` and
 `PrepareForeignIndexRefresh` return a `SnapshotOperationStatus` with a handle.
+Managed foreign-index refresh and retained preparation both support Flex.
 Use `GetOperationStatus`, `ResumeOperation` and `AbortOperation` with that handle
 and normal connection options in a new process. `SnapshotOperationError.Handle`
 and the ADBC error message preserve the handle after uncertain replies. A cancelled

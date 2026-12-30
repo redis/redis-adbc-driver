@@ -591,8 +591,8 @@ func TestSnapshotParallelAppendCoordinatesExclusiveWriters(t *testing.T) {
 			if sql == "INSERT INTO t VALUES(2)" {
 				op = "admit_ingest"
 			}
-			observer := &ingestAdmissionObserver{UniversalClient: impl.conn.store.client, operation: op, busy: make(chan struct{})}
-			impl.conn.store.client = observer
+			observer := &ingestAdmissionObserver{operation: op, busy: make(chan struct{})}
+			addTestHook(impl.conn.store.client, observer)
 			done := make(chan error, 1)
 			run, cancel := context.WithTimeout(h.ctx, 10*time.Second)
 			defer cancel()

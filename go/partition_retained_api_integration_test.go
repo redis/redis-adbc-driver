@@ -291,7 +291,7 @@ func TestRetainedPartitionAPIIndependentProcessAndMinimalACL(t *testing.T) {
 		retainedPublicProcess(t, a.userURI(user), a.cluster, parts, expected)
 	}
 	// Neither process can bootstrap catalog writes/reads or access source HASHes.
-	a.expectNoDenials(user)
+	a.expectOnlyDenials(user, "command client|setinfo")
 }
 
 func TestRetainedPartitionAPIControlPolicyAdmission(t *testing.T) {

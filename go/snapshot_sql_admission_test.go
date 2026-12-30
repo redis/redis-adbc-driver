@@ -21,8 +21,7 @@ func sqlAdmissionStatement(t *testing.T, conn adbc.ConnectionWithContext, sql st
 	t.Cleanup(func() { _ = st.Close(context.Background()) })
 	if observer != nil {
 		s := st.(*statementImpl).conn.store
-		observer.UniversalClient = s.client
-		s.client = observer
+		addTestHook(s.client, observer)
 	}
 	if err := st.SetSqlQuery(context.Background(), sql); err != nil {
 		t.Fatal(err)

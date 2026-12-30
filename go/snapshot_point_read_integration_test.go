@@ -81,7 +81,7 @@ func (h *snapshotPointReadObserver) reset() {
 	h.keys = nil
 }
 
-func snapshotPointWriteFixture(t *testing.T) (*sqlHarness, *goredis.Client, *store, context.Context, *tableMeta, *snapshotPointReadObserver) {
+func snapshotPointWriteFixture(t *testing.T) (*sqlHarness, goredis.UniversalClient, *store, context.Context, *tableMeta, *snapshotPointReadObserver) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	h.exec("CREATE TABLE t(id BIGINT,v BIGINT,label VARCHAR)")

@@ -259,8 +259,8 @@ func TestSnapshotCatalogDMLMetadataDependencies(t *testing.T) {
 	}
 	defer stmt.Close(h.ctx)
 	target := stmt.(*statementImpl).conn.store
-	observer := &ingestAdmissionObserver{UniversalClient: target.client, busy: make(chan struct{}), operation: "admit_catalog"}
-	target.client = observer
+	observer := &ingestAdmissionObserver{busy: make(chan struct{}), operation: "admit_catalog"}
+	addTestHook(target.client, observer)
 	if err := stmt.SetSqlQuery(h.ctx, "CREATE SCHEMA independent"); err != nil {
 		t.Fatal(err)
 	}

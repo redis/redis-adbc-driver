@@ -32,7 +32,7 @@ func unmanagedArrowDatabaseOptions() map[string]string {
 	return opts
 }
 
-func unmanagedIngestFixture(t *testing.T, foreign bool) (*sqlHarness, *goredis.Client, string) {
+func unmanagedIngestFixture(t *testing.T, foreign bool) (*sqlHarness, goredis.UniversalClient, string) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarness(t)
 	if err := raw.HSet(h.ctx, "app:seed", "n", "10", "extra", "keep").Err(); err != nil {
@@ -470,8 +470,8 @@ func TestUnmanagedArrowDoesNotClaimManagedAdmission(t *testing.T) {
 	h, _, schema := unmanagedIngestFixture(t, false)
 	st, _ := unmanagedArrowInput(t, h, schema, adbc.OptionValueIngestModeAppend, []string{"app:one"}, []int64{1})
 	s := st.(*statementImpl).conn.store
-	observer := &ingestAdmissionObserver{UniversalClient: s.client}
-	s.client = observer
+	observer := &ingestAdmissionObserver{}
+	addTestHook(s.client, observer)
 	if n, err := st.ExecuteUpdate(h.ctx); n != 1 || err != nil {
 		t.Fatalf("n=%d err=%v", n, err)
 	}

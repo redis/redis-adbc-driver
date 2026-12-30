@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -127,7 +128,7 @@ func TestSnapshotCompactionAtomicCopyBatch(t *testing.T) {
 	}
 }
 
-func compactionAtomicFixture(t *testing.T) (*sqlHarness, *goredis.Client, *store, *snapshotCompactionJob, string) {
+func compactionAtomicFixture(t *testing.T) (*sqlHarness, goredis.UniversalClient, *store, *snapshotCompactionJob, string) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	h.exec("CREATE TABLE t(id INTEGER,v INTEGER)")
@@ -329,6 +330,15 @@ func (h *compactionPartialCopyHook) ProcessHook(next goredis.ProcessHook) goredi
 }
 func newCompactionPartialCopyHook(t *testing.T, admin processor) *compactionPartialCopyHook {
 	t.Helper()
+	if cluster, ok := admin.(*goredis.ClusterClient); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		primary, err := cluster.MasterForKey(ctx, snapshotCatalogKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		admin = primary
+	}
 	body := strings.Replace(snapshotCompactionCopyLua, "for i,fields in ipairs(rows) do redis.call('HSET',KEYS[i+3],unpack(fields)) end", "for i,fields in ipairs(rows) do redis.call('HSET',KEYS[i+3],unpack(fields));if i==1 then return redis.error_reply('injected incomplete compaction copy') end end", 1)
 	if body == snapshotCompactionCopyLua {
 		t.Fatal("partial-copy injection did not match")
@@ -351,6 +361,7 @@ func TestSnapshotCompactionAtomicIncompleteCopyResumes(t *testing.T) {
 	if raw.ZCard(h.ctx, snapshotMembers(job.Data)).Val() != 64 || raw.Exists(h.ctx, job.Prefix+"1").Val() != 1 || raw.Exists(h.ctx, job.Prefix+"2").Val() != 0 {
 		t.Fatal("injection did not leave registered incomplete output")
 	}
+	t.Log("partial-copy fault reached the catalog primary and left the durable incomplete marker")
 	// Omitting the pending marker in a caller-supplied checkpoint cannot bypass
 	// the durable incomplete-batch fence and begin indexing partial output.
 	for _, phase := range []string{"copy", "index"} {

@@ -39,7 +39,6 @@ func (r *ingestAdmissionReader) Next() bool {
 // Observe only the maintenance-pool control request. The fixture has no worker
 // and installs this delegate before sharing the connection with an execution.
 type ingestAdmissionObserver struct {
-	goredis.UniversalClient
 	busy      chan struct{}
 	once      sync.Once
 	claims    atomic.Int64
@@ -48,29 +47,37 @@ type ingestAdmissionObserver struct {
 	operation string // empty selects the ordinary table admission
 }
 
-func (o *ingestAdmissionObserver) Process(ctx context.Context, cmd goredis.Cmder) error {
-	err := o.UniversalClient.Process(ctx, cmd)
-	a := snapshotObservedControlArgs(cmd)
-	if len(a) > 3 && strings.EqualFold(snapshotObservedControlName(cmd), "eval") {
-		n, _ := strconv.Atoi(fmt.Sprint(a[2]))
-		operation := o.operation
-		if operation == "" {
-			operation = "admit_ingest"
-		}
-		if len(a) > 3+n && (a[3+n] == operation || o.operation == "" && a[3+n] == "admit_append") {
-			o.claims.Add(1)
-			if err == nil {
-				if val, ok := cmd.(interface{ Val() any }); ok && val.Val() == int64(0) && o.busy != nil {
-					o.once.Do(func() { close(o.busy) })
-				}
-				if o.loseReply && o.lost.CompareAndSwap(false, true) {
-					cmd.SetErr(io.ErrUnexpectedEOF)
-					return io.ErrUnexpectedEOF
+func (*ingestAdmissionObserver) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (*ingestAdmissionObserver) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
+
+func (o *ingestAdmissionObserver) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		err := next(ctx, cmd)
+		a := snapshotObservedControlArgs(cmd)
+		if len(a) > 3 && strings.EqualFold(snapshotObservedControlName(cmd), "eval") {
+			n, _ := strconv.Atoi(fmt.Sprint(a[2]))
+			operation := o.operation
+			if operation == "" {
+				operation = "admit_ingest"
+			}
+			if len(a) > 3+n && (a[3+n] == operation || o.operation == "" && a[3+n] == "admit_append") {
+				o.claims.Add(1)
+				if err == nil {
+					if val, ok := cmd.(interface{ Val() any }); ok && val.Val() == int64(0) && o.busy != nil {
+						o.once.Do(func() { close(o.busy) })
+					}
+					if o.loseReply && o.lost.CompareAndSwap(false, true) {
+						cmd.SetErr(io.ErrUnexpectedEOF)
+						return io.ErrUnexpectedEOF
+					}
 				}
 			}
 		}
+		return err
 	}
-	return err
 }
 
 func admissionStatement(t *testing.T, conn adbc.ConnectionWithContext, table, mode string, id int64, observer *ingestAdmissionObserver) (adbc.StatementWithContext, *ingestAdmissionReader) {
@@ -85,8 +92,7 @@ func admissionStatement(t *testing.T, conn adbc.ConnectionWithContext, table, mo
 		if store.compactor != nil || len(store.activeExecutions()) != 0 {
 			t.Fatal("admission observer requires an idle no-worker fixture")
 		}
-		observer.UniversalClient = store.client
-		store.client = observer
+		addTestHook(store.client, observer)
 	}
 	for k, v := range map[string]string{adbc.OptionKeyIngestTargetTable: table, adbc.OptionKeyIngestMode: mode} {
 		if err := st.SetOption(context.Background(), k, v); err != nil {
@@ -130,7 +136,7 @@ func holdIngestAdmission(t *testing.T, h *sqlHarness, s *store, table string) (c
 	t.Cleanup(pin.release)
 	return ctx, pin
 }
-func noAdmissionPins(t *testing.T, h *sqlHarness, raw *goredis.Client) {
+func noAdmissionPins(t *testing.T, h *sqlHarness, raw goredis.UniversalClient) {
 	t.Helper()
 	fields, err := raw.HKeys(h.ctx, snapshotCatalogKey).Result()
 	if err != nil {

@@ -20,7 +20,13 @@ import (
 
 func snapshotDrainCompactionTest(t *testing.T, s *store) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	budget := 15 * time.Second
+	if _, cluster := s.client.(*goredis.ClusterClient); cluster {
+		// This deadline covers the complete drain, including every validation
+		// round trip. The production worker sets a deadline on each step.
+		budget = time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	token := snapshotID()
 	for i := 0; i < 10000; i++ {
@@ -504,7 +510,7 @@ func TestSnapshotCompactionCloseReleasesRecoverableJob(t *testing.T) {
 	// A real background controller waits behind the test's lease until its
 	// cancellation-aware hook is installed, then takes over the durable job.
 	owner := snapshotTestStore(t, raw)
-	opts := *raw.Options()
+	opts := *snapshotFixtureOptions(t, raw)
 	opts.ContextTimeoutEnabled = true
 	barrier := &snapshotPauseCompaction{reached: make(chan struct{})}
 	owner.startSnapshotCompactor(newClientConfig(&opts), timeouts{}, barrier)

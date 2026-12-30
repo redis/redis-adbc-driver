@@ -22,7 +22,7 @@ func TestSnapshotImportRejectsLegacyStorage(t *testing.T) {
 			if err := h.conn.Close(h.ctx); err != nil {
 				t.Fatal(err)
 			}
-			if err := raw.FlushDB(h.ctx).Err(); err != nil {
+			if err := flushSnapshotFixtureKeys(h.ctx, raw); err != nil {
 				t.Fatal(err)
 			}
 			const prefix = "legacy:application:"
@@ -70,7 +70,10 @@ func TestSnapshotImportRejectsLegacyStorage(t *testing.T) {
 				}
 				before[key] = value
 			}
-			size := raw.DBSize(h.ctx).Val()
+			size, err := snapshotFixtureDBSize(h.ctx, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
 			options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
 			// An explicit second attempt must reject again, without resuming old work.
 			for attempt := 0; attempt < 2; attempt++ {
@@ -88,7 +91,11 @@ func TestSnapshotImportRejectsLegacyStorage(t *testing.T) {
 				conn.Close(h.ctx)
 				t.Fatal("legacy storage opened without rejection")
 			}
-			if raw.Exists(h.ctx, snapshotCatalogKey).Val() != 0 || raw.DBSize(h.ctx).Val() != size {
+			afterSize, err := snapshotFixtureDBSize(h.ctx, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raw.Exists(h.ctx, snapshotCatalogKey).Val() != 0 || afterSize != size {
 				t.Fatal("legacy rejection initialized or removed storage")
 			}
 			for key, value := range before {

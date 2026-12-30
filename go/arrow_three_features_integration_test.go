@@ -414,7 +414,7 @@ func TestArrowThreeNativeACLs(t *testing.T) {
 	}
 	a := &aclHarness{sqlHarness: h, raw: raw, software: software}
 	a.softwareUser("arrow_three_native", []string{"+@all", "~*", "-hmget", "-hset"})
-	o := *raw.Options()
+	o := *snapshotFixtureOptions(t, raw)
 	o.Username = a.username("arrow_three_native")
 	o.Password = aclPassword
 	restricted := goredis.NewClient(&o)

@@ -102,10 +102,10 @@ func TestRedisFunctionsRejectEvalOnlySoftware(t *testing.T) {
 	}
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	opts, err := goredis.ParseURL(uri)
-	if err != nil || opts.Addr != raw.Options().Addr || opts.DB != raw.Options().DB || opts.Username == "" || raw.Options().TLSConfig == nil {
+	if err != nil || opts.Addr != snapshotFixtureOptions(t, raw).Addr || opts.DB != snapshotFixtureOptions(t, raw).DB || opts.Username == "" || snapshotFixtureOptions(t, raw).TLSConfig == nil {
 		t.Fatal("operator differs from owned strict-TLS fixture")
 	}
-	opts.TLSConfig = raw.Options().TLSConfig.Clone()
+	opts.TLSConfig = snapshotFixtureOptions(t, raw).TLSConfig.Clone()
 	operator := goredis.NewClient(opts)
 	defer operator.Close()
 	if err := operator.Ping(h.ctx).Err(); err != nil {

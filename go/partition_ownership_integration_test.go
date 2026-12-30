@@ -294,7 +294,7 @@ func checkSnapshotLegacyCatalogRefusal(t *testing.T, withIndex, retained bool) {
 	if err := h.conn.Close(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := raw.FlushDB(h.ctx).Err(); err != nil {
+	if err := flushSnapshotFixtureKeys(h.ctx, raw); err != nil {
 		t.Fatal(err)
 	}
 	const table = "it_partition_legacy_guard"

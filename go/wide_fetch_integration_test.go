@@ -32,9 +32,11 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 	}
 	h.exec("CREATE TABLE " + table + " (" + strings.Join(defs, ",") + ")")
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
-	for start := 1; start <= 5000; start += 250 {
+	// The reader checks do not depend on 20 separate publication cycles.
+	// Keep multiple source segments without scheduling compaction during setup.
+	for start := 1; start <= 5000; start += 1000 {
 		var rows []string
-		for id := start; id < start+250; id++ {
+		for id := start; id < start+1000; id++ {
 			value := int64(id)
 			if id == 1 {
 				value = 9007199254740993

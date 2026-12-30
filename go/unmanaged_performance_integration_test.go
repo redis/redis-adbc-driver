@@ -226,7 +226,7 @@ func TestUnmanagedRangeLargeIntegersAndIndexChanges(t *testing.T) {
 
 type unmanagedInsertRaceHook struct {
 	snapshotHook
-	raw     *goredis.Client
+	raw     goredis.UniversalClient
 	key     string
 	batches int
 }

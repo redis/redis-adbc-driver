@@ -18,7 +18,7 @@ import (
 
 type snapshotBucketAccess struct {
 	snapshotHook
-	raw      *goredis.Client
+	raw      goredis.UniversalClient
 	whole    atomic.Int64
 	calls    atomic.Int64
 	maxAdded atomic.Int64

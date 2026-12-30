@@ -19,7 +19,7 @@ import (
 
 // liveClaimHarness is liveSchemaHarness with schema app and a way to open more
 // live connections to the same database.
-func liveClaimHarness(t *testing.T) (*sqlHarness, *goredis.Client, func() *sqlHarness) {
+func liveClaimHarness(t *testing.T) (*sqlHarness, goredis.UniversalClient, func() *sqlHarness) {
 	t.Helper()
 	h, raw, db := newSnapshotHarness(t)
 	setConnOption(t, h, OptionStringLiveTables, "true")
@@ -100,7 +100,7 @@ func expectLiveTables(t *testing.T, h *sqlHarness, want ...string) {
 	h.expectRows("SELECT table_name FROM information_schema.tables WHERE table_schema='app' ORDER BY table_name", want...)
 }
 
-func expectNoClaim(t *testing.T, raw *goredis.Client, prefix string) {
+func expectNoClaim(t *testing.T, raw goredis.UniversalClient, prefix string) {
 	t.Helper()
 	if v, err := raw.HGet(context.Background(), liveCreationClaims, prefix).Result(); err != goredis.Nil {
 		t.Fatalf("claim on %q remains: %q %v", prefix, v, err)

@@ -366,7 +366,7 @@ func PrepareForeignIndexRefresh(ctx context.Context, options map[string]string, 
 	if err := c.st.initializeSnapshotImport(ctx); err != nil {
 		return nil, err
 	}
-	source := &store{client: c.client, foreignIndexes: true}
+	source := c.st.foreignSource()
 	sctx, pin, err := c.st.acquireSnapshot(ctx)
 	if err != nil {
 		return nil, err

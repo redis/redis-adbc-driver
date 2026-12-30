@@ -211,7 +211,7 @@ type callerStopCase struct {
 // publication outcome keeps its IO diagnostics; either leaves the target
 // before or done, never partial. Input is not replayed and no admission pin
 // remains.
-func sweepCallerStops(t *testing.T, h *sqlHarness, raw *goredis.Client, c callerStopCase) {
+func sweepCallerStops(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, c callerStopCase) {
 	t.Helper()
 	hook := &callerStopHook{clients: map[goredis.UniversalClient]bool{}}
 	if c.run != nil {
@@ -867,7 +867,7 @@ func TestApplicationOwnedCallerStopAtEveryCommand(t *testing.T) {
 		for _, write := range []string{"insert", "update", "delete", "arrow_append"} {
 			t.Run(owner+"_"+write, func(t *testing.T) {
 				var h *sqlHarness
-				var raw *goredis.Client
+				var raw goredis.UniversalClient
 				prefix, table, schema := "app:", "live", "public"
 				if owner == "live" {
 					h, raw, _ = newSnapshotHarnessMode(t, false, false)

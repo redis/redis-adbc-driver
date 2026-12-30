@@ -57,28 +57,19 @@ func snapshotClusterHarness(t *testing.T) (*sqlHarness, *goredis.ClusterClient, 
 	uri := os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI")
 	raw := snapshotClusterClient(t)
 	ctx := context.Background()
-	reset := func() {
-		indexes, err := raw.Do(ctx, "FT._LIST").StringSlice()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, index := range indexes {
-			if err := raw.Do(ctx, "FT.DROPINDEX", index).Err(); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := raw.ForEachMaster(ctx, func(ctx context.Context, node *goredis.Client) error { return node.FlushDB(ctx).Err() }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	reset()
-	t.Cleanup(func() {
-		if !t.Failed() || os.Getenv("REDIS_SNAPSHOT_KEEP_FAILED_FIXTURE") != "1" {
-			reset()
-		} else {
-			t.Log("failed owned recovery fixture retained for diagnosis")
-		}
+	if err := resetSnapshotFixture(ctx, raw); err != nil {
 		_ = raw.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		defer raw.Close()
+		if t.Failed() && os.Getenv("REDIS_SNAPSHOT_KEEP_FAILED_FIXTURE") == "1" {
+			t.Log("failed owned recovery fixture retained for diagnosis")
+			return
+		}
+		if err := resetSnapshotFixture(ctx, raw); err != nil {
+			t.Errorf("reset snapshot cluster: %v", err)
+		}
 	})
 	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringCluster: "true"}))
 	if err != nil {
@@ -188,11 +179,10 @@ func TestSnapshotClusterManagedStatements(t *testing.T) {
 		}
 		owners[slot.Nodes[0].Addr] = true
 	}
-	// A promoted replica can share an endpoint with another primary. The
-	// orchestrator verifies three physical primaries; require multiple routed
-	// endpoints here, without assuming one primary per node after failover.
-	if os.Getenv("REDIS_SNAPSHOT_CLUSTER_PRIMARIES") != "3" || len(owners) < 2 {
-		t.Fatal("requires three verified primaries and multiple routed endpoints")
+	// This SQL case exercises multiple routed owners. The recovery cases
+	// separately verify the owned orchestrator's physical topology.
+	if len(owners) < 2 {
+		t.Fatal("requires multiple routed primary endpoints")
 	}
 	h.exec("CREATE TABLE t(id INTEGER,v BIGINT)")
 	h.exec("INSERT INTO t VALUES (1,9007199254740993),(2,20),(3,30)")
@@ -855,7 +845,7 @@ func TestSnapshotClusterReclaimsLateSearchCreate(t *testing.T) {
 	var resumed sync.Once
 	resume := func() { resumed.Do(func() { close(pause.resume) }) }
 	defer resume()
-	meta := &tableMeta{Schema: "public", Name: "late", KeyPrefix: names.prefix, IndexName: names.index, Columns: []columnMeta{{Name: "v", Type: typeInt32, Indexed: true}}}
+	meta := &tableMeta{Schema: "public", Name: "late", KeyPrefix: names.prefix, IndexName: names.index, PlainIndex: s.flexEnabled(), Columns: []columnMeta{{Name: "v", Type: typeInt32, Indexed: true}}}
 	done := make(chan error, 1)
 	go func() { done <- s.searchDo(wctx, names.index, snapshotScannedIndexArgs(meta)...).Err() }()
 	select {
@@ -916,7 +906,7 @@ func TestSnapshotClusterImportsAcrossPrimaries(t *testing.T) {
 	if len(owners) < 2 {
 		t.Fatal("external capture did not span multiple primary endpoints")
 	}
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true", OptionStringDefaultSchema: defaultSchema}
 	if _, err := CopyHashes(h.ctx, options, HashCopyOptions{Prefix: "application:", Table: "imported"}); err != nil {
 		t.Fatal(err)
 	}
@@ -938,12 +928,10 @@ func TestSnapshotClusterAutoAndPartitionProduction(t *testing.T) {
 	h.exec("UPDATE t SET v=25 WHERE id=2")
 	h.exec("DELETE FROM t WHERE id=1")
 	storage := retainedFixture(t, raw, defaultRetainedLimits())
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(map[string]string{
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, retainedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyURI:                    os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"),
 		OptionStringCluster:                  "auto",
 		OptionStringPartitionResultNamespace: storage.namespace,
-		// The owned orchestrator verifies noeviction before invoking this test.
-		OptionStringPartitionControlPersistence: "guaranteed",
 	}))
 	if err != nil {
 		t.Fatal(err)

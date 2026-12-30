@@ -44,9 +44,9 @@ func TestFlexProbeNoMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	raw := goredis.NewClient(opts)
+	raw := snapshotFixtureClient(t, ctx, opts)
 	defer raw.Close()
-	keysBefore, err := raw.DBSize(ctx).Result()
+	keysBefore, err := snapshotFixtureDBSize(ctx, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestFlexProbeNoMetadata(t *testing.T) {
 	}
 
 	// No persistent metadata or probe objects may remain.
-	if keysAfter, err := raw.DBSize(ctx).Result(); err != nil || keysAfter != keysBefore {
+	if keysAfter, err := snapshotFixtureDBSize(ctx, raw); err != nil || keysAfter != keysBefore {
 		t.Errorf("database has %d keys after the capability probe, %d before (err %v)", keysAfter, keysBefore, err)
 	}
 }

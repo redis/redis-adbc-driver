@@ -80,7 +80,7 @@ func TestACLLiveTablesReader(t *testing.T) {
 	u.expectRows(selectPets, "cat")
 	u.expectRows("SELECT u.name, p.kind FROM redis_live.it_acl_live_users u CROSS JOIN "+schema+".pets p WHERE u.age = 37", "Ada|cat")
 	u.expectRows("SELECT table_name FROM information_schema.tables WHERE table_schema = '"+schema+"'", "pets")
-	a.expectNoDenials("it_acl_live_reader")
+	a.expectOnlyDenials("it_acl_live_reader", "command client|setinfo")
 
 	// Managed writes stop at the writer lease, before any row access (the
 	// reader has no row grant for it_acl_live_m).

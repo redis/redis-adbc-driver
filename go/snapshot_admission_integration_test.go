@@ -131,7 +131,7 @@ func TestSnapshotSQLAdmissionWaitsForFullLineageWithoutReplay(t *testing.T) {
 	s := snapshotTestStore(t, raw)
 	counter := &snapshotDeltaWrites{prefixes: map[string]bool{}, indexes: map[string]bool{}}
 	addTestHook(s.client, counter)
-	s.startSnapshotCompactor(newClientConfig(raw.Options()), timeouts{read: 5 * time.Second, write: 5 * time.Second, dial: 5 * time.Second})
+	s.startSnapshotCompactor(newClientConfig(snapshotFixtureOptions(t, raw)), timeouts{read: 5 * time.Second, write: 5 * time.Second, dial: 5 * time.Second})
 	defer s.stopSnapshotCompactor()
 	parsed, err := ParseScript("UPDATE t SET v=v+1 WHERE id=1")
 	if err != nil {

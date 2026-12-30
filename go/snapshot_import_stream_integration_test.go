@@ -19,7 +19,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-func snapshotImportBatchFixture(t *testing.T) (*sqlHarness, *goredis.Client, *store, context.Context, *tableMeta, *snapshotImportOutput, []snapshotInsertRow) {
+func snapshotImportBatchFixture(t *testing.T) (*sqlHarness, goredis.UniversalClient, *store, context.Context, *tableMeta, *snapshotImportOutput, []snapshotInsertRow) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	s := snapshotTestStore(t, raw)
@@ -132,7 +132,7 @@ func TestSnapshotImportBatchPermissionPreflight(t *testing.T) {
 			if err != nil {
 				t.Fatal("invalid private principal configuration")
 			}
-			opts := *raw.Options()
+			opts := *snapshotFixtureOptions(t, raw)
 			opts.Username, opts.Password = credentials.Username, credentials.Password
 			limited := goredis.NewClient(&opts)
 			defer limited.Close()
