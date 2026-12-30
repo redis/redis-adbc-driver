@@ -2,6 +2,8 @@
 
 Base revision `f8e1ab21` contains PR #1259. Replays use Go's race detector against the same disposable two-primary Terra Flex fixture. The original full-suite counts remain in the [baseline validation record](../terra-flex-reset-fixtures/validation.md).
 
+The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted Arrow batches and stored their rows through ordinary Redis commands.
+
 | Previously failed case | Result |
 | --- | --- |
 | `TestSnapshotManagedArrowProfile` | Passed both native profiles in 38.69s |
@@ -22,7 +24,8 @@ Base revision `f8e1ab21` contains PR #1259. Replays use Go's race detector again
 | `TestSnapshotNestedReadsShareRoot` | Passed all five join, CTE, subquery and row-ID cases in 208.06s |
 | `TestSnapshotSelectiveCompactionRepairsIncompleteTombstoneBatch` | Passed in 53.03s. The resumed Flex compaction retained the winning tombstone and published the expected rows |
 | `TestSnapshotStagingReferencesAndServerDataFence` | Passed in 67.87s. Both ownership checks refused the original mixed-owner DEL and both rows remained until their expected reclamation points |
-| `TestSnapshotDirectoryAggregateExactAndPinned` before batching missing-row checks | Passed in 550.90s after using the driver connection's transport budget |
+| `TestSnapshotDirectoryAggregateExactAndPinned` | Passed in 550.90s with the driver transport budget and again in 260.00s after batching published proofs, a 53% reduction in this replay. Both runs used the same 4,096-row fixture and retained the exact and pinned-result assertions |
+| `TestSnapshotDirectoryAggregateConcurrentPublication` | The first replay exhausted the package deadline. With published-only batching it reached the two-minute reader deadline and ended in 215.90s. A replay with both published and private batching is queued |
 | `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
 | Fixture-independent Go suite | Passed across all packages, including a separate `go test -race -count=1 -p 1 ./...` run with Terra fixture variables unset |
 
