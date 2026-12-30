@@ -147,7 +147,9 @@ universally help this small result. No narrow optimization is claimed.
 
 - Native macOS arm64 clients, 18 logical CPUs / 36 GiB; Go 1.27.2 and the normal
   c-shared release flags/version value. Standalone measurement interpreter:
-  CPython 3.13.16, with [pinned packages](requirements.txt). This benchmark
+  CPython 3.13.16, with package versions recorded in the manifest. The
+  published measurements used PyArrow 26.0.0. The standalone [requirements](requirements.txt)
+  now pin the security-patched PyArrow 26.0.1 for new runs. This benchmark
   environment is separate from the project's Python application requirement.
 - Three task-owned Docker containers, each capped at four CPUs / 2 GiB:
   Redis 8.6.2 / Search 8.6.0, PostgreSQL 16.10, ClickHouse 25.8.33.6. Image
