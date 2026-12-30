@@ -120,7 +120,14 @@ func largeBlobRecord(sizes ...int) arrow.RecordBatch {
 // paths. Run on Flex (REDIS_SNAPSHOT_FLEX=true) and RAM.
 func TestFlexManagedLargeHashes(t *testing.T) {
 	flex := os.Getenv("REDIS_SNAPSHOT_FLEX") == "true"
-	h, raw, _ := newSnapshotHarnessMode(t, false, true)
+	h, raw, _ := newSnapshotHarnessMode(t, false, false)
+	stmt, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stmt.Close(h.ctx)
+	maintenance := stmt.(*statementImpl).conn.store
+	h.afterExec = func() { snapshotDrainCompactionTest(t, maintenance) }
 	const mib = 1 << 20
 	// Publication and read proofs compare document counts with directories,
 	// so every managed row index must hold one document per row: a ghost or
@@ -262,7 +269,7 @@ func TestFlexManagedLargeHashes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 3; i++ {
-		if err := raw.HSet(h.ctx, fmt.Sprintf("probe:%d", i), rowIDField, i, "blob", strings.Repeat("p", 9*mib)).Err(); err != nil {
+		if err := maintenance.client.HSet(h.ctx, fmt.Sprintf("probe:%d", i), rowIDField, i, "blob", strings.Repeat("p", 9*mib)).Err(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -299,7 +306,7 @@ func TestFlexManagedLargeHashes(t *testing.T) {
 	}
 	probe("probe_idx", "raw: probe:2 rewritten, probe:3 deleted", "probe:1", "probe:2", "probe:3")
 	// A HASH written before its index exists, then notified as the driver does.
-	if err := raw.HSet(h.ctx, "late:1", rowIDField, 1, "blob", strings.Repeat("l", 9*mib)).Err(); err != nil {
+	if err := maintenance.client.HSet(h.ctx, "late:1", rowIDField, 1, "blob", strings.Repeat("l", 9*mib)).Err(); err != nil {
 		t.Fatal(err)
 	}
 	if err := raw.Do(h.ctx, "FT.CREATE", "probe_late_idx", "ON", "HASH", "PREFIX", 1, "late:", "SKIPINITIALSCAN", "SCHEMA", rowIDField, "NUMERIC").Err(); err != nil {
