@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
-
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -334,6 +334,28 @@ func TestSnapshotClusterOperationNativeCopy(t *testing.T) {
 	h.expectRows("SELECT COUNT(*),COUNT(v),MAX(v) FROM operation_copy", "2|1|9007199254740993")
 }
 
+type foreignRefreshMembershipMiss struct {
+	snapshotHook
+	index, key string
+	fired      atomic.Bool
+}
+
+func (h *foreignRefreshMembershipMiss) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []goredis.Cmder) error {
+		if err := next(ctx, cmds); err != nil {
+			return err
+		}
+		for _, cmd := range cmds {
+			args := cmd.Args()
+			if cmd.Name() == "ft.search" && len(args) > 5 && args[1] == h.index && args[3] == "INKEYS" && args[5] == h.key {
+				cmd.(interface{ SetVal(any) }).SetVal([]any{int64(0)})
+				h.fired.Store(true)
+			}
+		}
+		return nil
+	}
+}
+
 func TestSnapshotClusterOperationForeignRefresh(t *testing.T) {
 	h, raw, _ := snapshotClusterHarness(t)
 	index := "operation_foreign_source"
@@ -353,16 +375,43 @@ func TestSnapshotClusterOperationForeignRefresh(t *testing.T) {
 		return err == nil && !info.indexing && info.percent >= 1 && info.numDocs == 2
 	})
 	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
-	prepared, err := PrepareForeignIndexRefresh(h.ctx, options, index, time.Hour)
-	if h.isFlex() {
-		checkFlexRefusal(t, "prepare managed foreign refresh", err, "foreign indexes")
-		if prepared != nil || raw.HGet(h.ctx, "operation:foreign:1", "v").Val() != "7" {
-			t.Fatal("refused refresh changed its source or created a prepared operation")
-		}
-		return
+	if err := RefreshForeignIndexes(h.ctx, options); err != nil {
+		t.Fatal(err)
 	}
-	if err != nil || prepared.State != "ready" {
+	if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringForeignIndexes, "true"); err != nil {
+		t.Fatal(err)
+	}
+	const query = "SELECT COUNT(*),COUNT(label),MIN(v),MAX(v) FROM redis_foreign.operation_foreign_source"
+	h.expectRows(query, "2|1|7|8")
+	if err := raw.HSet(h.ctx, "operation:foreign:1", "v", "9").Err(); err != nil {
+		t.Fatal(err)
+	}
+	prepare := func() (*SnapshotOperationStatus, error) {
+		if h.isFlex() {
+			// Reproduce a singleton INKEYS miss even on a server where both
+			// fixture HASHes normally match. The inventory reply stays real.
+			miss := &foreignRefreshMembershipMiss{index: index, key: "operation:foreign:1"}
+			install := func(client goredis.UniversalClient) { addTestHook(client, miss) }
+			if !testHookDialed.CompareAndSwap(nil, &install) {
+				t.Fatal("foreign refresh requires exclusive dial observation")
+			}
+			defer testHookDialed.Store(nil)
+			defer func() {
+				if !miss.fired.Load() {
+					t.Error("did not inject the Flex INKEYS miss")
+				}
+			}()
+		}
+		return PrepareForeignIndexRefresh(h.ctx, options, index, time.Hour)
+	}
+	prepared, err := prepare()
+	if err != nil || prepared == nil || prepared.State != "ready" {
 		t.Fatal(prepared, err)
+	}
+	h.expectRows(query, "2|1|7|8")
+	row, err := raw.HGet(h.ctx, "operation:foreign:1", "v").Result()
+	if err != nil || row != "9" {
+		t.Fatalf("source HASH after prepare: value %q, error %v", row, err)
 	}
 	if err := source.searchDo(h.ctx, index, "FT.DROPINDEX", index).Err(); err != nil {
 		t.Fatal(err)
@@ -375,11 +424,8 @@ func TestSnapshotClusterOperationForeignRefresh(t *testing.T) {
 	if status, err := ResumeOperation(h.ctx, options, prepared.Handle); err != nil || status.State != "committed" {
 		t.Fatal(status, err)
 	}
-	// Enabling reads after source deletion cannot import it a second time.
-	if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringForeignIndexes, "true"); err != nil {
-		t.Fatal(err)
-	}
-	h.expectRows("SELECT COUNT(*),COUNT(label),MIN(v),MAX(v) FROM redis_foreign.operation_foreign_source", "2|1|7|8")
+	// Resume publishes the captured refresh even after the source is gone.
+	h.expectRows(query, "2|1|8|9")
 }
 
 func TestSnapshotClusterOperationLostPublicationReply(t *testing.T) {
@@ -508,25 +554,19 @@ func TestSnapshotClusterOperationAlterAndTemporaryTarget(t *testing.T) {
 	if err := st.SetSqlQuery(h.ctx, "ALTER TABLE operation_alter RENAME COLUMN v TO renamed"); err != nil {
 		t.Fatal(err)
 	}
-	if h.isFlex() {
-		_, err := st.ExecuteUpdate(h.ctx)
-		checkFlexRefusal(t, "prepare column rename", err, "ALTER TABLE")
-		h.expectRows("SELECT v FROM operation_alter", "9007199254740993")
-	} else {
-		if _, err := st.ExecuteUpdate(h.ctx); err != nil {
-			t.Fatal(err)
-		}
-		handle, err := st.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringOperationHandle)
-		if err != nil {
-			t.Fatal(err)
-		}
-		h.expectRows("SELECT v FROM operation_alter", "9007199254740993")
-		options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
-		if _, err := ResumeOperation(h.ctx, options, handle); err != nil {
-			t.Fatal(err)
-		}
-		h.expectRows("SELECT renamed FROM operation_alter", "9007199254740993")
+	if _, err := st.ExecuteUpdate(h.ctx); err != nil {
+		t.Fatal(err)
 	}
+	handle, err := st.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringOperationHandle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.expectRows("SELECT v FROM operation_alter", "9007199254740993")
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"), OptionStringCluster: "true"}
+	if _, err := ResumeOperation(h.ctx, options, handle); err != nil {
+		t.Fatal(err)
+	}
+	h.expectRows("SELECT renamed FROM operation_alter", "9007199254740993")
 	if err := st.SetSqlQuery(h.ctx, "CREATE TEMPORARY TABLE operation_temporary(v INTEGER)"); err != nil {
 		t.Fatal(err)
 	}

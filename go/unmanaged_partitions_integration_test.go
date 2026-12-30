@@ -423,7 +423,11 @@ func TestUnmanagedPartitionsExpiryAndActiveReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close(h.ctx)
-	for key, value := range map[string]string{OptionStringPartitionSourceMode: "unmanaged", OptionIntPartitionCount: "1", OptionIntPartitionResultTTL: "1"} {
+	ttl := "1"
+	if _, cluster := raw.(*goredis.ClusterClient); cluster {
+		ttl = "15"
+	}
+	for key, value := range map[string]string{OptionStringPartitionSourceMode: "unmanaged", OptionIntPartitionCount: "1", OptionIntPartitionResultTTL: ttl} {
 		if err := st.SetOption(h.ctx, key, value); err != nil {
 			t.Fatal(err)
 		}

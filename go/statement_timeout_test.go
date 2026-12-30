@@ -123,6 +123,15 @@ type statementDeadlineReader struct {
 
 func (r *statementDeadlineReader) Next() bool { time.Sleep(r.delay); return r.RecordReader.Next() }
 
+// Keep the injected delay beyond the short statement budget while allowing
+// real Redis round trips for setup and session introspection on a cluster.
+func statementTimeoutFixture(raw goredis.UniversalClient) (time.Duration, time.Duration) {
+	if _, cluster := raw.(*goredis.ClusterClient); cluster {
+		return 5 * time.Second, 6 * time.Second
+	}
+	return 100 * time.Millisecond, 200 * time.Millisecond
+}
+
 func TestManagedStatementTimeoutSQL(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	h.exec("CREATE TABLE t(id BIGINT)")
@@ -134,16 +143,17 @@ func TestManagedStatementTimeoutSQL(t *testing.T) {
 	defer st.Close(h.ctx)
 	hook := &statementDeadlineHook{}
 	addTestHook(st.(*statementImpl).conn.store.client, hook)
+	short, delay := statementTimeoutFixture(raw)
 	for _, tc := range []struct {
 		timeout string
 		want    adbc.Status
-	}{{"100ms", adbc.StatusTimeout}, {"30s", adbc.StatusOK}, {"0", adbc.StatusOK}} {
+	}{{short.String(), adbc.StatusTimeout}, {"30s", adbc.StatusOK}, {"0", adbc.StatusOK}} {
 		h.exec("SET statement_timeout = '" + tc.timeout + "'")
 		h.expectRows("SHOW statement_timeout", tc.timeout)
 		if err := st.SetSqlQuery(h.ctx, "INSERT INTO t VALUES (2)"); err != nil {
 			t.Fatal(err)
 		}
-		hook.delay.Store(int64(200 * time.Millisecond))
+		hook.delay.Store(int64(delay))
 		_, err = st.ExecuteUpdate(h.ctx)
 		if tc.want == adbc.StatusOK {
 			if err != nil {
@@ -254,7 +264,8 @@ func TestStatementTimeoutApplicationOwnedModes(t *testing.T) {
 			} else {
 				h, raw, schema = unmanagedIngestFixture(t, false)
 			}
-			for _, value := range []string{"100ms", "30s"} {
+			short, delay := statementTimeoutFixture(raw)
+			for _, value := range []string{short.String(), "30s"} {
 				// The session setting must also govern Arrow's direct source path.
 				h.exec("SET statement_timeout = '" + value + "'")
 				key := "app:" + value
@@ -262,12 +273,12 @@ func TestStatementTimeoutApplicationOwnedModes(t *testing.T) {
 					key = "liveapp:" + value
 				}
 				st, input := unmanagedArrowInput(t, h, schema, adbc.OptionValueIngestModeAppend, []string{key}, []int64{20})
-				slow := &statementDeadlineReader{RecordReader: input, delay: 200 * time.Millisecond}
+				slow := &statementDeadlineReader{RecordReader: input, delay: delay}
 				if err := st.BindStream(h.ctx, slow); err != nil {
 					t.Fatal(err)
 				}
 				n, err := st.ExecuteUpdate(h.ctx)
-				if value == "100ms" {
+				if value == short.String() {
 					if !isStatus(err, adbc.StatusTimeout) || n != 0 || raw.Exists(h.ctx, key).Val() != 0 {
 						t.Fatal(n, err)
 					}
@@ -281,7 +292,7 @@ func TestStatementTimeoutApplicationOwnedModes(t *testing.T) {
 			}
 			defer st.Close(h.ctx)
 
-			for _, value := range []string{"100ms", "30s"} {
+			for _, value := range []string{short.String(), "30s"} {
 				if err = st.SetOption(h.ctx, OptionStringStatementTimeout, value); err != nil {
 					t.Fatal(err)
 				}
@@ -291,12 +302,12 @@ func TestStatementTimeoutApplicationOwnedModes(t *testing.T) {
 				impl := st.(*statementImpl)
 				ctx, transport := impl.conn.executionContext(h.ctx)
 				hook := &statementDeadlineHook{}
-				hook.delay.Store(int64(200 * time.Millisecond))
+				hook.delay.Store(int64(delay))
 				addTestHook(transport.client, hook)
 				addTestHook(impl.conn.store.client, hook)
 				_, err = st.ExecuteUpdate(ctx)
 				transport.finish()
-				if value == "100ms" {
+				if value == short.String() {
 					requireStatementTimeout(t, err)
 				} else if err != nil {
 					t.Fatal(err)
@@ -317,7 +328,7 @@ func requireStatementTimeout(t *testing.T, err error) {
 }
 
 func TestStatementTimeoutSessionDefaults(t *testing.T) {
-	h, _, _ := newSnapshotHarnessOptions(t, false, false, map[string]string{OptionStringStatementTimeout: "2h"})
+	h, raw, _ := newSnapshotHarnessOptions(t, false, false, map[string]string{OptionStringStatementTimeout: "2h"})
 	h.expectRows("SHOW statement_timeout", "2h")
 	st, err := h.conn.NewStatement(h.ctx)
 	if err != nil {
@@ -329,14 +340,18 @@ func TestStatementTimeoutSessionDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.expectRows("SHOW statement_timeout", "30min")
-	h.exec("SET statement_timeout = '125ms'")
-	if got, _ := st.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringStatementTimeout); got != "125ms" {
+	sessionTimeout := "125ms"
+	if _, cluster := raw.(*goredis.ClusterClient); cluster {
+		sessionTimeout = "5s"
+	}
+	h.exec("SET statement_timeout = '" + sessionTimeout + "'")
+	if got, _ := st.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringStatementTimeout); got != sessionTimeout {
 		t.Fatal(got)
 	}
 	if err = st.SetOption(h.ctx, OptionStringStatementTimeout, "1h"); err != nil {
 		t.Fatal(err)
 	}
-	h.expectRows("SHOW statement_timeout", "125ms")
+	h.expectRows("SHOW statement_timeout", sessionTimeout)
 	if got, _ := st.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringStatementTimeout); got != "1h0m0s" {
 		t.Fatal(got)
 	}
@@ -360,7 +375,11 @@ func TestStatementTimeoutStreamLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close(h.ctx)
-	for k, v := range map[string]string{OptionStringStatementTimeout: "500ms", OptionIntStreamBatchRows: "1", OptionStringStreamRequired: "true"} {
+	budget := 500 * time.Millisecond
+	if _, cluster := raw.(*goredis.ClusterClient); cluster {
+		budget = 5 * time.Second
+	}
+	for k, v := range map[string]string{OptionStringStatementTimeout: budget.String(), OptionIntStreamBatchRows: "1", OptionStringStreamRequired: "true"} {
 		if err = st.SetOption(h.ctx, k, v); err != nil {
 			t.Fatal(err)
 		}
@@ -376,7 +395,7 @@ func TestStatementTimeoutStreamLifetime(t *testing.T) {
 	if n != -1 {
 		t.Fatal("expected owned streaming result", n)
 	}
-	time.Sleep(600 * time.Millisecond)
+	time.Sleep(budget + 100*time.Millisecond)
 	if r.Next() {
 		t.Fatal("deadline allowed buffered result after expiry")
 	}

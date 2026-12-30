@@ -195,13 +195,9 @@ func TestSnapshotClusterManagedStatements(t *testing.T) {
 	h.expectRows("SELECT id,v FROM t WHERE __rowid=3")
 	h.expectRows("SELECT id,v FROM t WHERE __rowid=2", "2|42")
 	h.expectRows("SELECT id,v FROM t WHERE __rowid=1", "1|9007199254740993")
-	if h.isFlex() {
-		checkFlexRefusal(t, "managed schema change", h.execErr("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7"), "ALTER TABLE")
-	} else {
-		h.exec("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7")
-		h.expectRows("SELECT id,v,n FROM t ORDER BY id", "1|9007199254740993|7", "2|42|7")
-		h.expectRows("SELECT id,v,n FROM t WHERE __rowid=2", "2|42|7")
-	}
+	h.exec("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7")
+	h.expectRows("SELECT id,v,n FROM t ORDER BY id", "1|9007199254740993|7", "2|42|7")
+	h.expectRows("SELECT id,v,n FROM t WHERE __rowid=2", "2|42|7")
 	h.exec("CREATE TEMP TABLE temp_t(v INTEGER)")
 	h.exec("INSERT INTO temp_t VALUES (99)")
 	other, err := db.Open(h.ctx)
@@ -718,15 +714,10 @@ func TestSnapshotClusterRowBatchOutcomes(t *testing.T) {
 	s := stmt.(*statementImpl).conn.store
 	observer := &snapshotInsertBatchInterruption{after: true}
 	addTestHook(s.client, observer)
-	rewrite := "ALTER TABLE t ALTER COLUMN v TYPE BIGINT USING v+1"
-	if h.isFlex() {
-		checkFlexRefusal(t, "managed schema change", h.execErr(rewrite), "ALTER TABLE")
-		rewrite = "UPDATE t SET v=v+1"
-	}
 	for _, test := range []struct{ sql, want string }{
 		{"INSERT INTO t SELECT i FROM generate_series(1,600) AS g(i)", "600|1|600"},
 		{"UPDATE t SET v=v+1", "600|2|601"},
-		{rewrite, "600|3|602"},
+		{"ALTER TABLE t ALTER COLUMN v TYPE BIGINT USING v+1", "600|3|602"},
 		{"DELETE FROM t", "0|NULL|NULL"},
 	} {
 		observer.calls, observer.rows, observer.maxRows = 0, 0, 0

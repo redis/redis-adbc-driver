@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -329,6 +330,15 @@ func (h *compactionPartialCopyHook) ProcessHook(next goredis.ProcessHook) goredi
 }
 func newCompactionPartialCopyHook(t *testing.T, admin processor) *compactionPartialCopyHook {
 	t.Helper()
+	if cluster, ok := admin.(*goredis.ClusterClient); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		primary, err := cluster.MasterForKey(ctx, snapshotCatalogKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		admin = primary
+	}
 	body := strings.Replace(snapshotCompactionCopyLua, "for i,fields in ipairs(rows) do redis.call('HSET',KEYS[i+3],unpack(fields)) end", "for i,fields in ipairs(rows) do redis.call('HSET',KEYS[i+3],unpack(fields));if i==1 then return redis.error_reply('injected incomplete compaction copy') end end", 1)
 	if body == snapshotCompactionCopyLua {
 		t.Fatal("partial-copy injection did not match")

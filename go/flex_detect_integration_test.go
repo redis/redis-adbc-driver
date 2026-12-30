@@ -273,7 +273,12 @@ func TestACLFlexCapabilityProbe(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		client := goredis.NewClient(opts)
+		var client goredis.UniversalClient
+		if a.cluster {
+			client = goredis.NewClusterClient(clusterOptions(opts))
+		} else {
+			client = goredis.NewClient(opts)
+		}
 		st := &store{client: client}
 		probe, err := st.configureSearch(a.ctx, true)
 		_ = client.Close()

@@ -23,9 +23,12 @@ const snapshotUtilitySource = "app:utility:"
 
 func snapshotUtilitySeed(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, rows int, payload string) {
 	t.Helper()
-	for start := 1; start <= rows; start += 256 {
+	// Send byte-boundary fixtures in bounded packets. A row-count-only
+	// batch can put the entire 66 MiB source in one pipeline.
+	batch := min(256, max(1, (8<<20)/(len(payload)+256)))
+	for start := 1; start <= rows; start += batch {
 		pipe := raw.Pipeline()
-		for i := start; i <= rows && i < start+256; i++ {
+		for i := start; i <= rows && i < start+batch; i++ {
 			fields := []any{"id", i, "exact", "9007199254740993", "payload", payload, rowIDField, "external-owner"}
 			if i != 1 {
 				fields = append(fields, "optional", "raw雪")
@@ -40,10 +43,11 @@ func snapshotUtilitySeed(t *testing.T, h *sqlHarness, raw goredis.UniversalClien
 
 func snapshotUtilitySourceUnchanged(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, rows int, payload string) {
 	t.Helper()
-	for start := 1; start <= rows; start += 128 {
+	batch := min(128, max(1, (8<<20)/(len(payload)+256)))
+	for start := 1; start <= rows; start += batch {
 		pipe := raw.Pipeline()
 		var commands []*goredis.MapStringStringCmd
-		for i := start; i <= rows && i < start+128; i++ {
+		for i := start; i <= rows && i < start+batch; i++ {
 			commands = append(commands, pipe.HGetAll(h.ctx, snapshotUtilitySource+strconv.Itoa(i)))
 		}
 		if _, err := pipe.Exec(h.ctx); err != nil {

@@ -474,26 +474,33 @@ func TestUnmanagedArrowCreatePinsCreatedSchema(t *testing.T) {
 }
 
 type unmanagedCreateBefore struct {
-	goredis.UniversalClient
 	before func()
 }
 
-func (h *unmanagedCreateBefore) Process(ctx context.Context, cmd goredis.Cmder) error {
-	if strings.EqualFold(cmd.Name(), "ft.create") && len(snapshotObservedControlArgs(cmd)) > 1 && snapshotObservedControlArgs(cmd)[1] == "new_idx" {
-		h.before()
+func (*unmanagedCreateBefore) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (*unmanagedCreateBefore) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
+
+func (h *unmanagedCreateBefore) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		if cmd.Name() == "ft.create" && len(cmd.Args()) > 1 && cmd.Args()[1] == "new_idx" {
+			h.before()
+		}
+		return next(ctx, cmd)
 	}
-	return h.UniversalClient.Process(ctx, cmd)
 }
 func TestUnmanagedArrowCreateRefusesMissedInitialRow(t *testing.T) {
 	h, raw, _ := newSnapshotHarness(t)
 	st, input := unmanagedArrowInput(t, h, "public", adbc.OptionValueIngestModeCreate, []string{"new:one"}, []int64{1})
 	setUnmanagedSource(t, h, st, "new:", "new_idx", nil)
 	s := st.(*statementImpl)
-	s.conn.store.client = &unmanagedCreateBefore{UniversalClient: s.conn.store.client, before: func() {
+	addTestHook(s.conn.store.client, &unmanagedCreateBefore{before: func() {
 		if err := raw.HSet(h.ctx, "new:external", "n", "99").Err(); err != nil {
 			t.Fatal(err)
 		}
-	}}
+	}})
 	n, err := s.executeUnmanagedSourceIngest(h.ctx)
 	if n != 0 || err == nil || !strings.Contains(err.Error(), "empty application prefix") {
 		t.Fatalf("missed row advertised: n=%d err=%v", n, err)

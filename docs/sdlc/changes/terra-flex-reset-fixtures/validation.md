@@ -19,7 +19,7 @@ Validated against a disposable Terra Flex cluster with two primary endpoints. Th
 
 ## Completed Terra Flex run
 
-All selected tests reached a terminal result on December 30, 2026. The snapshot inventory ran with Go's race detector. Results use the latest outcome for each top-level test. The inventories overlap.
+All selected tests reached a terminal result on December 30, 2026. This baseline used driver revision `7053bd76` plus the original Terra fixture changes. The snapshot inventory ran with Go's race detector. Results use the latest outcome for each top-level test. The inventories overlap.
 
 | Inventory | Total | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: | ---: |
@@ -34,5 +34,18 @@ The recovery runner reused completed outcomes, ran the Cluster API and Flex inve
 - Several test wrappers received `MOVED` on metadata reads. The ACL probe encountered a read-only replica, and the Flex-specific fault injection test failed to reach the range read. Those cases leave routing and fault-injection coverage incomplete.
 - Other failures included short statement or partition deadlines, retained-key cleanup, and timeouts during large fixture inserts. The final wide HASH test timed out while seeding rows. The mixed-owner delete test had an unexpected follow-up count and requires a controlled replay to establish the data outcome.
 - Provider failover remains unverified. The Terra team identified topology signals for observing promotion, and a supported trigger for the disposable database is still pending.
+
+## Follow-up for #1258
+
+The follow-up uses `main` at `ab6e5140`, which includes `56e2af6d` (managed foreign-index imports on Flex). The API supports direct refresh on this revision. Retained preparation now uses the same Flex-aware foreign source. An early replay against `main` established that the historical direct-refresh refusal no longer applied.
+
+Targeted replays used the same disposable Terra Flex cluster and Go's race detector. Initial refresh results were recorded before the deterministic membership-miss assertion was added.
+
+| Case | Result |
+| --- | --- |
+| `TestFlexManagedForeignRefreshLargeHash` | Passed in 109.10s. Both refresh forms copied the 9 MiB source HASH's indexed field. The original payload length was preserved |
+| `TestSnapshotClusterOperationForeignRefresh` | Passed in 57.10s. Direct refresh published the original values, preparation left them visible, and resume published the captured values after source removal |
+| `TestACLFlexDetection` | Passed in 36.10s |
+| `TestACLFlexCapabilityProbe` | Passed in 23.94s. The cluster-aware probe reached the owning primary |
 
 [Intent](intent.md) · [Specification](spec.md) · [Plan](plan.md)

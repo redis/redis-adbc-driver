@@ -18,9 +18,15 @@ import (
 
 // Inspection must use the same cluster topology as execution. The seed can
 // be a replica and does not necessarily own the catalog or the source HASHes.
-func snapshotFixtureClient(ctx context.Context, opts *goredis.Options) goredis.UniversalClient {
+func snapshotFixtureClient(t testing.TB, ctx context.Context, opts *goredis.Options) goredis.UniversalClient {
+	t.Helper()
 	raw := goredis.NewClient(opts)
-	if !clusterEndpoint(ctx, raw) {
+	info, err := raw.Info(ctx, "cluster").Result()
+	if err != nil {
+		_ = raw.Close()
+		t.Fatalf("discover snapshot fixture topology: %v", err)
+	}
+	if !strings.Contains(info, "cluster_enabled:1") {
 		return raw
 	}
 	_ = raw.Close()

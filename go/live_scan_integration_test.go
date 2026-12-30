@@ -45,12 +45,17 @@ func (h *liveStreamHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHo
 		if !ok || !marker.NoRetry() {
 			return errors.New("live SCAN permits replay")
 		}
+		scan := cmd.(unmanagedProjectionCmd).Cmder.(*goredis.ScanCmd)
+		// The synthetic pages represent one primary. Other primaries are empty.
+		if h.scans >= len(h.pages) {
+			scan.SetVal(nil, 0)
+			return nil
+		}
 		h.scans++
 		if h.failScan == h.scans {
 			cmd.SetErr(io.ErrUnexpectedEOF)
 			return io.ErrUnexpectedEOF
 		}
-		scan := cmd.(unmanagedProjectionCmd).Cmder.(*goredis.ScanCmd)
 		cursor := uint64(h.scans)
 		if h.scans >= len(h.pages) {
 			cursor = 0

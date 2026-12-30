@@ -44,7 +44,7 @@ func TestFlexProbeNoMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	raw := snapshotFixtureClient(ctx, opts)
+	raw := snapshotFixtureClient(t, ctx, opts)
 	defer raw.Close()
 	keysBefore, err := snapshotFixtureDBSize(ctx, raw)
 	if err != nil {

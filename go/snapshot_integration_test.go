@@ -37,18 +37,12 @@ func newSnapshotHarness(t *testing.T) (*sqlHarness, goredis.UniversalClient, adb
 // Protocol tests drive the same durable worker in explicit bounded steps so
 // races with deliberately corrupted indexes/leases remain deterministic. The
 // background integration/native tests use automatic production workers.
-// clusterEndpoint reports whether c's endpoint is a Cluster API endpoint.
-func clusterEndpoint(ctx context.Context, c goredis.UniversalClient) bool {
-	info, err := c.Info(ctx, "cluster").Result()
-	return err == nil && strings.Contains(info, "cluster_enabled:1")
-}
-
 // testStoreClient is the client of a store a test builds directly on opts'
 // endpoint: a cluster client on a Cluster API endpoint, which refuses a
 // single-endpoint store (#675), else a plain one. It closes with the test.
 func testStoreClient(t *testing.T, opts *goredis.Options) goredis.UniversalClient {
 	t.Helper()
-	c := snapshotFixtureClient(context.Background(), opts)
+	c := snapshotFixtureClient(t, context.Background(), opts)
 	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
@@ -119,7 +113,7 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 		}
 	}
 	ctx := context.Background()
-	raw := snapshotFixtureClient(ctx, opts)
+	raw := snapshotFixtureClient(t, ctx, opts)
 	t.Cleanup(func() {
 		defer raw.Close()
 		if err := resetSnapshotFixture(ctx, raw); err != nil {

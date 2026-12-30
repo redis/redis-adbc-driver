@@ -50,13 +50,28 @@ func clearPrefix(t *testing.T, client goredis.UniversalClient, prefix string) {
 	ctx, cancel := context.WithTimeout(context.Background(), keyspaceWait(context.Background(), client, 10*time.Second))
 	defer cancel()
 	clear := func(ctx context.Context, c *goredis.Client) error {
-		iter := c.Scan(ctx, 0, globEscape(prefix)+"*", 1000).Iterator()
-		for iter.Next(ctx) {
-			if err := c.Del(ctx, iter.Val()).Err(); err != nil {
+		var cursor uint64
+		for {
+			keys, next, err := c.Scan(ctx, cursor, globEscape(prefix)+"*", 1000).Result()
+			if err != nil {
 				return err
 			}
+			// Keep each DEL single-key for Cluster API and pipeline the page.
+			if len(keys) != 0 {
+				if _, err := c.Pipelined(ctx, func(pipe goredis.Pipeliner) error {
+					for _, key := range keys {
+						pipe.Del(ctx, key)
+					}
+					return nil
+				}); err != nil {
+					return err
+				}
+			}
+			if next == 0 {
+				return nil
+			}
+			cursor = next
 		}
-		return iter.Err()
 	}
 	if cc, ok := client.(*goredis.ClusterClient); ok {
 		if err := cc.ForEachMaster(ctx, clear); err != nil {
