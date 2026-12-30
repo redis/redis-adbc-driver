@@ -131,7 +131,8 @@ const (
 	// collection's row HASHes in place. Defaults to false.
 	OptionStringTruncateAdopted = "adbc.redis.truncate_adopted"
 
-	// OptionStringStatementTimeout configures the total managed SQL/Arrow deadline.
+	// OptionStringStatementTimeout configures the SQL/Arrow deadline and the
+	// managed HASH adoption capture and publication deadline.
 	// Database/connection defaults are overridden by SQL SET, then statement options.
 	// Durations or seconds; 0 means unlimited. Default: 15 minutes.
 	OptionStringStatementTimeout = "adbc.redis.statement_timeout"

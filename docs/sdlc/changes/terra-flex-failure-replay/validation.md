@@ -27,6 +27,8 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSnapshotDirectoryAggregateExactAndPinned` | Passed in 550.90s with the driver transport budget and again in 260.00s after batching published proofs, a 53% reduction in this replay. Both runs used the same 4,096-row fixture and retained the exact and pinned-result assertions |
 | `TestSnapshotDirectoryAggregateConcurrentPublication` | The first replay exhausted the package deadline. With published-only batching it reached the two-minute reader deadline and ended in 215.90s. A replay with both published and private batching is queued |
 | `TestSnapshotLargeRewriteBatches/update` | Passed in 423.67s with both batching changes and the default statement deadline. The test rewrote all 100,001 rows, verified their final values, and confirmed the pinned source remained intact |
+| `TestSnapshotStreamRetainsGeneration` | Passed in 278.07s. The original reader returned all 12,001 rows from its pinned generation through an update. This is also the `stream_generation` case used by `TestSnapshotFlexContracts` |
+| `TestSnapshotHashImportConfiguredDeadline` | Passed in 33.38s. The configured short deadline stopped capture before publication. Retrying with the default published the expected row and preserved the application HASH |
 | `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
 | Fixture-independent Go suite | Passed across all packages, including a separate `go test -race -count=1 -p 1 ./...` run with Terra fixture variables unset |
 

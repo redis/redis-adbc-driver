@@ -394,13 +394,44 @@ func TestSnapshotHashImportBeyondCandidateQuota(t *testing.T) {
 		}
 	}
 	t.Log("seeded 200,001 source HASHes for managed import")
-	result, err := AdoptHashes(h.ctx, retainedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}), HashAdoptOptions{Prefix: prefix, Table: "large_hash_copy", Apply: true, OwnIndex: true, IndexColumns: []string{}})
+	options := retainedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")})
+	if _, cluster := raw.(*goredis.ClusterClient); cluster {
+		options[OptionStringStatementTimeout] = "25m"
+	}
+	result, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Prefix: prefix, Table: "large_hash_copy", Apply: true, OwnIndex: true, IndexColumns: []string{}})
 	if err != nil || result == nil || !result.Applied {
 		t.Fatalf("large HASH capture: %v", err)
 	}
 	h.expectRows("SELECT COUNT(*),MIN(n),MAX(n) FROM large_hash_copy", "200001|1|200001")
 	if raw.HGet(h.ctx, prefix+"200001", "n").Val() != "200001" {
 		t.Fatal("HASH import changed source")
+	}
+}
+
+func TestSnapshotHashImportConfiguredDeadline(t *testing.T) {
+	h, raw, _ := newSnapshotHarnessMode(t, false, false)
+	const prefix, table = "app:import-deadline:", "hash_import_deadline"
+	if err := raw.HSet(h.ctx, prefix+"1", "n", "1").Err(); err != nil {
+		t.Fatal(err)
+	}
+	options := retainedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI:            os.Getenv("REDIS_SNAPSHOT_URI"),
+		OptionStringStatementTimeout: "1ns",
+	})
+	adoption := HashAdoptOptions{Prefix: prefix, Table: table, Apply: true, OwnIndex: true, IndexColumns: []string{}}
+	if result, err := AdoptHashes(h.ctx, options, adoption); !isStatus(err, adbc.StatusTimeout) || result != nil && result.Applied {
+		t.Fatalf("managed adoption did not time out before publication: %v, %v", result, err)
+	}
+	if _, err := h.conn.GetTableSchema(h.ctx, nil, nil, table); !isStatus(err, adbc.StatusNotFound) {
+		t.Fatalf("timed-out adoption exposed a managed table: %v", err)
+	}
+	delete(options, OptionStringStatementTimeout)
+	if result, err := AdoptHashes(h.ctx, options, adoption); err != nil || result == nil || !result.Applied {
+		t.Fatalf("adoption with the default deadline did not publish: %v", err)
+	}
+	h.expectRows("SELECT n FROM "+table, "1")
+	if n, err := raw.HGet(h.ctx, prefix+"1", "n").Result(); err != nil || n != "1" {
+		t.Fatalf("adoption changed the source HASH: value=%q, err=%v", n, err)
 	}
 }
 
