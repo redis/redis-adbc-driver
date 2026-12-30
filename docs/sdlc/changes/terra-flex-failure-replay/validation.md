@@ -67,10 +67,16 @@ The snapshot continuation reported missing cluster URI settings across 37 top-le
 
 The long UTF-8 TAG indexing failure remains tracked in MOD-22185. Provider failover still requires a supported Terra trigger.
 
-## Remaining historical coverage
+## Replay of outstanding failures
 
-- The Arrow acceptance and layout results cover the cases named in the two follow-up reports. The full type inventories still need a replay.
-- `TestSnapshotCompactionExceedsStatementRowBudgetInBatches` remains open for verification as a full compaction workload. The 100,001-row update, two-table compaction queue, and byte-bound batches passed separately.
-- The command-by-command `prepare_foreign` case still needs a replay. The `status` fault replay passed here, and #1259 verified direct and retained foreign refresh.
+The next replay selects the original failed subcases that still lacked a passing Terra Flex result across #1259 and #1261. It runs serially against the same disposable two-primary fixture with Go's race detector. The final reset is a cleanup check. Provider failover was unverified in the baseline and is outside this failure replay.
+
+| Selected case | Count | Result |
+| --- | ---: | --- |
+| `TestArrowAcceptanceStorage` | 48 | Pending. The `uint8` and `uint64` replays already passed in #1259 |
+| `TestArrowLayoutInventoryStorage` | 14 | Pending. The `fixed_size_list` and `map` replays already passed in #1261 |
+| `TestSnapshotCompactionExceedsStatementRowBudgetInBatches` | 1 | Pending |
+| `TestOperationAPICallerStopAtEveryCommand/prepare_foreign` | 1 | Pending |
+| `TestSQLTagLongValues` | 1 | Pending. The original UTF-8 TAG failure is tracked in MOD-22185 |
 
 [Intent](intent.md) · [Specification](spec.md) · [Plan](plan.md)
