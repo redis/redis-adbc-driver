@@ -74,7 +74,7 @@ This replay uses driver revision `f039bbeb` and selects the original failed subc
 | Selected case | Count | Result |
 | --- | ---: | --- |
 | `TestArrowAcceptanceStorage` | 48 | Pending. The `uint8` and `uint64` replays already passed in #1259 |
-| `TestArrowLayoutInventoryStorage` | 14 | Pending. The `fixed_size_list` and `map` replays already passed in #1261 |
+| `TestArrowLayoutInventoryStorage` | 14 | All 14 passed in 713.04s. The `fixed_size_list` and `map` cases had already passed in #1261 |
 | `TestSnapshotCompactionExceedsStatementRowBudgetInBatches` | 1 | Failed in 899.75s. Both updates completed, including the update that timed out in the baseline. A subsequent copy step exhausted the unchanged two-minute compaction deadline before the whole-job row-count assertions |
 | `TestOperationAPICallerStopAtEveryCommand/prepare_foreign` | 1 | Passed in 2,342.74s. The replay stopped at all 107 cancellation points and all 106 deadline points |
 | `TestSQLTagLongValues` | 1 | Passed in 117.89s, including UTF-8 boundary values, equality and LIKE checks, a later update, and index rebuild |
