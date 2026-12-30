@@ -119,6 +119,11 @@ func (s *store) snapshotSortCap(ctx context.Context, index string, caps [2]int64
 }
 
 func snapshotAggregateLimitRefusal(err error) (int64, bool) {
+	n, ok := searchLimitRefusal(err)
+	return n, ok && n < maxAggLimit
+}
+
+func searchLimitRefusal(err error) (int64, bool) {
 	native, ok := err.(interface {
 		error
 		RedisError()
@@ -135,5 +140,5 @@ func snapshotAggregateLimitRefusal(err error) (int64, bool) {
 	}
 	raw := strings.TrimPrefix(message, prefix)
 	n, parseErr := strconv.ParseInt(raw, 10, 64)
-	return n, parseErr == nil && n >= 0 && n < maxAggLimit && strconv.FormatInt(n, 10) == raw
+	return n, parseErr == nil && n >= 0 && strconv.FormatInt(n, 10) == raw
 }

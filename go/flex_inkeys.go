@@ -5,6 +5,8 @@ package redis
 import (
 	"context"
 	"math"
+	"slices"
+	"strconv"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -24,7 +26,8 @@ func flexHashBytes(fields, bytes int) int { return 32 + 24*fields + bytes }
 // Keep repeated per-page proofs small for retained partition and import reads.
 const flexInkeysProofLimit = 4096
 
-func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, index string, members, misses []string, explicitKeys bool, inventory *[]string) ([]string, error) {
+func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, meta *tableMeta, members, misses []string, explicitKeys bool, inventory *[]string) ([]string, error) {
+	index := meta.index()
 	var unresolved []string
 	for len(misses) > 0 {
 		end, err := flexUnmanagedBatchLen(index, misses)
@@ -59,24 +62,24 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 	// Search applies the application index's own FILTER and prefix rules.
 	// Request one extra result to prove completeness without relying on an
 	// ordering across pages. Search enforces its configured result limit.
-	reply, err := node.Do(ctx, "FT.SEARCH", index, "*", "NOCONTENT", "LIMIT", 0, expected+1, "TIMEOUT", 0, "DIALECT", 2).Result()
+	count, keys, err := flexInkeysSearchKeys(ctx, node, index, "*", expected+1)
 	if err != nil {
-		return nil, wrapRedis(err, "Flex INKEYS membership fallback failed")
-	}
-	if snapshotReplyWarning(reply) {
-		return nil, errorf(adbc.StatusIO, "Flex INKEYS membership fallback returned a partial-result warning")
-	}
-	count, keys, err := parseBoundedSearch(reply)
-	if err != nil {
-		return nil, err
+		cap, refused := searchLimitRefusal(err)
+		if !refused || cap <= 0 || cap > expected || (!explicitKeys && inventory == nil) {
+			return nil, wrapRedis(err, "Flex INKEYS membership fallback failed")
+		}
+		if expected > cap {
+			return s.flexInkeysAboveSearchCap(ctx, node, meta, members, unresolved, cap)
+		}
+		// The application index fits exactly. An independent count and a
+		// warning-free reply containing exactly that many keys prove membership.
+		count, keys, err = flexInkeysSearchKeys(ctx, node, index, "*", cap)
+		if err != nil {
+			return nil, wrapRedis(err, "Flex INKEYS membership fallback failed")
+		}
 	}
 	if count != expected || count != int64(len(keys)) {
 		return nil, errorf(adbc.StatusIO, "cannot verify Flex INKEYS miss for %.256q: application index %q did not return the expected complete key list", unresolved[0], index)
-	}
-	for _, key := range keys {
-		if key == "" {
-			return nil, errorf(adbc.StatusIO, "empty key in Flex INKEYS membership fallback")
-		}
 	}
 	if useInventory {
 		*inventory = keys
@@ -99,6 +102,78 @@ func (s *store) resolveFlexInkeysMisses(ctx context.Context, node searchConn, in
 		}
 	}
 	return members, nil
+}
+
+func flexInkeysSearchKeys(ctx context.Context, node searchConn, index, query string, limit int64) (int64, []string, error) {
+	reply, err := node.Do(ctx, "FT.SEARCH", index, query, "NOCONTENT", "LIMIT", 0, limit, "TIMEOUT", 0, "DIALECT", 2).Result()
+	if err != nil {
+		return 0, nil, err
+	}
+	if snapshotReplyWarning(reply) {
+		return 0, nil, errorf(adbc.StatusIO, "Flex INKEYS membership fallback returned a partial-result warning")
+	}
+	count, keys, err := parseBoundedSearch(reply)
+	if err != nil {
+		return 0, nil, err
+	}
+	if count < int64(len(keys)) || int64(len(keys)) > limit || slices.Contains(keys, "") {
+		return 0, nil, errorf(adbc.StatusIO, "invalid key list in Flex INKEYS membership fallback")
+	}
+	return count, keys, nil
+}
+
+// Above the result cap, a Search hit still proves membership. A capped reply
+// or a query based on a live HASH value cannot prove that a key is absent.
+func (s *store) flexInkeysAboveSearchCap(ctx context.Context, node searchConn, meta *tableMeta, members, unresolved []string, cap int64) ([]string, error) {
+	index := meta.index()
+	_, keys, err := flexInkeysSearchKeys(ctx, node, index, "*", min(cap, flexInkeysProofLimit))
+	if err != nil {
+		return nil, wrapRedis(err, "Flex INKEYS membership fallback failed")
+	}
+	var field string
+	for _, col := range meta.Columns {
+		if col.Indexed && col.Type.Kind.isInteger() && simpleName(col.field()) {
+			field = col.field()
+			break
+		}
+	}
+	for _, key := range unresolved {
+		if !slices.Contains(keys, key) {
+			found, err := s.flexInkeysNumericHit(ctx, node, index, key, field, min(cap, flexUnmanagedBatchRows))
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				return nil, errorf(adbc.StatusNotImplemented, "cannot verify Flex INKEYS miss for %.256q: application index %q exceeds Search's %d-result limit", key, index, cap)
+			}
+		}
+		members = append(members, key)
+	}
+	return members, nil
+}
+
+func (s *store) flexInkeysNumericHit(ctx context.Context, node searchConn, index, key, field string, limit int64) (bool, error) {
+	if field == "" {
+		return false, nil
+	}
+	value, err := s.redis(ctx).HGet(ctx, key, field).Result()
+	if err == goredis.Nil || isWrongType(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, wrapRedis(err, "could not read Flex INKEYS numeric search hint")
+	}
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return false, nil
+	}
+	literal := strconv.FormatInt(n, 10)
+	query := "@" + field + ":[" + literal + " " + literal + "]"
+	_, keys, err := flexInkeysSearchKeys(ctx, node, index, query, limit)
+	if err != nil {
+		return false, wrapRedis(err, "Flex INKEYS numeric membership search failed")
+	}
+	return slices.Contains(keys, key), nil
 }
 
 func (s *store) flexInkeysPossibleHashes(ctx context.Context, misses []string) ([]string, error) {

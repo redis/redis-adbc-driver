@@ -400,9 +400,14 @@ results. An ordinary SQL scan that needs a larger proof can read one complete
 list and use it for the rest of the key enumeration. Source rows remain live and
 already returned keys are skipped. Explicit byte-exact key predicates can also
 check one complete list. Both paths request the match-all count plus one slot
-in a single reply and fail if Search refuses the request or cannot return the
-complete list. The reply's memory use grows with the number and size of the
-returned keys. Literal predicates can
+in a single reply. If the index fits exactly at Search's configured result
+limit, the driver checks a reply at that limit against the independent count.
+Above the limit, a bounded match-all reply or a narrower query using an
+indexed integer value can prove membership when Search returns the exact
+requested key. A missing key in either reply leaves membership unresolved and
+the statement errors. The integer value only selects the native query. Search
+still applies the application index's FILTER and prefixes. The reply's memory
+use grows with the number and size of returned keys. Literal predicates can
 supply up to 512 terms and 1 MiB of key requests. The driver checks candidate
 keys in batches of at most 128 and resolves all misses with one proof before
 returning rows. This includes `IN`,
