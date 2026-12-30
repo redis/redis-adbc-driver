@@ -31,7 +31,7 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSnapshotStreamRetainsGeneration` | Passed in 278.07s. The original reader returned all 12,001 rows from its pinned generation through an update. This is also the `stream_generation` case used by `TestSnapshotFlexContracts` |
 | `TestSnapshotSubstraitRetainsGeneration` | All four cases passed across targeted replays. `alter`, `truncate`, and `drop` finished in 72.91s, 70.92s, and 71.70s. `compact_drop` passed in 88.56s after moving preparation before reader open. Both the update and compaction published while the original snapshot was pinned. Every case returned all 1,200 expected rows under the existing 30-second reader deadline |
 | `TestSnapshotHashImportConfiguredDeadline` | Passed in 33.38s. The configured short deadline stopped capture before publication. Retrying with the default published the expected row and preserved the application HASH |
-| `TestSnapshotHashImportBeyondCandidateQuota` | The first attempt ran for 1,769.95s including source setup and discovery. Its 25-minute operation deadline expired during apply, after capturing and validating all 200,001 source HASHes. An extended replay uses the same input and a one-hour operation deadline |
+| `TestSnapshotHashImportBeyondCandidateQuota` | Passed in 2,974.18s with the one-hour operation deadline. The test published 200,001 rows, verified the expected count and value range, and checked the original HASH. The 25-minute attempt previously timed out during apply after validating the entire source journal |
 | `TestPendingCleanupUsesCompleteHashInput` | Passed in 65.82s. Pending cleanup retained the pinned HASH input through truncation and reclamation |
 | `TestSnapshotCompactionDiscardsUnindexedOutput` | Passed both fault cases in 112.13s. The test recovered from unindexed compaction output |
 | `TestSnapshotCompactionBatchesBoundBytes` | Passed in 96.76s. The test verified the compaction byte and row bounds and all 100 large row images |
@@ -49,6 +49,7 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSQLRekeyTakeoverWait` | Passed in 130.90s with separate arrival and join deadlines. The replacement connection recovered while the old collector was held, and the stale collector left the new catalog root intact |
 | `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
 | Fixture-independent Go suite | Passed across all packages, including a separate `go test -race -count=1 -p 1 ./...` run with Terra fixture variables unset |
+| Final two-primary reset | Passed in 8.12s at 22:22 UTC on December 30. Both primaries ended with zero keys and zero Search definitions |
 
 The initial close replay reported incomplete execution cleanup but exceeded the test's one-second wall-clock bound. The successful replay used the existing 150 ms caller deadline and one-second assertion.
 
@@ -66,6 +67,10 @@ The snapshot continuation reported missing cluster URI settings across 37 top-le
 
 The long UTF-8 TAG indexing failure remains tracked in MOD-22185. Provider failover still requires a supported Terra trigger.
 
-Additional targeted replays are in progress.
+## Remaining historical coverage
+
+- The Arrow acceptance and layout results cover the cases named in the two follow-up reports. The full type inventories still need a replay.
+- `TestSnapshotCompactionExceedsStatementRowBudgetInBatches` remains open for verification as a full compaction workload. The 100,001-row update, two-table compaction queue, and byte-bound batches passed separately.
+- The command-by-command `prepare_foreign` case still needs a replay. The `status` fault replay passed here, and #1259 verified direct and retained foreign refresh.
 
 [Intent](intent.md) · [Specification](spec.md) · [Plan](plan.md)
