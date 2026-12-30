@@ -17,6 +17,7 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSnapshotSQLAdmissionConcurrentDML` | Passed all five cases in 378.94s, covering INSERT, UPDATE, DELETE, MERGE, and mixed SQL and Arrow writers |
 | `TestSnapshotSQLAdmissionCancellation` | Passed cancellation, deadline, and close cases in 109.41s. The deadline case also passed with the corrected join timer in 34.79s |
 | `TestSnapshotSQLAdmissionWaitsBeforeExecution` | Passed in 49.58s |
+| `TestSnapshotSQLAdmissionWaitsForFullLineageWithoutReplay` | Passed in 166.00s. All 20 updates completed at the full lineage boundary, with exactly 20 row writes and the expected table result |
 | `TestSnapshotWriterHandoffIndependentDatabases` | Passed handoff and closing a queued writer in 92.52s |
 | `TestSnapshotWriterHandoffUncoordinatedNativeGate` | Passed cancellation and lost-reply cases in 110.65s |
 | `TestSQLRekeyCloseAfterSwitch` | Passed with both acknowledged and lost replies in 164.57s. Each case preserved the committed rename and finished cleanup |
@@ -37,6 +38,9 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSnapshotParallelAppendCoordinatesExclusiveWriters` | Passed in 102.26s across INSERT, TRUNCATE, and `ALTER TABLE ... ADD COLUMN`. Each waited for the earlier append and verified the published result |
 | `TestSnapshotSweepConcurrentRetirement` | Passed in 28.96s with concurrent collectors |
 | `TestSnapshotCompactionBurst/takeover` | Passed in 58.53s. The successor reconciled the durable checkpoint after an injected lost reply and verified the final rows |
+| `TestSnapshotCompactionQueueSustainsTwoTablesWithoutCallerRetries` | Passed in 309.01s. All 64 alternating updates completed without a caller retry, and the pinned reader still saw both original values |
+| `TestSnapshotParallelAppendCompactionPressure` | Passed in 134.02s. All 12 concurrent appenders published one row apiece, with distinct values and row IDs and a bounded segment count |
+| `TestArrowLayoutInventoryStorage` | The selected `fixed_size_list` and `map` cases passed in 117.04s total, including the partition readback and cleanup |
 | `TestSQLRekeyConcurrentWriters` | Both cases passed in 335.75s with the five-second cluster step and the same five-cycle condition. The test verified active writer backpressure and retained every acknowledged insert. The earlier attempts had stalled with a durable compaction job waiting to install and no active writer pin |
 | `TestSQLRekeyTakeoverWait` | Passed in 130.90s with separate arrival and join deadlines. The replacement connection recovered while the old collector was held, and the stale collector left the new catalog root intact |
 | `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
@@ -49,6 +53,12 @@ The initial catalog replay passed three of its four cases. The append cancellati
 The mixed-owner replay found both rows present before the delete and the private row missing afterward. The inspection hook was splitting the multi-key command before the driver's snapshot hook saw it. The revised test sends the original command through the driver connection and checks the explicit ownership refusal and each row after both fence checks.
 
 The historical 100,001-row update reached its statement deadline while verifying row-directory membership. The first concurrent aggregate replay also exhausted its 12-minute package deadline while an update was checking missing private images one at a time. A two-row missing-image fixture now issues one pipeline for both proofs in the newer segment. A page of 256 missing images queues up to 512 commands for a published directory or 256 membership checks for a private directory. The race tests cover uncertain replies, count mismatches, and a missing HASH registered in the second proof. The Terra workload replays use the original row counts.
+
+## Skips in the original reset run
+
+Some coverage requires RAM-only Search paths. Other cases need an owned Software fixture with the Arrow module or provider controls for restart, checkpoint recovery, and failover. The supplied Terra Flex fixture exercises the native Redis backend.
+
+The snapshot continuation reported missing cluster URI settings across 37 top-level groups. The separate Cluster API inventory passed 36 of those groups. Its one failure was the foreign-refresh operation, which passed the targeted replay in #1259. Historical feature guards reflect the revision that ran them. `ADD COLUMN` passed the Substrait retention and parallel append admission replays on the current branch.
 
 Additional targeted replays are in progress.
 
