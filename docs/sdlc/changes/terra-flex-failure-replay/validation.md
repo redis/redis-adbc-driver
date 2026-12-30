@@ -30,6 +30,13 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSnapshotStreamRetainsGeneration` | Passed in 278.07s. The original reader returned all 12,001 rows from its pinned generation through an update. This is also the `stream_generation` case used by `TestSnapshotFlexContracts` |
 | `TestSnapshotSubstraitRetainsGeneration` | All four cases passed across targeted replays. `alter`, `truncate`, and `drop` finished in 72.91s, 70.92s, and 71.70s. `compact_drop` passed in 88.56s after moving preparation before reader open. Both the update and compaction published while the original snapshot was pinned. Every case returned all 1,200 expected rows under the existing 30-second reader deadline |
 | `TestSnapshotHashImportConfiguredDeadline` | Passed in 33.38s. The configured short deadline stopped capture before publication. Retrying with the default published the expected row and preserved the application HASH |
+| `TestPendingCleanupUsesCompleteHashInput` | Passed in 65.82s. Pending cleanup retained the pinned HASH input through truncation and reclamation |
+| `TestSnapshotCompactionDiscardsUnindexedOutput` | Passed both fault cases in 112.13s. The test recovered from unindexed compaction output |
+| `TestSnapshotCompactionBatchesBoundBytes` | Passed in 96.76s. The test verified the compaction byte and row bounds and all 100 large row images |
+| `TestSnapshotParallelAppendAllocationReplyLoss` | Passed in 58.67s. The test observed one allocation claim and one input call. A fresh writer then published the expected row |
+| `TestSnapshotParallelAppendCoordinatesExclusiveWriters` | Passed in 102.26s across INSERT, TRUNCATE, and `ALTER TABLE ... ADD COLUMN`. Each waited for the earlier append and verified the published result |
+| `TestSnapshotSweepConcurrentRetirement` | Passed in 28.96s with concurrent collectors |
+| `TestSnapshotCompactionBurst/takeover` | Passed in 58.53s. The successor reconciled the durable checkpoint after an injected lost reply and verified the final rows |
 | `TestSnapshotCompactorCloseHonorsCallerDeadline` | Passed with the race detector and a worker that remains busy after cancellation |
 | Fixture-independent Go suite | Passed across all packages, including a separate `go test -race -count=1 -p 1 ./...` run with Terra fixture variables unset |
 
