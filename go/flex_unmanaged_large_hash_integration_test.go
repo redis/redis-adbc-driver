@@ -148,7 +148,8 @@ func TestSQLUnmanagedPointReadAboveMembershipLimit(t *testing.T) {
 		"FILTER", "@n >= 0", "SCHEMA", "n", "NUMERIC").Err(); err != nil {
 		t.Fatal(err)
 	}
-	const filler = flexInkeysPointProofLimit - 3
+	const indexed = 16384
+	const filler = indexed - 2
 	for start := 0; start < filler; start += 256 {
 		pipe := raw.Pipeline()
 		for i := start; i < min(start+256, filler); i++ {
@@ -170,7 +171,7 @@ func TestSQLUnmanagedPointReadAboveMembershipLimit(t *testing.T) {
 	source := &store{client: raw}
 	waitFor(t, "large source index populated", func() bool {
 		n, err := source.countMatches(h.ctx, "app_idx", "*")
-		return err == nil && n == filler+2
+		return err == nil && n == indexed
 	})
 	for _, option := range [][2]string{{OptionStringForeignIndexesMode, "unmanaged"}, {OptionStringForeignIndexes, "true"}} {
 		if err := h.setConnOption(option[0], option[1]); err != nil {
@@ -189,6 +190,8 @@ func TestSQLUnmanagedPointReadAboveMembershipLimit(t *testing.T) {
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'app:2'", "91")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'other:nested:included'", "92")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = 'other:nested:excluded'")
+	h.expectRows("SELECT count(*) FROM redis_foreign.app_idx", strconv.Itoa(indexed))
+	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key LIKE 'other:nested:%' ORDER BY n", "92")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key IN ('app:2', 'app:2', 'other:nested:excluded', 'other:nested:included', 'outside:scope', NULL) ORDER BY n", "91", "92")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE (__key = 'app:2' OR 'other:nested:included' = __key) AND n > 91 ORDER BY n", "92")
 	h.expectRows("SELECT n FROM redis_foreign.app_idx WHERE __key = ANY(ARRAY['app:2', 'app:2', 'other:nested:included', 'other:nested:excluded', NULL]) ORDER BY n", "91", "92")

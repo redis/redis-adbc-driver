@@ -1,0 +1,39 @@
+{
+  "area": "unmanaged membership beyond the former 16,383-document bound",
+  "sources": [
+    {
+      "name": "app",
+      "fields": [["n", "NUMERIC"]],
+      "filter": "@n >= 0",
+      "series": 16382,
+      "indexed_rows": 16384,
+      "rows": {
+        "wide_first": {"n": 20001, "extra": {"repeat": "x", "count": 9437184}},
+        "wide_last": {"n": 20002, "extra": {"repeat": "y", "count": 9437184}},
+        "excluded": {"n": -1}
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "indexed-wide-point",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:wide_first'"
+    },
+    {
+      "id": "filter-excluded-point",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key = '{{schema}}:app:excluded'"
+    },
+    {
+      "id": "mixed-key-list",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key IN ('{{schema}}:app:wide_first', '{{schema}}:app:wide_last', '{{schema}}:app:excluded', '{{schema}}:app:missing') ORDER BY n"
+    },
+    {
+      "id": "full-scan",
+      "sql": "SELECT count(*), min(n), max(n) FROM redis_foreign.{{schema}}_app"
+    },
+    {
+      "id": "wildcard-scan",
+      "sql": "SELECT n FROM redis_foreign.{{schema}}_app WHERE __key LIKE '{{schema_escaped}}:app:wide!_%' ESCAPE '!' ORDER BY n"
+    }
+  ]
+}

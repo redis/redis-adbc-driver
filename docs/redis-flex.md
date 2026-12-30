@@ -395,11 +395,14 @@ After a zero count, `TYPE` can rule out a missing key or a non-HASH. For an
 existing HASH, the driver checks a complete match-all key list from the same
 application index without INKEYS. The index's FILTER and prefixes still govern
 membership. The list must agree with the match-all count and be warning-free.
-Per-page proofs allow up to 4,095 results. When an ordinary SQL scan needs a
-larger proof, it can read one complete list of up to 16,383 documents and use
-it for the rest of the key enumeration. Source rows remain live and already
-returned keys are skipped. Explicit byte-exact key predicates can check one
-complete list with the same 16,383-document limit. Literal predicates can
+Per-page proofs for retained partitions and import capture allow up to 4,095
+results. An ordinary SQL scan that needs a larger proof can read one complete
+list and use it for the rest of the key enumeration. Source rows remain live and
+already returned keys are skipped. Explicit byte-exact key predicates can also
+check one complete list. Both paths request the match-all count plus one slot
+in a single reply and fail if Search refuses the request or cannot return the
+complete list. The reply's memory use grows with the number and size of the
+returned keys. Literal predicates can
 supply up to 512 terms and 1 MiB of key requests. The driver checks candidate
 keys in batches of at most 128 and resolves all misses with one proof before
 returning rows. This includes `IN`,
