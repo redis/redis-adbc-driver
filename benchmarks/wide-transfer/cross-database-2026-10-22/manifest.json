@@ -95,7 +95,7 @@
   },
   "artifact_sha256": {
     ".gitattributes": "5af15074e76d220cfb03e02c4013d09fce3b958879e3a8313146f50cff782705",
-    "README.md": "8b5c4bdfc91550c1e885518912c0259583b4fd4546a77c21ad7d240583757da0",
+    "README.md": "dc239da24752a0c5f2edcd2f0ab469e0408d21a614faa2c65d0f12bd2c2bc3e5",
     "architecture.md": "ea69d8cc5285e9ae106d320867b0756eb1a0415e3b814bdab3082864578bad6f",
     "command-arena-screen.json": "376cde695d9d2ea5e18cb4f4959375dfa0c9861a41de0cda78f88e7dce2aed11",
     "command-arena.patch": "916c6dffb8a9eaa1cad772e745e3cb667c70e61c9e31238c41a28b88fb6583cf",
@@ -110,7 +110,7 @@
     "narrow.json": "8fb2b5a379eb6bd1d81a5eeb52741ccd3f97c8719c371849e3aefd310c6abaf9",
     "public-runner.patch": "4d330a1e3a7c24d2720225c03767badc87147887192e7cb4a12008e759275d9e",
     "ranges-runner.patch": "96ed866537e6046f8d152c5f3e80be8a52b9aabd0491ae04e25c4f10d6443adb",
-    "requirements.txt": "c0980ecb793e5ccb051693a9745f663a1a09b9aa233666522655622975a0a16b",
+    "requirements.txt": "83bdf20e0b9a34b98a22a4fd8df16752208eee62db08a9e0559ae082a70d2147",
     "standalone-bulk-screen.json": "ae0aba58be6fdd42b5715f1fd259715baeb5287045087eba2690315ac658a426",
     "standalone-bulk.patch": "4e05e8535cc75bdff587b06c0d41dc20992036c1a3bc72dc8d5ef9178cfe0e35",
     "traffic-wide.json": "8eb82a8e0d5347e54b0fbff29b8933ba71ce3a1d3d0058b6aad1ca2f36ed0e38",
