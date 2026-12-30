@@ -411,7 +411,13 @@ func (a *aclHarness) denials(name string) []string {
 
 func (a *aclHarness) expectNoDenials(name string) {
 	a.t.Helper()
-	if d := a.denials(name); len(d) > 0 {
+	a.expectOnlyDenials(name)
+}
+
+func (a *aclHarness) expectOnlyDenials(name string, allowed ...string) {
+	a.t.Helper()
+	d := slices.DeleteFunc(a.denials(name), func(denial string) bool { return slices.Contains(allowed, denial) })
+	if len(d) > 0 {
 		a.t.Errorf("ACL log for %s: %v", name, d)
 	}
 }

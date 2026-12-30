@@ -465,7 +465,8 @@ func TestACLHashTools(t *testing.T) {
 	if !r.Server.Search || r.Keys != 5 {
 		t.Errorf("search %v, keys %d", r.Server.Search, r.Keys)
 	}
-	a.expectNoDenials("it_hc_check")
+	// The documented minimum grants omit the best-effort client identity command.
+	a.expectOnlyDenials("it_hc_check", "command client|setinfo")
 
 	res, err := CopyHashes(a.ctx, userOptions("it_hc_copy"),
 		HashCopyOptions{Prefix: f.prefix, KeyColumn: "_key", Table: "it_hc_acl"})
