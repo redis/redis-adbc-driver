@@ -31,6 +31,7 @@ The Arrow profile fixture used `adbc.redis.backend=native`. The driver accepted 
 | `TestSnapshotStreamRetainsGeneration` | Passed in 278.07s. The original reader returned all 12,001 rows from its pinned generation through an update. This is also the `stream_generation` case used by `TestSnapshotFlexContracts` |
 | `TestSnapshotSubstraitRetainsGeneration` | All four cases passed across targeted replays. `alter`, `truncate`, and `drop` finished in 72.91s, 70.92s, and 71.70s. `compact_drop` passed in 88.56s after moving preparation before reader open. Both the update and compaction published while the original snapshot was pinned. Every case returned all 1,200 expected rows under the existing 30-second reader deadline |
 | `TestSnapshotHashImportConfiguredDeadline` | Passed in 33.38s. The configured short deadline stopped capture before publication. Retrying with the default published the expected row and preserved the application HASH |
+| `TestSnapshotHashImportBeyondCandidateQuota` | The 25-minute attempt captured and validated all 200,001 source HASHes. It timed out while applying the journal, before publishing the managed table. An extended replay uses the same input and a one-hour operation deadline |
 | `TestPendingCleanupUsesCompleteHashInput` | Passed in 65.82s. Pending cleanup retained the pinned HASH input through truncation and reclamation |
 | `TestSnapshotCompactionDiscardsUnindexedOutput` | Passed both fault cases in 112.13s. The test recovered from unindexed compaction output |
 | `TestSnapshotCompactionBatchesBoundBytes` | Passed in 96.76s. The test verified the compaction byte and row bounds and all 100 large row images |
@@ -61,6 +62,8 @@ The historical 100,001-row update reached its statement deadline while verifying
 Some coverage requires RAM-only Search paths. Other cases need an owned Software fixture with the Arrow module or provider controls for restart, checkpoint recovery, and failover. The supplied Terra Flex fixture exercises the native Redis backend.
 
 The snapshot continuation reported missing cluster URI settings across 37 top-level groups. The separate Cluster API inventory passed 36 of those groups. Its one failure was the foreign-refresh operation, which passed the targeted replay in #1259. Historical feature guards reflect the revision that ran them. `ADD COLUMN` passed the Substrait retention and parallel append admission replays on the current branch.
+
+The long UTF-8 TAG indexing failure remains tracked in MOD-22185. Provider failover still requires a supported Terra trigger.
 
 Additional targeted replays are in progress.
 

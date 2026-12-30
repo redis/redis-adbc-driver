@@ -396,7 +396,10 @@ func TestSnapshotHashImportBeyondCandidateQuota(t *testing.T) {
 	t.Log("seeded 200,001 source HASHes for managed import")
 	options := retainedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")})
 	if _, cluster := raw.(*goredis.ClusterClient); cluster {
-		options[OptionStringStatementTimeout] = "25m"
+		// Capture, journal validation and publication each walk the full input
+		// in bounded batches. Allow for the cluster round trips in all phases.
+		options[OptionStringStatementTimeout] = "1h"
+		t.Log("using a one-hour cluster capture and publication budget")
 	}
 	result, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Prefix: prefix, Table: "large_hash_copy", Apply: true, OwnIndex: true, IndexColumns: []string{}})
 	if err != nil || result == nil || !result.Applied {

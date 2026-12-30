@@ -8,6 +8,6 @@
 - The mixed-owner delete reaches the driver and server fences as one command. The test checks each physical row before deletion, after each ownership refusal and during reclamation.
 - The Substrait retention fixture uses larger Arrow batches on remote clusters and runs a reclamation step while the reader is pinned. It completes repeated reclamation after exhaustion. The compaction case stages the update and compactor output before opening the reader, then publishes both while it holds the original pin. All cases keep the complete result and the runtime's 30-second deadline.
 - A managed read sends the directory checks for up to 256 missing row images in one pipeline. Every image still requires exact native proof of absence before the driver reads an older segment. The pipeline remains non-retrying. Published images require count and membership checks, and private images require membership checks. All profiles use the batched path.
-- Managed `AdoptHashes` honors the configured database statement timeout for capture and publication. It retains the 15-minute default and any earlier caller deadline. The cluster replay allows 25 minutes for the original 200,001-row capture.
+- Managed `AdoptHashes` honors the configured database statement timeout for capture and publication. It retains the 15-minute default and any earlier caller deadline. The extended cluster fixture allows one hour for the original 200,001-row capture and publication.
 
 [Intent](intent.md) · [Plan](plan.md) · [Validation](validation.md)
