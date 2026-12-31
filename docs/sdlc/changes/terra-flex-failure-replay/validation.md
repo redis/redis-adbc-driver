@@ -73,10 +73,12 @@ This replay uses driver revision `f039bbeb` and selects the original failed subc
 
 | Selected case | Count | Result |
 | --- | ---: | --- |
-| `TestArrowAcceptanceStorage` | 48 | Pending. The `uint8` and `uint64` replays already passed in #1259 |
+| `TestArrowAcceptanceStorage` | 48 | All 48 passed in 2,126.41s across two runs, including the four `America/New_York` cases. `uint8` and `uint64` had already passed in #1259 |
 | `TestArrowLayoutInventoryStorage` | 14 | All 14 passed in 713.04s. The `fixed_size_list` and `map` cases had already passed in #1261 |
 | `TestSnapshotCompactionExceedsStatementRowBudgetInBatches` | 1 | Failed in 899.75s. Both updates completed, including the update that timed out in the baseline. A subsequent copy step exhausted the unchanged two-minute compaction deadline before the whole-job row-count assertions |
 | `TestOperationAPICallerStopAtEveryCommand/prepare_foreign` | 1 | Passed in 2,342.74s. The replay stopped at all 107 cancellation points and all 106 deadline points |
 | `TestSQLTagLongValues` | 1 | Passed in 117.89s, including UTF-8 boundary values, equality and LIKE checks, a later update, and index rebuild |
+
+The targeted replay completed on December 31, 2026, with 64 passes, one failure, and zero skips. The two-primary reset passed in 25.79s and verified zero keys and zero Search definitions on each primary.
 
 [Intent](intent.md) · [Specification](spec.md) · [Plan](plan.md)
