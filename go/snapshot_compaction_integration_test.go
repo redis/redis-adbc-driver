@@ -453,16 +453,26 @@ func TestSnapshotCompactionExceedsStatementRowBudgetInBatches(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(100001,10)")
 	h.exec("UPDATE t SET v=v+1")
 	h.exec("UPDATE t SET v=CASE WHEN __rowid=1 THEN 12 ELSE 10 END")
-	s := snapshotTestStore(t, raw)
+	stmt, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stmt.Close(h.ctx)
+	s := stmt.(*statementImpl).conn.store
 	tracker := &snapshotCompactionBatchTracker{}
 	addTestHook(s.client, tracker)
 	token := snapshotID()
-	ctx, cancel := context.WithTimeout(h.ctx, 2*time.Minute)
+	// The whole job needs over 1,500 bounded copies. On a remote cluster,
+	// the copy and checkpoint round trips alone can outlast the local budget.
+	budget := snapshotFixtureTimeout(raw, 2*time.Minute, 35*time.Minute)
+	t.Logf("starting whole-job compaction of 100,001 rows with a %s fixture deadline", budget)
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(h.ctx, budget)
 	defer cancel()
 	if _, err := s.snapshotCompactionStep(ctx, token); err != nil {
 		t.Fatal(err)
 	}
-	for {
+	for step := 1; ; step++ {
 		job, err := s.readSnapshotCompaction(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -471,15 +481,19 @@ func TestSnapshotCompactionExceedsStatementRowBudgetInBatches(t *testing.T) {
 			break
 		}
 		if _, err := s.snapshotCompactionStep(ctx, token); err != nil {
-			t.Fatal(err)
+			t.Fatalf("compaction phase %s, step %d, copied %d rows: %v", job.Phase, step, tracker.totalRows, err)
 		}
 		if ctx.Err() != nil {
 			t.Fatal(ctx.Err())
+		}
+		if step%100 == 0 {
+			t.Logf("compaction step %d copied %d rows so far", step, tracker.totalRows)
 		}
 	}
 	if tracker.totalRows != 100001 || tracker.totalRows <= snapshotMaxWrites || tracker.maxRows > snapshotCompactionBatchRows {
 		t.Fatalf("whole-job row budget or oversized batch: %+v", tracker)
 	}
+	t.Logf("compacted %d rows in %s with a maximum copy batch of %d rows", tracker.totalRows, time.Since(started).Round(time.Millisecond), tracker.maxRows)
 	h.expectRows("SELECT COUNT(*),MIN(v),MAX(v) FROM t", "100001|10|12")
 	h.exec("UPDATE t SET v=13 WHERE __rowid=1")
 	h.expectRows("SELECT v FROM t WHERE __rowid=1", "13")
