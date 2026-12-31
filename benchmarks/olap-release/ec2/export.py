@@ -170,7 +170,7 @@ def export(root):
                  'packages':{p:version(p) for p in ['duckdb','pyarrow','adbc-driver-manager','adbc-driver-postgresql',
                                                    'clickhouse-connect','sqlglot','psycopg','redis']},
                  'harness_file_sha256':{p:digest(repo/'benchmarks/olap-release'/p) for p in
-                                       ['run.py','isolation.py','supervise.py','comparison_adapters.py','diagnostics.py','flex_compaction.py']}}
+                                       ['run.py','isolation.py','ordering.py','supervise.py','comparison_adapters.py','diagnostics.py','flex_compaction.py']}}
     (target/'environment.json').write_text(json.dumps(environment,indent=2)+'\n')
     sources=[private/(suite+'-sf0.1.duckdb')]
     if suite=='ssb': sources+=sorted((private/'ssb-dbgen').glob('*.tbl'))

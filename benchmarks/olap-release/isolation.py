@@ -26,6 +26,7 @@ import threading
 import time
 
 import diagnostics
+import ordering
 
 
 ENGINES = ("duckdb", "redis", "duckdb_adbc")
@@ -293,13 +294,15 @@ def merge_runs(runs, target):
                         sync=False)
 
 
-def sorted_rows(path, scratch, chunk_size=4096, fan_in=32, expected=None, role="result", transform=None):
+def sorted_rows(path, scratch, chunk_size=4096, fan_in=32, expected=None, role="result",
+                transform=None, order_tracker=None, row_filter=None, max_rows=None):
     # Sort normalized rows externally: bounded chunks and bounded open files.
-    # This retains the old comparator's multiset/tolerance semantics, duplicates
-    # included, without loading both complete reference/result sets in memory.
-    # Yields the (columns, count) header first, after the whole source has been
-    # read and verified, then the sorted rows. transform maps each raw row
-    # before normalization (a reference correction).
+    # When order_tracker is provided, each raw row is checked in its original
+    # on-disk order before chunk sorting, validating distinct sort-key order
+    # and NULL placement in O(1) extra memory while preserving peer-group and
+    # multiset comparison. Yields the (columns, kept_count) header first, after
+    # the whole source has been read and verified, then the sorted rows.
+    # transform maps each raw row before normalization (a reference correction).
     from run import cell
 
     runs = []
@@ -308,13 +311,24 @@ def sorted_rows(path, scratch, chunk_size=4096, fan_in=32, expected=None, role="
     if not (isinstance(header, tuple) and len(header) == 2):
         raise ValueError("result artifact has no header")
     columns, count = header
+    if max_rows is not None and count > max_rows:
+        raise ValueError("result mismatch against DuckDB warm-up: row count exceeds LIMIT")
     observed = 0
+    kept = 0
     while chunk := list(itertools.islice(source, chunk_size)):
         if any(len(row) != columns for row in chunk):
             raise ValueError("result row width does not match header")
         observed += len(chunk)
         if transform is not None:
             chunk = [transform(row) for row in chunk]
+        if order_tracker is not None:
+            for row in chunk:
+                order_tracker.advance(row)
+        if row_filter is not None:
+            chunk = [row for row in chunk if row_filter(row)]
+        if not chunk:
+            continue
+        kept += len(chunk)
         normalized = sorted(tuple(cell(v) for v in row) for row in chunk)
         target = scratch / f"sort-{len(runs)}"
         runs.append((target, dump_objects(target, normalized, sync=False)))
@@ -331,17 +345,91 @@ def sorted_rows(path, scratch, chunk_size=4096, fan_in=32, expected=None, role="
                 old.unlink()
         runs = merged
         generation += 1
-    yield header
+    yield (columns, kept) if row_filter is not None else header
     if runs:
         yield from verified_objects(*runs[0], "validator scratch")
 
 
-def validate_files(reference, actual, scratch, digests=(None, None), correct=None):
-    """Compare the result with the reference; return the reference cells corrected.
-
-    correct(row) -> (row, changed) applies to reference rows only."""
+def _validate_limit_boundary_files(reference, actual, scratch, digests, correct, spec,
+                                   actual_cutoff, boundary_peers, chunk_size=4096):
+    """Disk-backed LIMIT boundary check when boundary tie rows differ from reference."""
     from run import equal_cells
 
+    tracker = ordering.OrderTracker(spec)
+
+    def ref_rows():
+        source = verified_objects(reference, digests[0], "reference")
+        header = next(source, None)
+        if not (isinstance(header, tuple) and len(header) == 2):
+            raise ValueError("result artifact has no header")
+        for row in source:
+            if correct is not None:
+                row, _ = correct(row)
+            yield row
+
+    ref_cutoff = None
+    for row in ref_rows():
+        key = tracker.extract_key(row)
+        if ref_cutoff is None or ordering.compare_key_tuples(ref_cutoff, key, spec, allow_tolerance=True) < 0:
+            ref_cutoff = key
+    if ref_cutoff is None or ordering.compare_key_tuples(actual_cutoff, ref_cutoff, spec, allow_tolerance=True) != 0:
+        raise ValueError("result mismatch against DuckDB warm-up")
+
+    ref_strict_filter = lambda row: ordering.compare_key_tuples(
+        tracker.extract_key(row), ref_cutoff, spec, allow_tolerance=True) < 0
+    act_strict_filter = lambda row: ordering.compare_key_tuples(
+        tracker.extract_key(row), actual_cutoff, spec, allow_tolerance=True) < 0
+
+    ref_transform = (lambda row: correct(row)[0]) if correct is not None else None
+    with tempfile.TemporaryDirectory(dir=scratch) as a, tempfile.TemporaryDirectory(dir=scratch) as b:
+        left = sorted_rows(reference, Path(a), chunk_size=chunk_size, expected=digests[0], role="reference",
+                           transform=ref_transform, row_filter=ref_strict_filter)
+        right = sorted_rows(actual, Path(b), chunk_size=chunk_size, expected=digests[1], role="result",
+                            row_filter=act_strict_filter)
+        try:
+            if next(left) != next(right):
+                raise ValueError("result mismatch against DuckDB warm-up")
+            sentinel = object()
+            for x, y in itertools.zip_longest(left, right, fillvalue=sentinel):
+                if x is sentinel or y is sentinel or not equal_cells(x, y):
+                    raise ValueError("result mismatch against DuckDB warm-up")
+        finally:
+            left.close()
+            right.close()
+
+    if boundary_peers is None:
+        raise ordering.LimitBoundaryMismatchError(
+            "result mismatch against DuckDB warm-up at LIMIT boundary peer group"
+        )
+
+    act_boundary = []
+    source = verified_objects(actual, digests[1], "result")
+    next(source, None)
+    for row in source:
+        if ordering.compare_key_tuples(tracker.extract_key(row), actual_cutoff, spec, allow_tolerance=True) == 0:
+            act_boundary.append(row)
+
+    valid_pool = [row for row in boundary_peers
+                  if ordering.compare_key_tuples(tracker.extract_key(row), actual_cutoff, spec,
+                                                 allow_tolerance=True) == 0]
+    if not ordering.sub_multiset_match(act_boundary, valid_pool):
+        raise ValueError("result mismatch against DuckDB warm-up: invalid LIMIT boundary peer row")
+
+
+def validate_files(reference, actual, scratch, digests=(None, None), correct=None,
+                   order=None, sql=None, columns=None, null_order="postgres",
+                   boundary_peers=None, receipt=None, chunk_size=4096):
+    """Compare the result with the reference; return the reference cells corrected.
+
+    correct(row) -> (row, changed) applies to reference rows only.
+    When order or sql specifies a top-level ORDER BY, validates distinct sort-key
+    ordering and NULL placement in streaming on-disk order while comparing peer
+    groups as multisets. If receipt (a dict) is supplied, it is populated with
+    the public validation scope."""
+    from run import equal_cells
+
+    spec = ordering.coerce_order_spec(sql=sql, columns=columns, order=order, null_order=null_order)
+    actual_tracker = ordering.OrderTracker(spec) if (spec is not None and spec.validates_order) else None
     corrected = 0
 
     def transform(row):
@@ -350,20 +438,50 @@ def validate_files(reference, actual, scratch, digests=(None, None), correct=Non
         corrected += changed
         return row
 
+    mismatch = False
+    row_count = 0
     with tempfile.TemporaryDirectory(dir=scratch) as a, tempfile.TemporaryDirectory(dir=scratch) as b:
-        left = sorted_rows(reference, Path(a), expected=digests[0], role="reference",
+        left = sorted_rows(reference, Path(a), chunk_size=chunk_size, expected=digests[0], role="reference",
                            transform=transform if correct is not None else None)
-        right = sorted_rows(actual, Path(b), expected=digests[1], role="result")
+        right = sorted_rows(actual, Path(b), chunk_size=chunk_size, expected=digests[1], role="result",
+                            order_tracker=actual_tracker,
+                            max_rows=spec.limit if spec is not None else None)
         try:
-            if next(left) != next(right):
+            left_header = next(left)
+            right_header = next(right)
+            if left_header != right_header:
                 raise ValueError("result shape mismatch against DuckDB warm-up")
+            row_count = right_header[1]
             sentinel = object()
             for x, y in itertools.zip_longest(left, right, fillvalue=sentinel):
                 if x is sentinel or y is sentinel or not equal_cells(x, y):
-                    raise ValueError("result mismatch against DuckDB warm-up")
+                    mismatch = True
+                    break
         finally:
             left.close()
             right.close()
+
+    limit_reached = bool(spec is not None and spec.limit is not None and row_count == spec.limit)
+    if mismatch:
+        if spec is not None and spec.validates_order and limit_reached and row_count > 0:
+            _validate_limit_boundary_files(
+                reference, actual, scratch, digests, correct, spec,
+                actual_tracker.last_key, boundary_peers, chunk_size=chunk_size,
+            )
+            if receipt is not None:
+                receipt.clear()
+                receipt.update(ordering.validation_scope(spec, row_count=row_count, boundary_tie_pool=True))
+            return corrected
+        raise ValueError("result mismatch against DuckDB warm-up")
+
+    if receipt is not None:
+        receipt.clear()
+        receipt.update(ordering.validation_scope(
+            spec,
+            row_count=row_count,
+            boundary_tie_pool=bool(boundary_peers is not None and limit_reached
+                                   and spec is not None and spec.validates_order),
+        ))
     return corrected
 
 
@@ -817,14 +935,16 @@ def engine_worker(args):
                                     except Exception as exc:  # a driver before #760
                                         status["redis_execution_aids_error"] = safe_error(str(exc))[:200]
                         cur.execute(sql)
-                        columns = len(cur.description)
+                        description = cur.description
+                        columns = len(description)
                         data = cur.fetchall()
                         if arrow_scan:
                             seconds = time.perf_counter() - start
                             proof = json.loads(cur.adbc_statement.get_option("adbc.redis.arrow_scan_metrics"))
                 else:
                     data = conn.execute(sql).fetchall()
-                    columns = len(conn.description)
+                    description = conn.description
+                    columns = len(description)
                 if not arrow_scan:
                     seconds = time.perf_counter() - start
             finally:
@@ -985,6 +1105,9 @@ def engine_worker(args):
             else:
                 status[f"{args.engine}_warmup_seconds"] = seconds
                 status["columns"], status["rows"] = columns, len(data)
+                names = [col[0] for col in description if isinstance(col, (tuple, list)) and col and isinstance(col[0], str)]
+                if len(names) == columns:
+                    status["column_names"] = names
             status["phase"] = "export"
             atomic_json(path, status)
             # Published with the next status write; the validator requires it.
@@ -1027,6 +1150,28 @@ def recorded_digest(artifacts, engine, repeat, role="result"):
     return entry
 
 
+def _validation_order_spec(args):
+    """Resolve the query's top-level OrderSpec from exported SQL and reference column names."""
+    output = getattr(args, "output", None)
+    suite = getattr(args, "suite", None)
+    query = getattr(args, "query", None)
+    if output is None or not suite or not query:
+        return None
+    sql_path = Path(output) / suite / "queries" / f"{query}.sql"
+    if not sql_path.is_file():
+        return None
+    ref_status, ref_problem = read_status(args.artifacts / "duckdb.json")
+    columns = None
+    if not ref_problem and isinstance(ref_status.get("column_names"), list):
+        if all(isinstance(name, str) for name in ref_status["column_names"]):
+            columns = ref_status["column_names"]
+    return ordering.parse_order_spec(
+        sql_path.read_text(),
+        columns=columns,
+        null_order=ordering.default_null_order(args.engine),
+    )
+
+
 def validation_worker(args):
     """Validate one engine's results against the reference.
 
@@ -1035,35 +1180,56 @@ def validation_worker(args):
     coordinator's local args.scratch: on a macOS Docker Desktop bind mount, an
     unsynced scratch run reopened empty (TPC-DS SF1 Q72, SF 0.1 Q78).
 
-    A reference correction for this query and engine is recorded in the
+    Emits the validation mode/scope in {engine}-validation.json on both pass and
+    failure. A reference correction for this query and engine is recorded in the
     validation detail, with its cell count only after a complete pass."""
     from run import safe_error
 
     entry = reference_correction(getattr(args, "suite", None), getattr(args, "query", None),
                                  "redis" if args.engine == "postgresql" else args.engine)
     correction = _correction_fields(entry) if entry is not None else None
+    spec = None
+    receipt = {}
     try:
+        spec = _validation_order_spec(args)
+        receipt = ordering.validation_scope(spec, reason="no_sql_available" if spec is None else None)
         reference = recorded_digest(args.artifacts, "duckdb", 0, role="reference")
         for repeat in range(4):
+            pass_receipt = {}
             cells = validate_files(args.artifacts / "duckdb-0.pickle",
                                    args.artifacts / f"{args.engine}-{repeat}.pickle", args.scratch,
                                    digests=(reference, recorded_digest(args.artifacts, args.engine, repeat)),
-                                   correct=entry["correct"] if entry is not None else None)
+                                   correct=entry["correct"] if entry is not None else None,
+                                   order=spec,
+                                   receipt=pass_receipt)
+            if spec is None:
+                pass_receipt["reason"] = "no_sql_available"
+            receipt = pass_receipt
     except Exception as exc:
         message = safe_error(str(exc))
         artifact = isinstance(exc, ArtifactError)
-        mismatch = not artifact and ("result mismatch" in message or "result shape mismatch" in message)
+        mismatch = not artifact and (
+            isinstance(exc, (ordering.OrderMismatchError, ordering.LimitBoundaryMismatchError))
+            or "result mismatch" in message
+            or "result ordering mismatch" in message
+            or "result shape mismatch" in message
+        )
         detail = {"status": "mismatch" if mismatch else "validation_failed", "error": message}
+        if receipt:
+            detail["validation"] = receipt
+        if isinstance(exc, ordering.LimitBoundaryMismatchError):
+            detail["limit_boundary_mismatch"] = True
         if artifact:
             detail["artifact"] = exc.detail
         if correction is not None:
             detail["reference_correction"] = correction
         atomic_json(args.artifacts / f"{args.engine}-validation.json", detail)
         return 1
+    detail = {"status": "ok", "validation": receipt}
     if correction is not None:
         # Every pass reads the same digest-verified reference, so the count is one pass's.
-        atomic_json(args.artifacts / f"{args.engine}-validation.json",
-                    {"status": "ok", "reference_correction": {**correction, "cells": cells}})
+        detail["reference_correction"] = {**correction, "cells": cells}
+    atomic_json(args.artifacts / f"{args.engine}-validation.json", detail)
     return 0
 
 
@@ -1293,6 +1459,9 @@ def run_query(args, runner=None):
                         record[f"{engine}_status"] = "ok"
                         record[f"{engine}_validated_executions"] = 4
                         detail, _ = read_status(artifacts / f"{engine}-validation.json")
+                    validation = ordering.validation_record(detail)
+                    if validation is not None:
+                        record[f"{engine}_validation"] = validation
                     correction = reference_correction_record(detail)
                     if correction is not None:
                         record[f"{engine}_reference_correction"] = correction

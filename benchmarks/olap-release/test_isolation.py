@@ -806,9 +806,12 @@ class ReferenceCorrectionTests(unittest.TestCase):
             return code, json.loads(path.read_text()) if path.exists() else None
 
     def test_validator_applies_the_rule_only_to_the_direct_redis_route(self):
+        no_sql = {'mode': 'multiset', 'reason': 'no_sql_available'}
         self.assertEqual(self.validate('redis', '78', self.REDIS),
-                         (0, {'status': 'ok', 'reference_correction': {**Q78_CORRECTION, 'cells': 2}}))
-        self.assertEqual(self.validate('duckdb_adbc', '78', self.DUCKDB), (0, None))
+                         (0, {'status': 'ok', 'validation': no_sql,
+                              'reference_correction': {**Q78_CORRECTION, 'cells': 2}}))
+        self.assertEqual(self.validate('duckdb_adbc', '78', self.DUCKDB),
+                         (0, {'status': 'ok', 'validation': no_sql}))
         code, detail = self.validate('duckdb_adbc', '78', self.REDIS)
         self.assertEqual((code, detail['status']), (1, 'mismatch'))
         self.assertNotIn('reference_correction', detail)
@@ -818,7 +821,7 @@ class ReferenceCorrectionTests(unittest.TestCase):
         wrong = [self.REDIS[0][:3] + (Decimal('0.60'),) + self.REDIS[0][4:], self.REDIS[1]]
         self.assertEqual(self.validate('redis', '78', wrong),
                          (1, {'status': 'mismatch', 'error': 'result mismatch against DuckDB warm-up',
-                              'reference_correction': Q78_CORRECTION}))
+                              'validation': no_sql, 'reference_correction': Q78_CORRECTION}))
 
     def test_record_keeps_only_a_known_correction(self):
         record = isolation.reference_correction_record

@@ -79,7 +79,7 @@ else:
  (overlay/'driver-revision.txt').write_text(run('git','-C',str(repo),'rev-parse','HEAD')+'\n')
  (overlay/'libadbc_driver_redis.so').write_bytes((repo/'go/build/libadbc_driver_redis.so').read_bytes())
  (overlay/'public-export.tar.gz').write_bytes((root/'public-export.tar.gz').read_bytes())
- names=['run.py','isolation.py','supervise.py','comparison_adapters.py','diagnostics.py','flex_compaction.py']
+ names=['run.py','isolation.py','ordering.py','supervise.py','comparison_adapters.py','diagnostics.py','flex_compaction.py']
  for name in names:(overlay/name).write_bytes((repo/'benchmarks/olap-release'/name).read_bytes())
  # The bootstrap deliberately overlays this exact harness on a frozen driver.
  # Preserve it, including untracked adapter files, before switching revisions.

@@ -227,7 +227,7 @@ def verify_owned(ec2, state):
 
 def bundle(config=None):
     buffer = io.BytesIO()
-    files = ['run.py', 'isolation.py', 'supervise.py', 'comparison_adapters.py', 'diagnostics.py', 'flex_compaction.py']
+    files = ['run.py', 'isolation.py', 'ordering.py', 'supervise.py', 'comparison_adapters.py', 'diagnostics.py', 'flex_compaction.py']
     with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
         for name in files:
             archive.add(HARNESS / name, arcname=name)

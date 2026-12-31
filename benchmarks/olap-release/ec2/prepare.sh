@@ -33,7 +33,7 @@ if [ -f "$run_root/driver.patch" ]; then
     git -C "$repo" apply --check "$run_root/driver.patch"
     git -C "$repo" apply "$run_root/driver.patch"
 fi
-for file in run.py isolation.py supervise.py comparison_adapters.py diagnostics.py flex_compaction.py; do
+for file in run.py isolation.py ordering.py supervise.py comparison_adapters.py diagnostics.py flex_compaction.py; do
     cp "$run_root/$file" "$repo/benchmarks/olap-release/$file"
 done
 export UV_INSTALL_DIR="$run_root/bin" UV_PYTHON_INSTALL_DIR="$run_root/python" UV_CACHE_DIR="$run_root/uv-cache"
