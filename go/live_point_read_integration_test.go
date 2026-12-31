@@ -12,13 +12,13 @@ import (
 
 func TestLivePointReadRechecksReRegisteredIndex(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessOptions(t, true, false, map[string]string{
-		OptionStringFlex: "false", OptionStringLiveTables: "true",
+		OptionStringLiveTables: "true",
 	})
 	const prefix = "point-re-registration:"
 	if err := raw.HSet(h.ctx, prefix+"1", "n", "1").Err(); err != nil {
 		t.Fatal(err)
 	}
-	opts := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: "false"}
+	opts := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
 	register := func() *LiveHashRegistration {
 		return registerLive(t, h, h.ctx, opts, HashAdoptOptions{Prefix: prefix, Table: "point_live", Apply: true})
 	}

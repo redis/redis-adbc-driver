@@ -381,8 +381,11 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 	collector := &store{client: h.rawClient(barrier), snapshots: true, flex: h.isFlex()}
 	abandoned.pin.release()
 	expireRekeyControl(t, h, raw, "w:"+abandoned.id)
-	ctx, cancel := context.WithTimeout(h.ctx, 15*time.Second)
+	// The collector remains paused while a different connection recovers and
+	// publishes. Bound the approach to the barrier and the join separately.
+	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
+	joinBudget := snapshotFixtureTimeout(raw, 2*time.Second, 20*time.Second)
 	done := make(chan error, 1)
 	go func() {
 		for i := 0; i < 64; i++ {
@@ -407,7 +410,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 		if !joined {
 			select {
 			case <-done:
-			case <-time.After(2 * time.Second):
+			case <-time.After(joinBudget):
 				t.Error("collector did not stop")
 			}
 		}
@@ -417,7 +420,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 	case err := <-done:
 		joined = true
 		t.Fatal("collector did not pause", err)
-	case <-ctx.Done():
+	case <-time.After(snapshotFixtureTimeout(raw, 15*time.Second, time.Minute)):
 		t.Fatal("collector never reached bounded deletion")
 	}
 	if n := raw.ZCard(h.ctx, snapshotMembers(snapshotDataID(prefix))).Val(); n != 600 {
@@ -430,7 +433,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close(h.ctx)
-	openCtx, stopOpen := context.WithTimeout(h.ctx, 5*time.Second)
+	openCtx, stopOpen := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 5*time.Second, 25*time.Second))
 	conn, err := db.Open(openCtx)
 	stopOpen()
 	if err != nil {
@@ -453,7 +456,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 		if err != nil {
 			t.Fatal("stale collector failed", err)
 		}
-	case <-ctx.Done():
+	case <-time.After(joinBudget):
 		t.Fatal("stale collector did not finish")
 	}
 	if raw.HGet(h.ctx, snapshotCatalogKey, "root").Val() != root {

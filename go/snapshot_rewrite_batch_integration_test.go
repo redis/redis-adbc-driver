@@ -18,6 +18,7 @@ func TestSnapshotLargeRewriteBatches(t *testing.T) {
 			h, raw, _ := newSnapshotHarnessMode(t, false, false)
 			h.exec("CREATE TABLE t(id BIGINT,v BIGINT,payload VARCHAR)")
 			h.exec("INSERT INTO t SELECT i,9007199254740993,'old' FROM generate_series(1,100001) AS g(i)")
+			t.Log("seeded 100,001 rows for the rewrite")
 			s := snapshotTestStore(t, raw)
 			ctx, pin, err := s.acquireSnapshot(h.ctx)
 			if err != nil {
@@ -29,6 +30,7 @@ func TestSnapshotLargeRewriteBatches(t *testing.T) {
 			switch mode {
 			case "update":
 				h.exec("UPDATE t SET v=NULL,payload='new'")
+				t.Log("completed the update of the full fixture")
 				h.expectRows("SELECT COUNT(*),COUNT(v),MIN(payload),MAX(payload) FROM t", "100001|0|new|new")
 			case "delete":
 				h.exec("DELETE FROM t")

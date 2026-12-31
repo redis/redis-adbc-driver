@@ -159,6 +159,10 @@ string option to a duration (`30s`, `2h`, `1h30m`) or a number of seconds;
 rejected. For example, set `adbc.redis.statement_timeout=2h` on the database
 before opening a connection for a long atomic managed Arrow append.
 
+Managed `AdoptHashes` also uses this database option for capture and publication
+after source discovery. The default is 15 minutes, and an earlier caller
+deadline still takes precedence.
+
 Precedence, highest first:
 
 1. A statement's `adbc.redis.statement_timeout` override (including explicit `0`).
@@ -4790,7 +4794,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.query_worker_tuning` | database or connection, read-only | JSON snapshot: effective shared budget, target and retained workers, latest candidate, comparison phase, cached models, exploration ceiling, completed observations, last measured signals, and reason for the most recent allocation decision. See [worker autotuning](../docs/worker-autotuning.md). |
 | `adbc.redis.rename_rekey` | database, connection | `false` (default): `RENAME TO` only changes metadata. `true`: it also moves the rows and index to the new name's keys, in time proportional to the number of rows, and the table refuses changes meanwhile (see `ALTER TABLE`). The connection option overrides the database's |
 | `adbc.redis.unconstrained_numeric` | database, connection | Empty (default), or a `NUMERIC(p,s)` (also `DECIMAL`/`DEC`, with an explicit precision from 1 to 76) that top-level result columns of unconstrained `NUMERIC` type get, as if cast to it: `ExecuteSchema` describes them, batches and partitions use it, values round to its scale, and more than `p` digits fail with `22003`. Reading it gives `NUMERIC(p,s)`. The connection option overrides the database's; see [Supported SQL](#supported-sql) |
-| `adbc.redis.statement_timeout` | database, connection, statement | Total SQL/Arrow deadline in every ownership mode. Durations or seconds; `0` unlimited; default `15m`. Statement override > SQL session > connection/database default. See [Timeouts](#timeouts) |
+| `adbc.redis.statement_timeout` | database, connection, statement | Total SQL/Arrow deadline in every ownership mode. The database option also controls managed HASH adoption capture and publication. Durations or seconds, `0` unlimited, default `15m`. See [Timeouts](#timeouts) for precedence |
 | `adbc.redis.read_timeout` | database, connection | How long the client waits for each reply: `30s`, `10m`, … or a number of seconds; `0` for no timeout. Default `5m`, or the URI's `read_timeout` (see [Timeouts](#timeouts)). The connection option overrides the database's |
 | `adbc.redis.write_timeout` | database, connection | How long the client waits to send each command, in the same format. Default: the read timeout, or the URI's `write_timeout` |
 | `adbc.redis.ingest.index_columns` | statement | Comma-separated columns to index on bulk ingest (`*` = all indexable) |

@@ -64,7 +64,7 @@ func TestSnapshotSQLAdmissionConcurrentDML(t *testing.T) {
 			}
 			start := make(chan struct{})
 			done := make(chan error, 4)
-			ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 10*time.Second, 45*time.Second))
 			defer cancel()
 			for _, st := range statements {
 				go func() {
@@ -115,9 +115,9 @@ func TestSnapshotSQLAdmissionCancellation(t *testing.T) {
 			conn := admissionConnection(t, db)
 			observer := &ingestAdmissionObserver{busy: make(chan struct{})}
 			st := sqlAdmissionStatement(t, conn, "INSERT INTO t VALUES(NEXTVAL('q'))", observer)
-			duration := 10 * time.Second
+			duration := snapshotFixtureTimeout(raw, 10*time.Second, 30*time.Second)
 			if mode == "deadline" {
-				duration = 2 * time.Second
+				duration = snapshotFixtureTimeout(raw, 2*time.Second, 8*time.Second)
 			}
 			ctx, cancel := context.WithTimeout(h.ctx, duration)
 			defer cancel()
@@ -138,10 +138,15 @@ func TestSnapshotSQLAdmissionCancellation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			joinBudget := snapshotFixtureTimeout(raw, 5*time.Second, 10*time.Second)
+			if mode == "deadline" {
+				deadline, _ := ctx.Deadline()
+				joinBudget += max(0, time.Until(deadline))
+			}
 			var err error
 			select {
 			case err = <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(joinBudget):
 				t.Fatal("waiting SQL did not stop")
 			}
 			want := adbc.StatusCancelled
@@ -194,7 +199,7 @@ func TestSnapshotSQLAdmissionWaitsBeforeExecution(t *testing.T) {
 	old, pin := holdIngestAdmission(t, h, s, "t")
 	observer := &ingestAdmissionObserver{busy: make(chan struct{})}
 	st := sqlAdmissionStatement(t, admissionConnection(t, db), "UPDATE t SET id=id+10", observer)
-	ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 10*time.Second, 45*time.Second))
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { _, err := st.ExecuteUpdate(ctx); done <- err }()

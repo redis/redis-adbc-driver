@@ -169,7 +169,14 @@ func testSnapshotUtilityCapabilities(t *testing.T, loseReply bool) {
 
 func TestSnapshotUtilitySingleRowByteBoundary(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
-	s := snapshotTestStore(t, raw)
+	stmt, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stmt.Close(h.ctx)
+	// The connection's transport budget applies to the full native packet.
+	// The inspection client's shorter socket timeout is for fixture commands.
+	s := stmt.(*statementImpl).conn.store
 	base, pin, err := s.acquireSnapshot(h.ctx, true)
 	if err != nil {
 		t.Fatal(err)

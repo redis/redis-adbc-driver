@@ -39,7 +39,7 @@ func TestSnapshotWriterHandoffIndependentDatabases(t *testing.T) {
 			if a.writerDomain == ([32]byte{}) || a.writerDomain != b.writerDomain {
 				t.Fatal("separate database handles do not share representable identity")
 			}
-			ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 10*time.Second, 30*time.Second))
 			defer cancel()
 			d1, d2 := make(chan error, 1), make(chan error, 1)
 			go func() { _, err := s1.ExecuteUpdate(ctx); d1 <- err }()
@@ -130,7 +130,7 @@ func TestSnapshotWriterHandoffUncoordinatedNativeGate(t *testing.T) {
 			observer := &ingestAdmissionObserver{busy: make(chan struct{}), loseReply: unknown}
 			st := sqlAdmissionStatement(t, outside, "INSERT INTO outside_t VALUES(NEXTVAL('outside_q'))", observer)
 			st.(*statementImpl).conn.store.writerDomain = [32]byte{}
-			ctx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
+			ctx, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 5*time.Second, 20*time.Second))
 			defer cancel()
 			done := make(chan error, 1)
 			go func() { _, err := st.ExecuteUpdate(ctx); done <- err }()

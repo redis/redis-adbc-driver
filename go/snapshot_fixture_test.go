@@ -16,6 +16,15 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
+// Snapshot integration tests also run against remote Cluster API fixtures.
+// Allow for their extra round trips in fixture deadlines.
+func snapshotFixtureTimeout(client goredis.UniversalClient, standalone, cluster time.Duration) time.Duration {
+	if _, ok := client.(*goredis.ClusterClient); ok {
+		return cluster
+	}
+	return standalone
+}
+
 // Inspection must use the same cluster topology as execution. The seed can
 // be a replica and does not necessarily own the catalog or the source HASHes.
 func snapshotFixtureClient(t testing.TB, ctx context.Context, opts *goredis.Options) goredis.UniversalClient {

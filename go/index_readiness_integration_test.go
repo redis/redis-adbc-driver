@@ -111,7 +111,7 @@ func TestPendingCleanupUsesCompleteHashInput(t *testing.T) {
 	const highRowID = int64(9007199254741999)
 	h.sparseSnapshotTable(table, highRowID, map[int64]int64{20: highRowID})
 	e, p, readCtx := cleanupSnapshotPlan(t, h, "SELECT id FROM "+table+" WHERE id>=10 ORDER BY id LIMIT 3 OFFSET 4")
-	readCtx, stop := context.WithTimeout(readCtx, 15*time.Second)
+	readCtx, stop := context.WithTimeout(readCtx, snapshotFixtureTimeout(e.store.client, 15*time.Second, 90*time.Second))
 	defer stop()
 	sc, err := e.prepareScan(readCtx, p, nil)
 	if err != nil {

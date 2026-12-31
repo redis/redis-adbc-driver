@@ -120,7 +120,14 @@ func largeBlobRecord(sizes ...int) arrow.RecordBatch {
 // paths. Run on Flex (REDIS_SNAPSHOT_FLEX=true) and RAM.
 func TestFlexManagedLargeHashes(t *testing.T) {
 	flex := os.Getenv("REDIS_SNAPSHOT_FLEX") == "true"
-	h, raw, _ := newSnapshotHarnessMode(t, false, true)
+	h, raw, _ := newSnapshotHarnessMode(t, false, false)
+	stmt, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stmt.Close(h.ctx)
+	maintenance := stmt.(*statementImpl).conn.store
+	h.afterExec = func() { snapshotDrainCompactionTest(t, maintenance) }
 	const mib = 1 << 20
 	// Publication and read proofs compare document counts with directories,
 	// so every managed row index must hold one document per row: a ghost or
@@ -262,7 +269,7 @@ func TestFlexManagedLargeHashes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 3; i++ {
-		if err := raw.HSet(h.ctx, fmt.Sprintf("probe:%d", i), rowIDField, i, "blob", strings.Repeat("p", 9*mib)).Err(); err != nil {
+		if err := maintenance.client.HSet(h.ctx, fmt.Sprintf("probe:%d", i), rowIDField, i, "blob", strings.Repeat("p", 9*mib)).Err(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -299,7 +306,7 @@ func TestFlexManagedLargeHashes(t *testing.T) {
 	}
 	probe("probe_idx", "raw: probe:2 rewritten, probe:3 deleted", "probe:1", "probe:2", "probe:3")
 	// A HASH written before its index exists, then notified as the driver does.
-	if err := raw.HSet(h.ctx, "late:1", rowIDField, 1, "blob", strings.Repeat("l", 9*mib)).Err(); err != nil {
+	if err := maintenance.client.HSet(h.ctx, "late:1", rowIDField, 1, "blob", strings.Repeat("l", 9*mib)).Err(); err != nil {
 		t.Fatal(err)
 	}
 	if err := raw.Do(h.ctx, "FT.CREATE", "probe_late_idx", "ON", "HASH", "PREFIX", 1, "late:", "SKIPINITIALSCAN", "SCHEMA", rowIDField, "NUMERIC").Err(); err != nil {
@@ -319,12 +326,9 @@ func TestFlexManagedLargeHashes(t *testing.T) {
 	raw.Del(h.ctx, "probe:1", "probe:2", "probe:3", "late:1")
 }
 
-// A compaction copy batch interrupted after its first HSET keeps a durable
-// incomplete marker; the next worker copies that batch again into the same
-// output HASHes, under the output's final index. On Search on Flex, the second
-// write to a HASH over 8 MiB leaves a duplicate document, so the index phase's
-// document count never matches the directory. Compaction must still finish,
-// and the table read back exactly. Run on Flex and RAM.
+// An interrupted compaction copy keeps a durable incomplete marker. Flex must
+// retire its output, since a second write to a HASH over 8 MiB can duplicate
+// the Search document. Both Flex and RAM must finish and read back exactly.
 func TestFlexCompactionIncompleteCopyLargeRow(t *testing.T) {
 	const blob = 9 << 20
 	flex := os.Getenv("REDIS_SNAPSHOT_FLEX") == "true"
@@ -334,7 +338,13 @@ func TestFlexCompactionIncompleteCopyLargeRow(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		h.exec("UPDATE t SET v = v + 1")
 	}
-	s := snapshotTestStore(t, raw)
+	stmt, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stmt.Close(h.ctx)
+	// The fault must reach the server with the full 9 MiB copy packet.
+	s := stmt.(*statementImpl).conn.store
 	token := snapshotID()
 	if started, err := s.startSnapshotCompaction(h.ctx, token); err != nil || !started {
 		t.Fatal("compaction admission", started, err)
@@ -344,9 +354,10 @@ func TestFlexCompactionIncompleteCopyLargeRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.releaseSnapshotCompaction(h.ctx, token) })
-	addTestHook(s.client, newCompactionPartialCopyHook(t, raw))
-	if _, err := s.snapshotCompactionStep(h.ctx, token); err == nil {
-		t.Fatal("incomplete batch reported completion")
+	hook := newCompactionPartialCopyHook(t, raw)
+	addTestHook(s.client, hook)
+	if _, err := s.snapshotCompactionStep(h.ctx, token); err == nil || !hook.fired.Load() || !strings.Contains(err.Error(), "injected incomplete compaction copy") {
+		t.Fatalf("copy did not reach the injected failure: %v", err)
 	}
 	durable, err := s.readSnapshotCompaction(h.ctx)
 	if err != nil || durable == nil || durable.CopyPending == nil {
@@ -359,7 +370,7 @@ func TestFlexCompactionIncompleteCopyLargeRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshotReapTest(s, h.ctx)
-	snapshotDrainCompactionTest(t, snapshotTestStore(t, raw))
+	snapshotDrainCompactionTest(t, s)
 	h.expectRows("SELECT id, v, length(blob) FROM t ORDER BY id", fmt.Sprintf("1|4|%d", blob), "2|4|5")
 	_, meta := flexSnapshotTableTest(t, s, h.ctx, "t")
 	segments := meta.snapshotSegments()

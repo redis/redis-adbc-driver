@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	sp "github.com/adbc-drivers/redis/go/internal/substrait/gen/substrait"
 	"github.com/apache/arrow-go/v18/arrow/array"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func TestSnapshotSubstraitSegmentVisibility(t *testing.T) {
@@ -58,12 +60,23 @@ func TestSnapshotSubstraitRetainsGeneration(t *testing.T) {
 			h.exec("UPDATE t SET v=v+1 WHERE id=1")
 			h.exec("DELETE FROM t WHERE id=2")
 			h.exec("UPDATE t SET payload=NULL WHERE id=3")
+			maintenance := snapshotTestStore(t, raw)
+			var publishCompaction func()
+			if change == "compact_drop" {
+				publishCompaction = stageSubstraitRetentionCompaction(t, h, raw, maintenance)
+			}
 			statement, err := h.conn.NewStatement(h.ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer statement.Close(h.ctx)
-			if err := statement.SetOption(h.ctx, OptionIntStreamBatchRows, "7"); err != nil {
+			batchRows := int64(7)
+			if _, cluster := raw.(*goredis.ClusterClient); cluster {
+				// Every Arrow batch validates its pinned snapshot over the network.
+				// Keep multiple batches and directory pages inside the runtime cap.
+				batchRows = 64
+			}
+			if err := statement.SetOption(h.ctx, OptionIntStreamBatchRows, fmt.Sprint(batchRows)); err != nil {
 				t.Fatal(err)
 			}
 			if err := statement.SetSubstraitPlan(h.ctx, subBytes(t, subTestPlan(t, "t", []string{"id", "v", "payload"}, subI64, subI64, subStr))); err != nil {
@@ -103,12 +116,10 @@ func TestSnapshotSubstraitRetainsGeneration(t *testing.T) {
 			if !reader.Next() {
 				t.Fatal(reader.Err())
 			}
-			check(7)
-			maintenance := snapshotTestStore(t, raw)
+			check(batchRows)
 			switch change {
 			case "compact_drop":
-				h.exec("UPDATE t SET v=v+100")
-				snapshotDrainCompactionTest(t, maintenance)
+				publishCompaction()
 				h.exec("DROP TABLE t")
 			case "alter":
 				h.exec("ALTER TABLE t ADD COLUMN extra INTEGER DEFAULT 7")
@@ -117,7 +128,11 @@ func TestSnapshotSubstraitRetainsGeneration(t *testing.T) {
 			case "drop":
 				h.exec("DROP TABLE t")
 			}
-			snapshotReapTest(maintenance, h.ctx)
+			// Exercise reclamation while the reader owns its pin. Complete the
+			// repeated collection passes after the time-bounded reader finishes.
+			if _, err := maintenance.reapSnapshotStep(h.ctx); err != nil {
+				t.Fatal(err)
+			}
 			if !raw.HExists(h.ctx, snapshotCatalogKey, "p:"+token).Val() || raw.Exists(h.ctx, base+"1201").Val() != 1 {
 				t.Fatal("live reader lost its lease or uncached source row")
 			}
@@ -135,6 +150,44 @@ func TestSnapshotSubstraitRetainsGeneration(t *testing.T) {
 				t.Fatal("completed reader prevented source reclamation")
 			}
 		})
+	}
+}
+
+func stageSubstraitRetentionCompaction(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, s *store) func() {
+	t.Helper()
+	// Stage data before opening the time-bounded reader. The UPDATE and
+	// compaction roots still publish while the reader owns its original pin.
+	wctx, writer, id := snapshotStageSQL(t, s, h.ctx, "t", "UPDATE t SET v=v+100")
+	token := snapshotID()
+	t.Cleanup(func() { _ = s.releaseSnapshotCompaction(h.ctx, token) })
+	prepare, cancel := context.WithTimeout(h.ctx, snapshotFixtureTimeout(raw, 30*time.Second, 2*time.Minute))
+	defer cancel()
+	for {
+		if _, err := s.snapshotCompactionStep(prepare, token); err != nil {
+			t.Fatal(err)
+		}
+		job, err := s.readSnapshotCompaction(prepare)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job != nil && job.Phase == "install" {
+			break
+		}
+	}
+	return func() {
+		t.Helper()
+		if err := s.publishSnapshot(wctx, writer, id); err != nil {
+			t.Fatal(err)
+		}
+		writer.release()
+		before, err := raw.HGet(h.ctx, snapshotCatalogKey, "root").Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshotCompleteJobTest(t, s, token)
+		if after, err := raw.HGet(h.ctx, snapshotCatalogKey, "root").Result(); err != nil || after == before {
+			t.Fatalf("compaction did not install while the reader was pinned: %v", err)
+		}
 	}
 }
 

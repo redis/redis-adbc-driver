@@ -17,8 +17,9 @@ type snapshotMissingReplies struct {
 	newer, older                                         string
 	count                                                int64
 	countErr, scoreErr, outerErr                         error
+	registered                                           string
 	olderReads, proofBatches, scalarScores, scalarCounts int
-	retryableProofs                                      int
+	retryableProofs, countCommands                       int
 }
 
 func (*snapshotMissingReplies) DialHook(next goredis.DialHook) goredis.DialHook { return next }
@@ -44,6 +45,7 @@ func (h *snapshotMissingReplies) reply(c goredis.Cmder) error {
 		SetVal(int64)
 		SetErr(error)
 	}:
+		h.countCommands++
 		c.SetVal(h.count)
 		c.SetErr(h.countErr)
 		return h.countErr
@@ -54,6 +56,9 @@ func (h *snapshotMissingReplies) reply(c goredis.Cmder) error {
 		var err error = goredis.Nil
 		if fmt.Sprint(args[1]) == snapshotMembers(snapshotDataID(h.newer)) {
 			err = h.scoreErr
+			if args[2] == h.registered {
+				err = nil
+			}
 		}
 		c.SetErr(err)
 		return err
@@ -75,7 +80,7 @@ func (h *snapshotMissingReplies) ProcessHook(_ goredis.ProcessHook) goredis.Proc
 }
 func (h *snapshotMissingReplies) ProcessPipelineHook(_ goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
 	return func(_ context.Context, cs []goredis.Cmder) error {
-		proof := len(cs) > 0 && cs[0].Name() == "zcard"
+		proof := len(cs) > 0 && (cs[0].Name() == "zcard" || cs[0].Name() == "zscore")
 		if proof {
 			h.proofBatches++
 		}
@@ -136,15 +141,15 @@ func TestSnapshotMissingRowNativeProofRetainsExactOlderImage(t *testing.T) {
 			if h.retryableProofs != 0 {
 				t.Fatal("absence proof may retry after a lost reply", h.retryableProofs)
 			}
-			if h.scalarCounts != 0 {
-				t.Fatal("published directory count was not batched", h.scalarCounts)
+			if h.scalarCounts != 0 || h.scalarScores != 0 || h.proofBatches != 2 {
+				t.Fatal("missing rows did not use one proof pipeline per segment", h.scalarCounts, h.scalarScores, h.proofBatches)
 			}
+			wantCounts := 3
 			if private {
-				if h.scalarScores != 2 || h.proofBatches != 1 {
-					t.Fatal("private images gained a count proof or lost score-only path", h.scalarScores, h.proofBatches)
-				}
-			} else if h.scalarScores != 0 || h.proofBatches != 3 {
-				t.Fatal("published missing rows did not use one proof pipeline each", h.scalarScores, h.proofBatches)
+				wantCounts = 1 // Only the older, published segment needs a count proof.
+			}
+			if h.countCommands != wantCounts {
+				t.Fatalf("directory count commands = %d, want %d", h.countCommands, wantCounts)
 			}
 		})
 	}
@@ -189,5 +194,18 @@ func TestSnapshotMissingRowNativeProofFailurePrecedence(t *testing.T) {
 				t.Fatal("failed proof replayed or split into multiple requests", h.proofBatches, h.scalarScores, h.scalarCounts)
 			}
 		})
+	}
+}
+
+func TestSnapshotMissingRowLaterProofRejectsRegisteredMissingImage(t *testing.T) {
+	s, ctx, m, h := snapshotMissingFixture(t, false)
+	keys := []string{m.prefix() + "1", m.prefix() + "2"}
+	h.registered = snapshotDirectoryMember(keys[1])
+	_, err := s.fetchSnapshotVisible(ctx, m, keys, nil)
+	if err == nil || !strings.Contains(err.Error(), "snapshot directory references a missing row") || h.olderReads != 0 {
+		t.Fatalf("the second proof exposed an older row: err=%v older_reads=%d", err, h.olderReads)
+	}
+	if h.proofBatches != 1 || h.retryableProofs != 0 {
+		t.Fatal("the proof batch split or allowed a retry", h.proofBatches, h.retryableProofs)
 	}
 }

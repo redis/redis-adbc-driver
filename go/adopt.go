@@ -120,10 +120,14 @@ func AdoptHashes(ctx context.Context, options map[string]string, o HashAdoptOpti
 		progress = func(string) {}
 	}
 	a := &adopter{c: c, o: o, progress: progress, res: &HashAdoption{Report: &HashReport{Prefix: o.Prefix}}}
+	ctx = c.context(ctx)
 	if o.Mode == "unmanaged" {
-		return a.unmanagedAdopt(c.context(ctx))
+		return a.unmanagedAdopt(ctx)
 	}
-	return a.snapshotAdopt(c.context(ctx))
+	if timeout := c.db.statementTimeout; timeout != nil {
+		ctx = context.WithValue(ctx, statementTimeoutKey{}, *timeout)
+	}
+	return a.snapshotAdopt(ctx)
 }
 
 type adopter struct {
